@@ -17,6 +17,7 @@ dependencies = [
     "cryptography>=44.0.0",
     "redis>=5.2.0",
     "email-validator>=2.2.0",
+    "python-multipart>=0.0.20",
 ]
 
 [dependency-groups]
@@ -51,8 +52,10 @@ known-first-party = ["app"]
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [
     "fastapi.Depends",
+    "fastapi.File",
     "fastapi.Query",
     "fastapi.params.Depends",
+    "fastapi.params.File",
     "fastapi.params.Query",
     "app.api.dependencies.require_permission",
 ]

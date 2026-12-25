@@ -46,8 +46,11 @@ describe("Multilingual routing & RTL rules", () => {
       expect(dict.auth.register.submit.length).toBeGreaterThan(3);
       expect(dict.auth.login.submit.length).toBeGreaterThan(2);
       expect(dict.onboarding.equipmentNone.length).toBeGreaterThan(5);
+      expect(dict.employees.removeAction.length).toBeGreaterThan(3);
+      expect(dict.employees.removeModal.justificationLabel.length).toBeGreaterThan(5);
     }
     expect(ary.onboarding.equipmentNone).not.toBe(ar.onboarding.equipmentNone);
+    expect(ary.employees.removeAction).not.toBe(ar.employees.removeAction);
   });
 });
 

@@ -43,8 +43,15 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/branches` (`branches.read`), `POST /api/v1/branches` (`branches.manage`), `PATCH /api/v1/branches/{branch_id}` (`branches.manage`).
 - `GET /api/v1/roles` (`roles.read`) & `GET /api/v1/audit-logs` (`audit_logs.read`).
 
-## Planned Endpoint Groups (Phases 3–12)
-- `/api/v1/employees/*`, `/api/v1/invitations/*` (Phase 3)
+## Implemented Endpoints (Phase 3 — Employees, Invitations, Private Photos & Mandatory Removal)
+- `GET /api/v1/employees` (`employees.read`), `POST /api/v1/employees` (`employees.create`), `GET /api/v1/employees/{employee_id}` (`employees.read`), `PATCH /api/v1/employees/{employee_id}` (`employees.update`).
+- `POST /api/v1/employees/{employee_id}/photo` (`employees.update`, magic-byte verified JPEG/PNG/WebP ≤ 2 MiB) & `GET /api/v1/employees/{employee_id}/photo` (`employees.read`, private tenant-isolated stream).
+- `POST /api/v1/employees/{employee_id}/suspend` & `POST /api/v1/employees/{employee_id}/reactivate` (`employees.suspend`).
+- `POST /api/v1/employees/{employee_id}/remove` (`employees.remove` + step-up re-authentication + mandatory structured reason & written justification ≥ 12 meaningful chars + confirmation; revokes membership, org sessions, and pending invites while preserving global user & historical records).
+- `GET /api/v1/employees/removal-history` (`employees.removal_audit.read` — confidential append-only removal justification history).
+- `GET /api/v1/invitations`, `POST /api/v1/invitations`, `DELETE /api/v1/invitations/{invitation_id}` (`employees.invite`) & `POST /api/v1/invitations/accept` (single-use signed token acceptance).
+
+## Planned Endpoint Groups (Phases 4–12)
 - `/api/v1/products/*`, `/api/v1/menus/*`, `/api/v1/orders/*`, `/api/v1/tables/*`, `/api/v1/reservations/*` (Phase 4)
 - `/api/v1/inventory/*`, `/api/v1/suppliers/*`, `/api/v1/purchase-orders/*` (Phase 5)
 - `/api/v1/workforce/*`, `/api/v1/equipment/*` (Phase 6)

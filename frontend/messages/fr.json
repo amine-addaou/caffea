@@ -283,5 +283,43 @@
     "next": "Continuer",
     "back": "Retour",
     "finish": "Créer mon établissement et ouvrir le Cockpit"
+  },
+  "employees": {
+    "eyebrow": "GESTION DE L'ÉQUIPE & GOUVERNANCE",
+    "title": "Équipe, Invitations & Audit",
+    "subtitle": "Gérez vos collaborateurs avec ou sans accès plateforme, contrôlez les rôles et révoquez tout accès avec motif écrit obligatoire.",
+    "tabs": {
+      "directory": "Répertoire équipe",
+      "invitations": "Invitations",
+      "removalHistory": "Historique des suppressions"
+    },
+    "addBtn": "Nouvel employé",
+    "inviteBtn": "Inviter un employé",
+    "noLoginBadge": "Profil sans connexion",
+    "hasLoginBadge": "Accès actif",
+    "suspend": "Suspendre",
+    "reactivate": "Réactiver",
+    "removeAction": "Supprimer l'employé",
+    "uploadPhoto": "Photo",
+    "removeModal": {
+      "title": "Supprimer l'employé de l'établissement",
+      "warning": "Action sensible : révoque immédiatement l'adhésion, les sessions actives et les invitations en attente dans cet établissement. L'historique comptable et les éventuels accès à d'autres cafés sont préservés.",
+      "reasonLabel": "Motif structuré (obligatoire)",
+      "justificationLabel": "Justification écrite obligatoire (min. 12 caractères)",
+      "justificationPlaceholder": "Expliquez clairement la raison de la suppression (ex. Fin de contrat confirmée le…)…",
+      "confirmCheck": "Je confirme la révocation immédiate des accès de cet employé pour cet établissement.",
+      "reauthLabel": "Votre mot de passe (ré-authentification de sécurité)",
+      "cancel": "Annuler",
+      "confirmSubmit": "Confirmer la suppression"
+    },
+    "reasons": {
+      "end_of_employment": "Fin de contrat / d'emploi",
+      "resignation": "Démission",
+      "contract_termination": "Rupture de contrat",
+      "account_no_longer_needed": "Compte non nécessaire",
+      "branch_transfer": "Transfert vers une autre branche",
+      "security_concern": "Raison de sécurité",
+      "other": "Autre (explication détaillée)"
+    }
   }
 }

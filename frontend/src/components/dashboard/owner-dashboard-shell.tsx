@@ -227,10 +227,10 @@ export function OwnerDashboardShell() {
 
   const navItems = [
     { key: "overview", icon: BarChart3, active: true, href: "/dashboard" as const },
+    { key: "employees", icon: Users, active: false, href: "/employees" as const },
     { key: "menu", icon: QrCode, active: false, phase: "P4" },
     { key: "tables", icon: CalendarClock, active: false, phase: "P4" },
     { key: "inventory", icon: Boxes, active: false, phase: "P5" },
-    { key: "employees", icon: Users, active: false, phase: "P3" },
     { key: "equipment", icon: Wrench, active: false, phase: "P6" },
     { key: "automation", icon: Workflow, active: false, phase: "P9" },
   ];
@@ -264,7 +264,12 @@ export function OwnerDashboardShell() {
                   <Link
                     key={item.key}
                     href={item.href}
-                    className="flex items-center justify-between rounded-xl bg-primary/10 px-3.5 py-2.5 text-sm font-semibold text-primary"
+                    className={cn(
+                      "flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-colors",
+                      item.active
+                        ? "bg-primary/10 font-semibold text-primary"
+                        : "text-foreground hover:bg-muted/70"
+                    )}
                   >
                     <span className="flex items-center gap-2.5">
                       <Icon className="h-4 w-4" aria-hidden="true" />

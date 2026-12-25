@@ -283,5 +283,43 @@
     "next": "Continue",
     "back": "Back",
     "finish": "Create café & open Command Center"
+  },
+  "employees": {
+    "eyebrow": "TEAM MANAGEMENT & GOVERNANCE",
+    "title": "Employees, Invitations & Removal Audit",
+    "subtitle": "Manage staff with or without platform logins, enforce granular roles, and remove employees with mandatory written justification.",
+    "tabs": {
+      "directory": "Employee Directory",
+      "invitations": "Invitations",
+      "removalHistory": "Removal Audit History"
+    },
+    "addBtn": "Add Employee",
+    "inviteBtn": "Invite Employee",
+    "noLoginBadge": "Profile only (no login)",
+    "hasLoginBadge": "Platform access",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate",
+    "removeAction": "Remove employee",
+    "uploadPhoto": "Photo",
+    "removeModal": {
+      "title": "Remove employee from organization",
+      "warning": "Sensitive action: immediately revokes organization membership, active sessions, and pending invitations for this café. Accounting history and memberships in other cafés remain preserved.",
+      "reasonLabel": "Structured reason (mandatory)",
+      "justificationLabel": "Mandatory written justification (min. 12 characters)",
+      "justificationPlaceholder": "Provide a clear written explanation for this removal…",
+      "confirmCheck": "I confirm immediate revocation of this employee's access to this organization.",
+      "reauthLabel": "Your password (step-up security verification)",
+      "cancel": "Cancel",
+      "confirmSubmit": "Confirm employee removal"
+    },
+    "reasons": {
+      "end_of_employment": "End of employment",
+      "resignation": "Resignation",
+      "contract_termination": "Contract termination",
+      "account_no_longer_needed": "Account no longer needed",
+      "branch_transfer": "Transfer to another branch",
+      "security_concern": "Security concern",
+      "other": "Other (with written explanation)"
+    }
   }
 }

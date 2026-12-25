@@ -323,5 +323,206 @@ export const createBranch = (payload: {
     body: JSON.stringify(payload),
   });
 
+export interface RoleData {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  is_system: boolean;
+  permissions: string[];
+}
+
+export interface EmployeeData {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  user_id: string | null;
+  membership_id: string | null;
+  employee_code: string;
+  full_name: string;
+  job_title: string;
+  department: string | null;
+  email: string | null;
+  phone_number: string | null;
+  photo_file_id: string | null;
+  has_login_account: boolean;
+  role_slug: string | null;
+  role_name: string | null;
+  membership_status: string | null;
+  start_date: string | null;
+  employment_status: string;
+  schedule: Record<string, unknown>;
+  employment_notes: string | null;
+  terminated_at: string | null;
+  removed_at: string | null;
+  created_at: string;
+}
+
+export interface InvitationData {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  employee_profile_id: string | null;
+  email: string;
+  role_slug: string;
+  role_name: string;
+  all_branches: boolean;
+  allowed_branch_ids: string[];
+  status: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  dev_invitation_token?: string | null;
+}
+
+export type RemovalReasonCode =
+  | "end_of_employment"
+  | "resignation"
+  | "contract_termination"
+  | "account_no_longer_needed"
+  | "branch_transfer"
+  | "security_concern"
+  | "other";
+
+export interface EmployeeRemovalRecordData {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  employee_profile_id: string;
+  employee_full_name: string | null;
+  employee_code: string | null;
+  target_user_id: string | null;
+  acting_user_id: string;
+  acting_user_name: string | null;
+  action_type: string;
+  reason_code: string;
+  justification_text: string;
+  previous_employment_status: string;
+  new_employment_status: string;
+  previous_membership_status: string | null;
+  new_membership_status: string | null;
+  revoked_sessions_count: number;
+  revoked_invitations_count: number;
+  global_user_preserved: boolean;
+  notification_dispatched: boolean;
+  step_up_verified: boolean;
+  request_id: string | null;
+  created_at: string;
+}
+
+export interface EmployeeRemoveResponseData {
+  status: "removed";
+  message: string;
+  removal_record: EmployeeRemovalRecordData;
+}
+
 export const fetchAuditLogs = (limit = 20, signal?: AbortSignal) =>
   apiRequest<AuditLogEntry[]>(`/audit-logs?limit=${limit}`, { signal });
+
+export const fetchRoles = (signal?: AbortSignal) =>
+  apiRequest<RoleData[]>("/roles", { signal });
+
+export const fetchEmployees = (signal?: AbortSignal) =>
+  apiRequest<EmployeeData[]>("/employees", { signal });
+
+export const createEmployee = (payload: {
+  employee_code: string;
+  full_name: string;
+  job_title: string;
+  department?: string;
+  email?: string;
+  phone_number?: string;
+  branch_id?: string | null;
+  start_date?: string | null;
+}) =>
+  apiRequest<EmployeeData>("/employees", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const suspendEmployee = (employeeId: string) =>
+  apiRequest<EmployeeData>(`/employees/${employeeId}/suspend`, { method: "POST" });
+
+export const reactivateEmployee = (employeeId: string) =>
+  apiRequest<EmployeeData>(`/employees/${employeeId}/reactivate`, { method: "POST" });
+
+export const removeEmployee = (
+  employeeId: string,
+  payload: {
+    reason_code: RemovalReasonCode;
+    justification: string;
+    confirmed: boolean;
+    confirm_password?: string;
+    confirm_mfa_code?: string;
+  }
+) =>
+  apiRequest<EmployeeRemoveResponseData>(`/employees/${employeeId}/remove`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchRemovalHistory = (limit = 50, signal?: AbortSignal) =>
+  apiRequest<EmployeeRemovalRecordData[]>(`/employees/removal-history?limit=${limit}`, {
+    signal,
+  });
+
+export const fetchInvitations = (signal?: AbortSignal) =>
+  apiRequest<InvitationData[]>("/invitations", { signal });
+
+export const createInvitation = (payload: {
+  email: string;
+  role_slug: string;
+  employee_profile_id?: string | null;
+  branch_id?: string | null;
+  all_branches: boolean;
+  allowed_branch_ids?: string[];
+  expires_in_hours?: number;
+}) =>
+  apiRequest<InvitationData>("/invitations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const revokeInvitation = (invitationId: string) =>
+  apiRequest<{ status: string }>(`/invitations/${invitationId}`, { method: "DELETE" });
+
+export const acceptInvitation = (token: string) =>
+  apiRequest<{
+    organization_id: string;
+    membership_id: string;
+    role_slug: string;
+    employee_profile_id: string | null;
+    status: "accepted";
+  }>("/invitations/accept", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+
+export async function uploadEmployeePhoto(
+  employeeId: string,
+  file: File
+): Promise<EmployeeData> {
+  const form = new FormData();
+  form.append("file", file);
+  const headers = new Headers();
+  const csrf = readCsrfCookie();
+  if (csrf) headers.set("X-CSRF-Token", csrf);
+
+  const response = await fetch(`${API_BASE}/employees/${employeeId}/photo`, {
+    method: "POST",
+    body: form,
+    headers,
+    credentials: "include",
+  });
+  if (!response.ok) {
+    let problem: ApiProblemError | undefined;
+    try {
+      problem = (await response.json()) as ApiProblemError;
+    } catch {
+      problem = undefined;
+    }
+    throw new ApiClientError(response.status, problem);
+  }
+  return (await response.json()) as EmployeeData;
+}

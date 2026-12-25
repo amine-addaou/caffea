@@ -36,18 +36,26 @@ def test_settings() -> Settings:
     )
 
 
+@pytest.fixture(autouse=True)
+async def _isolate_async_db_pool() -> AsyncGenerator[None, None]:
+    """Dispose cached asyncpg engine pools between test event loops."""
+    reset_rate_limiter()
+    await dispose_engine()
+    yield
+    await dispose_engine()
+
+
 @pytest.fixture()
 async def api_client(
     test_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncGenerator[AsyncClient, None]:
-    reset_rate_limiter()
     get_settings.cache_clear()
     monkeypatch.setattr("app.core.config.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.database.session.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.api.dependencies.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.api.v1.auth.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.api.v1.employees.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.api.v1.health.get_settings", lambda: test_settings)
-    await dispose_engine()
 
     app = create_app(test_settings)
     app.dependency_overrides[get_settings] = lambda: test_settings
@@ -55,5 +63,4 @@ async def api_client(
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
 
-    await dispose_engine()
     get_settings.cache_clear()
