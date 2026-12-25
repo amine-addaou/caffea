@@ -1,11 +1,11 @@
 # Known Limitations — AI CAFÉ INTELLIGENCE
 
 **Official Project Author:** Amine ADDAOU  
-**Current Phase:** Phase 1 — Foundation
+**Current Phase:** Phase 2 — Security, Identity, Multi-Tenancy & Onboarding
 
-1. **No Business Persistence or Authentication Yet:** Phase 1 establishes the verified foundation, security primitives, RLS helpers, and Design System only. Login, registration, organizations, RBAC, and tenant tables begin in Phase 2; employee management and mandatory-justification removal begin in Phase 3.
-2. **Dashboard & Assistant Use Synthetic Preview Fixtures:** All KPIs, chart data, pending approvals, and assistant answers shown in `/dashboard` and the landing preview drawer are explicitly marked synthetic Phase 1 preview fixtures.
-3. **Local Docker Desktop Offline During Phase 1 Verification:** `docker-compose.yml` and `01_init_roles.sh` are validated, but live container startup (`docker compose up -d postgres valkey`) requires starting Docker Desktop on the local Windows machine.
-4. **Windows Smart App Control & `mypy` Compiled Extension:** Windows Application Control (`os error 4551`) blocked loading `mypy`'s compiled `.pyd` (`mypyc`) wheel locally on Windows. Backend code is fully annotated for `mypy --strict`, validated locally by `ruff` + `bandit` + `pytest`, and checked by `mypy --strict` on Ubuntu in `.github/workflows/ci.yml`.
-5. **No Dedicated Local NVIDIA GPU:** The local development laptop uses integrated Intel Iris Xe graphics; future Phase 11 vision model fine-tuning will require on-demand cloud GPUs or dedicated edge hardware.
-6. **External Services Not Provisioned:** Email, WhatsApp Business Cloud API, LLM APIs, payment gateways (CMI/Payzone/Stripe), and cloud hosting are intentionally unprovisioned until their respective milestones and explicit owner approval.
+1. **Remaining Operational Modules (Phases 3–12):** Employee directory/invitations/mandatory-justification removal (Phase 3), digital menu/QR ordering/tables/reservations (Phase 4), inventory/suppliers/procurement (Phase 5), workforce/maintenance (Phase 6), live BI (Phase 7), AI Gateway & agents (Phase 8), Automation Engine (Phase 9), CX/Marketing (Phase 10), Optional Vision (Phase 11), and Subscriptions/Billing (Phase 12) are not yet implemented.
+2. **Dashboard Sales KPIs & AI Assistant Preview Use Synthetic Fixtures:** While authentication, organizations, branches, MFA, and append-only audit logs on `/dashboard` are backed by live PostgreSQL 18 + RLS, sales KPIs and the AI assistant preview remain labeled synthetic preview fixtures until Phases 4, 7, and 8.
+3. **Email Delivery in Local Development:** No external transactional email provider (Resend/Brevo) is provisioned yet; in `development`/`test` mode only, verification and reset tokens are returned via `dev_verification_token` / `dev_reset_token` (strictly omitted in `staging`/`production`).
+4. **Windows Smart App Control for Native Python Binary Wheels:** On Windows machines with strict Smart App Control (`os error 4551`), compiled Cython/mypyc wheels (`asyncpg`, `mypy`) may be blocked natively on the Windows host; running the backend via `docker compose --profile dev` executes natively on Linux with full PostgreSQL 18, Valkey 8, `asyncpg`, `mypy --strict`, and `pytest` parity.
+5. **No Dedicated Local NVIDIA GPU:** Future Phase 11 computer-vision fine-tuning will require cloud GPUs or dedicated café edge hardware.
+6. **External Services Not Provisioned:** Email, WhatsApp Business Cloud API, LLM APIs, payment gateways (CMI/Payzone/Stripe), and cloud hosting await their respective milestones and explicit owner approval.

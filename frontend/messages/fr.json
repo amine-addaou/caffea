@@ -206,6 +206,82 @@
   },
   "footer": {
     "rights": "AI CAFÉ INTELLIGENCE — Auteur officiel du projet : Amine ADDAOU.",
-    "phase": "Phase 1 (Fondation) · Plateforme modulaire sans matériel imposé."
+    "phase": "Phase 1–2 (Fondation & Sécurité Multi-Tenant) · Plateforme modulaire sans matériel imposé."
+  },
+  "auth": {
+    "loginLink": "Connexion",
+    "registerLink": "Créer mon café",
+    "logout": "Déconnexion",
+    "register": {
+      "eyebrow": "OUVERTURE DE COMPTE PROPRIÉTAIRE",
+      "title": "Créez votre compte café.",
+      "subtitle": "Sécurisé par Argon2id, sessions révocables et isolation multi-tenant PostgreSQL RLS dès le premier jour.",
+      "fullName": "Nom complet",
+      "email": "Adresse e-mail professionnelle",
+      "phone": "Téléphone (optionnel)",
+      "password": "Mot de passe",
+      "passwordHint": "Min. 10 caractères avec majuscule, minuscule, chiffre et caractère spécial.",
+      "country": "Pays",
+      "timezone": "Fuseau horaire",
+      "submit": "Créer mon compte café",
+      "haveAccount": "Déjà inscrit ?",
+      "verifyTitle": "Vérifiez votre adresse e-mail",
+      "verifyBody": "Entrez le jeton de vérification à usage unique pour activer votre compte.",
+      "verifyTokenLabel": "Jeton de vérification",
+      "verifySubmit": "Confirmer mon e-mail",
+      "verifiedContinue": "E-mail vérifié — Se connecter et configurer mon café"
+    },
+    "login": {
+      "eyebrow": "ACCÈS SÉCURISÉ",
+      "title": "Connexion propriétaire",
+      "subtitle": "Accédez au Centre d'Intelligence de votre établissement.",
+      "email": "Adresse e-mail",
+      "password": "Mot de passe",
+      "mfaLabel": "Code d'authentification à deux facteurs (TOTP ou code de secours)",
+      "submit": "Se connecter",
+      "forgotLink": "Mot de passe oublié ?",
+      "noAccount": "Nouveau sur AI CAFÉ INTELLIGENCE ?",
+      "resetTitle": "Récupération de compte",
+      "resetSubtitle": "La réinitialisation révoque immédiatement toutes les sessions actives.",
+      "resetRequestBtn": "Demander un jeton de récupération",
+      "resetTokenLabel": "Jeton de récupération",
+      "newPasswordLabel": "Nouveau mot de passe",
+      "resetConfirmBtn": "Mettre à jour le mot de passe"
+    },
+    "mfa": {
+      "title": "Authentification Multi-Facteurs (TOTP)",
+      "enabled": "MFA active",
+      "disabled": "MFA inactive",
+      "setupBtn": "Configurer la MFA",
+      "secretLabel": "Clé secrète (Google Authenticator / 1Password)",
+      "recoveryLabel": "Codes de secours à usage unique (conservez-les en lieu sûr)",
+      "codeLabel": "Code à 6 chiffres",
+      "confirmBtn": "Activer la MFA"
+    }
+  },
+  "onboarding": {
+    "eyebrow": "ASSISTANT DE CONFIGURATION GUIDÉE",
+    "title": "Configurez votre café en 3 minutes.",
+    "subtitle": "Chaque question d'équipement accepte « Je n'ai pas cet équipement » — aucun matériel n'est requis pour démarrer.",
+    "steps": {
+      "profile": "1. Profil du café",
+      "branch": "2. Première branche",
+      "equipment": "3. Équipements",
+      "launch": "4. Modules & Lancement"
+    },
+    "cafeName": "Nom du café",
+    "category": "Catégorie",
+    "city": "Ville",
+    "currency": "Devise",
+    "taxRate": "TVA (%)",
+    "tableCapacity": "Capacité (tables)",
+    "branchName": "Nom de la première branche",
+    "address": "Adresse",
+    "equipmentNone": "Je n'ai pas cet équipement",
+    "equipmentBasic": "Basique / autonome",
+    "equipmentConnected": "Connecté / API",
+    "next": "Continuer",
+    "back": "Retour",
+    "finish": "Créer mon établissement et ouvrir le Cockpit"
   }
 }

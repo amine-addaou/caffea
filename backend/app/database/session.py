@@ -1,4 +1,4 @@
-"""Async SQLAlchemy engine and transaction-scoped PostgreSQL RLS tenant session helpers."""
+"""Async SQLAlchemy engine and transaction-scoped PostgreSQL RLS session helpers."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import TenantContextMissingError
 
 current_org_id_ctx: ContextVar[uuid.UUID | None] = ContextVar("current_org_id_ctx", default=None)
+current_user_id_ctx: ContextVar[uuid.UUID | None] = ContextVar("current_user_id_ctx", default=None)
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -80,23 +81,64 @@ async def apply_rls_tenant_scope(session: AsyncSession, organization_id: uuid.UU
     )
 
 
+async def apply_rls_user_scope(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Bind PostgreSQL transaction-local RLS parameter app.current_user_id."""
+    await session.execute(
+        text("SELECT set_config('app.current_user_id', :user_id, true)"),
+        {"user_id": str(user_id)},
+    )
+
+
+async def apply_rls_context(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID | None = None,
+    organization_id: uuid.UUID | None = None,
+) -> None:
+    """Bind both user and organization transaction-local RLS variables cleanly."""
+    if user_id is not None:
+        await apply_rls_user_scope(session, user_id)
+    if organization_id is not None:
+        await apply_rls_tenant_scope(session, organization_id)
+
+
+@asynccontextmanager
+async def db_session(
+    *,
+    user_id: uuid.UUID | None = None,
+    organization_id: uuid.UUID | None = None,
+) -> AsyncGenerator[AsyncSession, None]:
+    """Open a transactional AsyncSession with optional transaction-local RLS context."""
+    session_factory = get_session_factory()
+    async with session_factory() as session, session.begin():
+        await apply_rls_context(session, user_id=user_id, organization_id=organization_id)
+        yield session
+
+
 @asynccontextmanager
 async def tenant_scoped_session(
     organization_id: uuid.UUID | None = None,
+    *,
+    user_id: uuid.UUID | None = None,
 ) -> AsyncGenerator[AsyncSession, None]:
     """Yield a transactional AsyncSession strictly bound to a verified organization_id."""
     resolved_org_id = organization_id or current_org_id_ctx.get()
     if resolved_org_id is None:
         raise TenantContextMissingError()
 
-    token = current_org_id_ctx.set(resolved_org_id)
+    resolved_user_id = user_id or current_user_id_ctx.get()
+    org_token = current_org_id_ctx.set(resolved_org_id)
+    user_token = current_user_id_ctx.set(resolved_user_id)
     session_factory = get_session_factory()
     try:
         async with session_factory() as session, session.begin():
-            await apply_rls_tenant_scope(session, resolved_org_id)
+            await apply_rls_context(
+                session, user_id=resolved_user_id, organization_id=resolved_org_id
+            )
             yield session
     finally:
-        current_org_id_ctx.reset(token)
+        current_org_id_ctx.reset(org_token)
+        current_user_id_ctx.reset(user_token)
 
 
 async def check_database_health() -> tuple[bool, str]:

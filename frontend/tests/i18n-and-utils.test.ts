@@ -40,6 +40,15 @@ describe("Multilingual routing & RTL rules", () => {
       expect(dict.footer.rights).toContain("Amine ADDAOU");
     }
   });
+
+  it("includes Phase 2 auth and zero-hardware onboarding keys across all locales", () => {
+    for (const dict of [fr, en, ar, ary]) {
+      expect(dict.auth.register.submit.length).toBeGreaterThan(3);
+      expect(dict.auth.login.submit.length).toBeGreaterThan(2);
+      expect(dict.onboarding.equipmentNone.length).toBeGreaterThan(5);
+    }
+    expect(ary.onboarding.equipmentNone).not.toBe(ar.onboarding.equipmentNone);
+  });
 });
 
 describe("Utility helpers", () => {

@@ -23,8 +23,27 @@ Verifies PostgreSQL connectivity and asserts the active database role has `rolsu
 ### `GET /api/v1/meta`
 Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`, `ary` with `ltr`/`rtl` direction), default currency (`MAD`), default timezone (`Africa/Casablanca`), `camera_required: false`, and implemented vs planned milestones.
 
-## Planned Endpoint Groups (Phases 2–12)
-- `/api/v1/auth/*`, `/api/v1/organizations/*`, `/api/v1/branches/*` (Phase 2)
+## Implemented Endpoints (Phase 2 — Authentication, Organizations, Branches, RBAC & Audit)
+
+### Authentication & Identity (`/api/v1/auth/*`)
+- `POST /api/v1/auth/register` — Register global owner account (Argon2id + single-use email verification token).
+- `POST /api/v1/auth/verify-email` — Consume single-use verification token.
+- `POST /api/v1/auth/login` — Authenticate with lockout & rate limiting, supports TOTP MFA + single-use recovery codes, issues `HttpOnly` session cookie + `aci_csrf` cookie.
+- `POST /api/v1/auth/logout` & `POST /api/v1/auth/logout-all` — Immediately revoke active or all user sessions.
+- `POST /api/v1/auth/password-reset/request` & `POST /api/v1/auth/password-reset/confirm` — Zero-enumeration recovery that revokes all active sessions upon reset.
+- `POST /api/v1/auth/step-up` — Re-verify password or TOTP for high-risk actions.
+- `POST /api/v1/auth/mfa/setup`, `POST /api/v1/auth/mfa/confirm`, `POST /api/v1/auth/mfa/disable` (step-up gated).
+- `GET /api/v1/auth/me` — Return global profile, active org, active role, granular permissions, and all active memberships.
+- `POST /api/v1/auth/switch-organization` — Switch active tenant session strictly among caller's active memberships.
+
+### Organizations, Onboarding, Branches, Roles & Audit
+- `POST /api/v1/organizations` — Create café tenant, primary branch, 9 system roles, and owner membership.
+- `GET /api/v1/organizations/current` (`org.read`) & `PATCH /api/v1/organizations/current` (`org.settings.manage`).
+- `PUT /api/v1/organizations/current/onboarding` (`org.settings.manage`) — Equipment questionnaire (all items allow `"none"`) + module auto-configuration.
+- `GET /api/v1/branches` (`branches.read`), `POST /api/v1/branches` (`branches.manage`), `PATCH /api/v1/branches/{branch_id}` (`branches.manage`).
+- `GET /api/v1/roles` (`roles.read`) & `GET /api/v1/audit-logs` (`audit_logs.read`).
+
+## Planned Endpoint Groups (Phases 3–12)
 - `/api/v1/employees/*`, `/api/v1/invitations/*` (Phase 3)
 - `/api/v1/products/*`, `/api/v1/menus/*`, `/api/v1/orders/*`, `/api/v1/tables/*`, `/api/v1/reservations/*` (Phase 4)
 - `/api/v1/inventory/*`, `/api/v1/suppliers/*`, `/api/v1/purchase-orders/*` (Phase 5)

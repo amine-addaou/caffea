@@ -147,13 +147,19 @@ export function EditorialLanding() {
             <LocaleSwitcher />
             <ThemeToggle />
             <Link
-              href="/dashboard"
+              href="/login"
+              className="hidden sm:inline-flex px-3 py-1.5 text-xs font-medium opacity-85 hover:opacity-100 transition-opacity"
+            >
+              {t("auth.loginLink")}
+            </Link>
+            <Link
+              href="/register"
               className={cn(
                 buttonVariants({ variant: "editorial", size: "sm" }),
                 "hidden sm:inline-flex"
               )}
             >
-              <span>{t("nav.launchCta")}</span>
+              <span>{t("auth.registerLink")}</span>
             </Link>
           </div>
         </div>

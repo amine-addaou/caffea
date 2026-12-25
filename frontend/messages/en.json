@@ -206,6 +206,82 @@
   },
   "footer": {
     "rights": "AI CAFÉ INTELLIGENCE — Official Project Author: Amine ADDAOU.",
-    "phase": "Phase 1 (Foundation) · Modular SaaS with zero forced hardware."
+    "phase": "Phase 1–2 (Foundation & Multi-Tenant Security) · Modular SaaS with zero forced hardware."
+  },
+  "auth": {
+    "loginLink": "Sign In",
+    "registerLink": "Create My Café",
+    "logout": "Sign Out",
+    "register": {
+      "eyebrow": "OWNER ACCOUNT REGISTRATION",
+      "title": "Create your café account.",
+      "subtitle": "Protected by Argon2id hashing, revocable sessions, and PostgreSQL RLS tenant isolation from day one.",
+      "fullName": "Full name",
+      "email": "Work email",
+      "phone": "Phone number (optional)",
+      "password": "Password",
+      "passwordHint": "Min. 10 characters with uppercase, lowercase, digit, and special character.",
+      "country": "Country",
+      "timezone": "Time zone",
+      "submit": "Create my café account",
+      "haveAccount": "Already have an account?",
+      "verifyTitle": "Verify your email address",
+      "verifyBody": "Enter your single-use verification token to confirm your email.",
+      "verifyTokenLabel": "Verification token",
+      "verifySubmit": "Verify email",
+      "verifiedContinue": "Email verified — Sign in and launch onboarding"
+    },
+    "login": {
+      "eyebrow": "SECURE ACCESS",
+      "title": "Owner sign in",
+      "subtitle": "Enter your private café Owner Intelligence Center.",
+      "email": "Email address",
+      "password": "Password",
+      "mfaLabel": "Two-factor authentication code (TOTP or recovery code)",
+      "submit": "Sign in",
+      "forgotLink": "Forgot password?",
+      "noAccount": "New to AI CAFÉ INTELLIGENCE?",
+      "resetTitle": "Account recovery",
+      "resetSubtitle": "Resetting your password immediately revokes all active sessions.",
+      "resetRequestBtn": "Request recovery token",
+      "resetTokenLabel": "Recovery token",
+      "newPasswordLabel": "New password",
+      "resetConfirmBtn": "Update password"
+    },
+    "mfa": {
+      "title": "Multi-Factor Authentication (TOTP)",
+      "enabled": "MFA active",
+      "disabled": "MFA inactive",
+      "setupBtn": "Set up MFA",
+      "secretLabel": "Authenticator secret key",
+      "recoveryLabel": "Single-use recovery codes (store safely)",
+      "codeLabel": "6-digit code",
+      "confirmBtn": "Enable MFA"
+    }
+  },
+  "onboarding": {
+    "eyebrow": "GUIDED CAFÉ ONBOARDING",
+    "title": "Configure your café in 3 minutes.",
+    "subtitle": "Every equipment question allows \"I don't have this equipment\" — zero hardware is required to launch.",
+    "steps": {
+      "profile": "1. Café Profile",
+      "branch": "2. First Branch",
+      "equipment": "3. Equipment",
+      "launch": "4. Modules & Launch"
+    },
+    "cafeName": "Café name",
+    "category": "Business category",
+    "city": "City",
+    "currency": "Currency",
+    "taxRate": "Tax rate (%)",
+    "tableCapacity": "Table capacity",
+    "branchName": "Primary branch name",
+    "address": "Address",
+    "equipmentNone": "I don't have this equipment",
+    "equipmentBasic": "Basic / standalone",
+    "equipmentConnected": "Connected / API",
+    "next": "Continue",
+    "back": "Back",
+    "finish": "Create café & open Command Center"
   }
 }

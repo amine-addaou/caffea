@@ -7,6 +7,22 @@ from pwdlib import PasswordHash
 _PASSWORD_HASH = PasswordHash.recommended()
 
 
+def validate_password_strength(plain_password: str) -> None:
+    """Enforce OWASP ASVS password complexity requirements."""
+    if len(plain_password) < 10:
+        raise ValueError("Password must be at least 10 characters long.")
+    if len(plain_password) > 128:
+        raise ValueError("Password must not exceed 128 characters.")
+    if not any(ch.islower() for ch in plain_password):
+        raise ValueError("Password must include at least one lowercase letter.")
+    if not any(ch.isupper() for ch in plain_password):
+        raise ValueError("Password must include at least one uppercase letter.")
+    if not any(ch.isdigit() for ch in plain_password):
+        raise ValueError("Password must include at least one number.")
+    if not any(not ch.isalnum() for ch in plain_password):
+        raise ValueError("Password must include at least one special character.")
+
+
 def hash_password(plain_password: str) -> str:
     """Hash a plaintext password using Argon2id with OWASP-recommended parameters."""
     if not plain_password or not plain_password.strip():

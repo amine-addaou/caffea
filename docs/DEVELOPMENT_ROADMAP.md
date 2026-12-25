@@ -5,9 +5,9 @@
 | Phase | Milestone | Status |
 | :---: | :--- | :--- |
 | **0** | Discovery, Architecture, Threat Model & Cost Plan | Completed |
-| **1** | Foundation (Monorepo, Docker, PG 18 RLS Bootstrap, Backend Core, Frontend Design System, 4-Locale RTL, CI, Docs) | **Completed (Ready for Review)** |
-| **2** | Security, Identity, Auth, MFA, Organizations, Branches, RBAC, PostgreSQL RLS & Onboarding Wizard | Next (Pending Approval) |
-| **3** | Employee Management & Mandatory-Justification Employee Removal + Audit History | Planned |
+| **1** | Foundation (Monorepo, Docker, PG 18 RLS Bootstrap, Backend Core, Frontend Design System, 4-Locale RTL, CI, Docs) | Completed |
+| **2** | Security, Identity, Auth, MFA, Organizations, Branches, RBAC, PostgreSQL RLS & Onboarding Wizard | **Completed (Verified on Live PG 18)** |
+| **3** | Employee Management & Mandatory-Justification Employee Removal + Audit History | **Next (Pending Approval)** |
 | **4** | Café Operations (Products, Digital Menu, QR Ordering, Floor Plan Tables, Reservations) | Planned |
 | **5** | Inventory, Suppliers, Restricted Supplier Portal & Procurement | Planned |
 | **6** | Workforce Scheduling & Preventive Equipment Maintenance | Planned |

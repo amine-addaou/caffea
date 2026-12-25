@@ -15,7 +15,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - pg_data:/var/lib/postgresql
       - ./infrastructure/docker/postgres/01_init_roles.sh:/docker-entrypoint-initdb.d/01_init_roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ai_cafe_intelligence}"]
@@ -56,6 +56,31 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
+
+  backend-dev:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      target: dev
+    profiles: ["dev"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-app_runtime}:${POSTGRES_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_cafe_intelligence}
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://${POSTGRES_MIGRATOR_USER:-db_migrator}:${POSTGRES_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_cafe_intelligence}
+      VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/0
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/migrations:/app/migrations
+      - ./backend/tests:/app/tests
+      - ./backend/pyproject.toml:/app/pyproject.toml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
 
   backend:
     build:

@@ -206,6 +206,82 @@
   },
   "footer": {
     "rights": "AI CAFÉ INTELLIGENCE — المؤلف الرسمي للمشروع: Amine ADDAOU.",
-    "phase": "المرحلة 1 (الأساس) · منصة ذكية بلا معدات إجبارية."
+    "phase": "المرحلة 1–2 (الأساس والأمان متعدد المقاهي) · منصة ذكية بلا معدات إجبارية."
+  },
+  "auth": {
+    "loginLink": "دخول",
+    "registerLink": "صاوب حساب قهوتك",
+    "logout": "خروج",
+    "register": {
+      "eyebrow": "فتح حساب مول القهوة",
+      "title": "صاوب حساب القهوة ديالك.",
+      "subtitle": "محمي بتشفير Argon2id وعزل تام لبيانات قهوتك ب PostgreSQL RLS من النهار اللول.",
+      "fullName": "السمية الكاملة",
+      "email": "الإيميل المهني",
+      "phone": "التيليفون (اختياري)",
+      "password": "كلمة السر",
+      "passwordHint": "على الأقل 10 حروف فيها حرف كبير، حرف صغير، رقم ورمز خاص.",
+      "country": "البلاد",
+      "timezone": "التوقيت",
+      "submit": "صاوب حساب القهوة ديالي",
+      "haveAccount": "عندك حساب ديجا؟",
+      "verifyTitle": "تأكيد الإيميل ديالك",
+      "verifyBody": "دخل كود التأكيد اللي كيصلح لمرة وحدة باش تفعّل حسابك.",
+      "verifyTokenLabel": "كود التأكيد",
+      "verifySubmit": "أكّد الإيميل",
+      "verifiedContinue": "تأكد الإيميل — دخل وكمّل إعداد القهوة"
+    },
+    "login": {
+      "eyebrow": "دخول آمن",
+      "title": "دخول مول القهوة",
+      "subtitle": "دخل للوحة التحكم الخاصة بالقهوة ديالك.",
+      "email": "الإيميل",
+      "password": "كلمة السر",
+      "mfaLabel": "كود التحقق الثنائي (TOTP ولا كود الاحتياط)",
+      "submit": "دخول",
+      "forgotLink": "نسيتي كلمة السر؟",
+      "noAccount": "أول مرة ف AI CAFÉ INTELLIGENCE؟",
+      "resetTitle": "استرجاع الحساب",
+      "resetSubtitle": "ملي كتبدل كلمة السر كيتقطعو كاع الجلسات القديمة فورا.",
+      "resetRequestBtn": "طلب كود الاسترجاع",
+      "resetTokenLabel": "كود الاسترجاع",
+      "newPasswordLabel": "كلمة السر الجديدة",
+      "resetConfirmBtn": "بدّل كلمة السر"
+    },
+    "mfa": {
+      "title": "التحقق الثنائي (TOTP)",
+      "enabled": "مفعّل",
+      "disabled": "ما مفعّلش",
+      "setupBtn": "فعّل التحقق الثنائي",
+      "secretLabel": "المفتاح السري ديال تطبيق Authenticator",
+      "recoveryLabel": "أكواد الاحتياط (خبيهم ف بلاصة آمنة)",
+      "codeLabel": "الكود ديال 6 أرقام",
+      "confirmBtn": "أكّد وتفعّل MFA"
+    }
+  },
+  "onboarding": {
+    "eyebrow": "إعداد القهوة خطوة بخطوة",
+    "title": "جهّز القهوة ديالك ف 3 دقايق.",
+    "subtitle": "ف كل سؤال ديال الماتريال عندك خيار «ما عنديش هاد الماتريال» — كتبدا بلا حتى جهاز زايد.",
+    "steps": {
+      "profile": "1. معلومات القهوة",
+      "branch": "2. الفرع اللول",
+      "equipment": "3. الماتريال",
+      "launch": "4. الميزات والبداية"
+    },
+    "cafeName": "سمية القهوة",
+    "category": "النوع",
+    "city": "المدينة",
+    "currency": "العملة",
+    "taxRate": "الضريبة TVA (%)",
+    "tableCapacity": "عدد الطوابل",
+    "branchName": "سمية الفرع الرئيسي",
+    "address": "العنوان",
+    "equipmentNone": "ما عنديش هاد الماتريال",
+    "equipmentBasic": "عادي / مستقل",
+    "equipmentConnected": "مربوط / API",
+    "next": "كمّل",
+    "back": "رجع",
+    "finish": "صاوب القهوة وفتح لوحة التحكم"
   }
 }

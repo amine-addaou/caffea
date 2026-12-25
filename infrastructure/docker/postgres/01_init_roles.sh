@@ -52,13 +52,21 @@ SELECT format(
   :'app_user'
 ) \gexec
 
--- 4. RLS session-context helper function (safe NULL on empty/unset transaction parameter)
+-- 4. RLS session-context helper functions (safe NULL on empty/unset transaction parameter)
 CREATE OR REPLACE FUNCTION public.app_current_org_id()
 RETURNS uuid
 LANGUAGE sql
 STABLE
 AS $$
   SELECT NULLIF(current_setting('app.current_org_id', true), '')::uuid;
+$$;
+
+CREATE OR REPLACE FUNCTION public.app_current_user_id()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT NULLIF(current_setting('app.current_user_id', true), '')::uuid;
 $$;
 
 -- 5. Reusable trigger function protecting append-only audit tables from modification
