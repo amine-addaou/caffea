@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: var(--font-cormorant), var(--font-arabic), Georgia, serif;
+  --font-sans: var(--font-jakarta), var(--font-arabic), ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: var(--font-ibm-arabic), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+
+  /* Editorial Hospitality Signature Chapters */
+  --color-cream: #F3ECE1;
+  --color-cream-muted: #E7DCCB;
+  --color-espresso: #4A190C;
+  --color-espresso-deep: #2C0E06;
+  --color-olive: #22311E;
+  --color-olive-deep: #152012;
+  --color-brass: #C8924C;
+  --color-brass-soft: #DFB67E;
+  --color-obsidian: #120F0D;
+
+  /* Semantic Surface Tokens */
+  --color-background: var(--surface-bg);
+  --color-foreground: var(--surface-fg);
+  --color-card: var(--surface-card);
+  --color-card-foreground: var(--surface-fg);
+  --color-muted: var(--surface-muted);
+  --color-muted-foreground: var(--surface-muted-fg);
+  --color-border: var(--surface-border);
+  --color-primary: var(--brand-primary);
+  --color-primary-foreground: var(--brand-primary-fg);
+  --color-sage: #2D6F4E;
+  --color-terracotta: #B93E2F;
+}
+
+:root {
+  --surface-bg: #FAF7F2;
+  --surface-fg: #1A1512;
+  --surface-card: #FFFFFF;
+  --surface-muted: #F1EAE0;
+  --surface-muted-fg: #665B52;
+  --surface-border: #E5DBCE;
+  --brand-primary: #8C4A1F;
+  --brand-primary-fg: #FAF7F2;
+}
+
+.dark {
+  --surface-bg: #110E0C;
+  --surface-fg: #F4ECE2;
+  --surface-card: #1B1613;
+  --surface-muted: #241D18;
+  --surface-muted-fg: #B3A497;
+  --surface-border: #312821;
+  --brand-primary: #D49854;
+  --brand-primary-fg: #140F0B;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  background-color: var(--surface-bg);
+  color: var(--surface-fg);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+html[dir="rtl"] body {
+  font-family: var(--font-arabic);
+}
+
+html[dir="rtl"] .font-editorial {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+}
+
+.font-editorial {
+  font-family: var(--font-display);
+}
+
+.tabular-nums-clean {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes subtle-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-subtle-float {
+  animation: subtle-float 7s ease-in-out infinite;
+}

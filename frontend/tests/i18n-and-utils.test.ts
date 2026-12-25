@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { isRTL, LOCALE_META, routing } from "@/i18n/routing";
+import { cn, formatCurrency } from "@/lib/utils";
+import fr from "../messages/fr.json";
+import en from "../messages/en.json";
+import ar from "../messages/ar.json";
+import ary from "../messages/ary.json";
+
+describe("Multilingual routing & RTL rules", () => {
+  it("supports all 4 mandatory locales with fr default", () => {
+    expect(routing.locales).toEqual(["fr", "en", "ar", "ary"]);
+    expect(routing.defaultLocale).toBe("fr");
+  });
+
+  it("identifies Arabic and Moroccan Darija as RTL and FR/EN as LTR", () => {
+    expect(isRTL("fr")).toBe(false);
+    expect(isRTL("en")).toBe(false);
+    expect(isRTL("ar")).toBe(true);
+    expect(isRTL("ary")).toBe(true);
+    expect(LOCALE_META.ary.dir).toBe("rtl");
+  });
+
+  it("keeps top-level message keys aligned across all 4 dictionaries", () => {
+    const baseKeys = Object.keys(fr).sort();
+    expect(Object.keys(en).sort()).toEqual(baseKeys);
+    expect(Object.keys(ar).sort()).toEqual(baseKeys);
+    expect(Object.keys(ary).sort()).toEqual(baseKeys);
+  });
+
+  it("keeps Moroccan Darija distinct from Modern Standard Arabic", () => {
+    expect(ary.hero.chapter1.headlineLine1).not.toBe(ar.hero.chapter1.headlineLine1);
+    expect(ary.assistantPreview.prompts[0]?.question).not.toBe(
+      ar.assistantPreview.prompts[0]?.question
+    );
+  });
+
+  it("attributes official project author Amine ADDAOU across all locales", () => {
+    for (const dict of [fr, en, ar, ary]) {
+      expect(dict.brand.author).toContain("Amine ADDAOU");
+      expect(dict.footer.rights).toContain("Amine ADDAOU");
+    }
+  });
+});
+
+describe("Utility helpers", () => {
+  it("merges tailwind classes without duplicates", () => {
+    expect(cn("px-4 py-2", "px-6")).toBe("py-2 px-6");
+  });
+
+  it("formats MAD currency safely across locales", () => {
+    const formatted = formatCurrency(14820.5, "fr", "MAD");
+    expect(formatted).toContain("MAD");
+  });
+});

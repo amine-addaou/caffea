@@ -1,0 +1,112 @@
+"""Centralized typed configuration with production security validation."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AppEnvironment = Literal["development", "test", "preview", "staging", "production"]
+SupportedLocale = Literal["fr", "en", "ar", "ary"]
+
+SUPPORTED_LOCALES: tuple[SupportedLocale, ...] = ("fr", "en", "ar", "ary")
+RTL_LOCALES: frozenset[str] = frozenset({"ar", "ary"})
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_env: AppEnvironment = "development"
+    app_name: str = "AI CAFE INTELLIGENCE"
+    app_version: str = "0.1.0"
+    project_author: str = "Amine ADDAOU"
+
+    log_level: str = "INFO"
+    log_format: Literal["json", "text"] = "json"
+
+    # Database URLs (runtime MUST use non-superuser app_runtime role with NOBYPASSRLS)
+    database_url: str = (
+        "postgresql+asyncpg://app_runtime:CHANGE_ME_APP_RUNTIME_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
+    )
+    database_migration_url: str = (
+        "postgresql+asyncpg://db_migrator:CHANGE_ME_MIGRATOR_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
+    )
+    db_pool_size: int = Field(default=10, ge=1, le=100)
+    db_max_overflow: int = Field(default=20, ge=0, le=100)
+    db_pool_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    db_echo: bool = False
+
+    # Valkey / Redis compatible URL
+    valkey_url: str = "redis://127.0.0.1:6379/0"
+
+    # Security & sessions
+    secret_key: SecretStr = Field(default=SecretStr("CHANGE_ME_MIN_64_CHAR_RANDOM_SECRET"))
+    session_cookie_name: str = "aci_session"
+    session_cookie_secure: bool = False
+    session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    session_ttl_minutes: int = Field(default=480, ge=15, le=43200)
+    step_up_ttl_minutes: int = Field(default=5, ge=1, le=30)
+    max_request_body_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+
+    # Perimeter allowlists
+    backend_cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
+    )
+    allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "testserver"]
+    )
+
+    # Localization defaults
+    default_locale: SupportedLocale = "fr"
+    default_currency: str = Field(default="MAD", min_length=3, max_length=3)
+    default_timezone: str = "Africa/Casablanca"
+
+    @field_validator("default_currency")
+    @classmethod
+    def _uppercase_currency(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("backend_cors_origins")
+    @classmethod
+    def _reject_wildcard_cors_in_strict_modes(cls, origins: list[str]) -> list[str]:
+        return [origin.rstrip("/") for origin in origins if origin.strip()]
+
+    @model_validator(mode="after")
+    def _enforce_production_security_invariants(self) -> Settings:
+        if self.app_env in ("staging", "production"):
+            raw_secret = self.secret_key.get_secret_value()
+            if "CHANGE_ME" in raw_secret or len(raw_secret) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be a cryptographically strong value "
+                    "(>= 32 chars) in staging/production."
+                )
+            if not self.session_cookie_secure:
+                raise ValueError("SESSION_COOKIE_SECURE must be true in staging/production.")
+            if "*" in self.backend_cors_origins:
+                raise ValueError("Wildcard CORS origins are forbidden in staging/production.")
+            if "CHANGE_ME" in self.database_url:
+                raise ValueError("DATABASE_URL contains placeholder credentials.")
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    @property
+    def expose_openapi(self) -> bool:
+        return self.app_env in ("development", "test", "preview")
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached runtime settings."""
+    return Settings()

@@ -1,0 +1,211 @@
+{
+  "brand": {
+    "name": "AI CAFÉ INTELLIGENCE",
+    "tagline": "Plateforme d'exploitation intelligente pour cafés modernes",
+    "author": "Conçu par Amine ADDAOU"
+  },
+  "nav": {
+    "platform": "Plateforme",
+    "modules": "Modules",
+    "architecture": "Architecture",
+    "dashboard": "Cockpit",
+    "designSystem": "Design System",
+    "launchCta": "Ouvrir le Cockpit"
+  },
+  "hero": {
+    "scrollCue": "Défiler les chapitres",
+    "chapter1": {
+      "eyebrow": "CHAPITRE 01 · FONDATION SANS MATÉRIEL",
+      "headlineLine1": "L'ART DU CAFÉ.",
+      "headlineLine2": "GUIDÉ PAR L'IA.",
+      "description": "Pilotez vos ventes, menus QR, tables, stocks, fournisseurs et équipes depuis un seul instrument d'exception. Utilisable dès le premier jour sans caméras ni équipement coûteux.",
+      "primaryCta": "Explorer le Cockpit",
+      "secondaryCta": "Système de Design",
+      "pill": "0 caméra requise · Multi-tenant PostgreSQL RLS",
+      "metricLabel": "Marge brute pilotée",
+      "metricValue": "+18,4 %"
+    },
+    "chapter2": {
+      "eyebrow": "CHAPITRE 02 · INTELLIGENCE DÉTERMINISTE",
+      "headlineLine1": "CHAQUE TASSE,",
+      "headlineLine2": "MESURÉE.",
+      "description": "Des chiffres financiers vérifiés, jamais inventés. Nos agents IA spécialisés analysent vos ventes, pertes, fournisseurs et marges tout en respectant strictement vos permissions.",
+      "cta": "Voir l'Analytique",
+      "highlights": [
+        "Revenus & marges calculés sur données réelles",
+        "Validation humaine obligatoire avant tout achat",
+        "Audit immuable de suppression d'employé avec motif obligatoire",
+        "Briefings propriétaires sur In-App, Email & WhatsApp officiel"
+      ]
+    },
+    "chapter3": {
+      "eyebrow": "CHAPITRE 03 · CROISSANCE MODULAIRE",
+      "headlineLine1": "CONÇU POUR",
+      "headlineLine2": "GRANDIR.",
+      "description": "Activez uniquement ce dont votre établissement a besoin aujourd'hui, et ajoutez le multi-branches, le portail fournisseurs ou la vision intelligente optionnelle lorsque vous êtes prêt.",
+      "cta": "Découvrir le Cockpit Propriétaire",
+      "profiles": {
+        "solo": {
+          "label": "Café Indépendant",
+          "badge": "0 caméra",
+          "summary": "Menu digital multilingue, commande QR, plan de salle, réservations, stock et tableau de bord propriétaire.",
+          "modules": ["Menu Digital & QR", "Tables & Réservations", "Stock & Alertes", "Gestion Équipe & Audit"]
+        },
+        "multi": {
+          "label": "Multi-Branches + IA",
+          "badge": "Recommandé",
+          "summary": "Consolidation inter-branches, portail fournisseurs isolé, équipe d'agents IA et automatisations supervisées.",
+          "modules": ["Comparaison Branches", "Portail Fournisseurs", "Équipe d'Agents IA", "Moteur d'Automatisation"]
+        },
+        "vision": {
+          "label": "Option Smart Vision",
+          "badge": "Opt-in · Loi 09-08",
+          "summary": "Analyse locale en périphérie (comptage anonyme, occupation, comptoir) sans reconnaissance faciale et avec revue CNDP préalable.",
+          "modules": ["Comptage Anonyme", "Occupation Salles", "Counter Eye", "Smart Till Check (Revue Humaine)"]
+        }
+      }
+    }
+  },
+  "pillars": {
+    "eyebrow": "EXCELLENCE D'INGÉNIERIE",
+    "title": "Conçu comme un produit SaaS commercial de premier plan.",
+    "subtitle": "Sécurité dès la Phase 1, isolation stricte par établissement et expérience fluide en français, anglais, arabe et darija marocaine.",
+    "items": [
+      {
+        "tag": "SÉCURITÉ",
+        "title": "Isolation Multi-Tenant & RLS",
+        "body": "Rôle PostgreSQL non-superuser, Row-Level Security transactionnelle, hachage Argon2id, MFA TOTP et journal d'audit inaltérable."
+      },
+      {
+        "tag": "MULTILINGUE",
+        "title": "FR · EN · العربية · الدارجة",
+        "body": "Direction RTL native, typographie arabe soignée, langue d'interface dissociée de la langue de l'assistant IA."
+      },
+      {
+        "tag": "GOUVERNANCE IA",
+        "title": "Passerelle IA Multi-Fournisseurs",
+        "body": "Outils backend déterministes, zéro hallucination financière, portes d'approbation humaines et protection anti-injection."
+      },
+      {
+        "tag": "MODULARITÉ",
+        "title": "Évolutif de 1 à 100+ Cafés",
+        "body": "Architecture monolithe modulaire en 12 phases maîtrisées, sans matériel imposé pour démarrer."
+      }
+    ]
+  },
+  "assistantPreview": {
+    "buttonLabel": "Assistant IA Propriétaire",
+    "badge": "Aperçu Phase 1 · Passerelle IA live en Phase 8",
+    "title": "Assistant Propriétaire",
+    "subtitle": "Interrogez votre café dans votre langue. Chaque réponse cite sa période et sa source.",
+    "prompts": [
+      {
+        "question": "Quel est le chiffre d'affaires d'aujourd'hui ?",
+        "answer": "Aperçu démonstration : 14 820 MAD sur 286 commandes (panier moyen 51,82 MAD). Source : registre commandes vérifié · Données réelles · Actualisé il y a 2 min."
+      },
+      {
+        "question": "Quels stocks demandent mon attention ?",
+        "answer": "Aperçu démonstration : Lait entier (14 L restants, seuil 20 L) et Arabica Brésil (3,2 kg, seuil 5 kg). Un brouillon de bon de commande attend votre validation."
+      },
+      {
+        "question": "Quelles approbations sont en attente ?",
+        "answer": "Aperçu démonstration : 2 actions soumises à votre accord — Bon de commande #PO-1042 (2 850 MAD) et campagne matinale Croissant + Espresso."
+      }
+    ],
+    "footerNote": "Aucune action sensible n'est exécutée automatiquement sans votre approbation explicite."
+  },
+  "dashboard": {
+    "eyebrow": "CENTRE D'INTELLIGENCE PROPRIÉTAIRE",
+    "title": "Bonjour, Amine ADDAOU",
+    "subtitle": "Vue exécutive unifiée · Données synthétiques d'aperçu Phase 1",
+    "previewBanner": "Phase 1 — Fondation & Design System : les indicateurs ci-dessous sont des données synthétiques de démonstration. Les données temps réel seront branchées progressivement aux Phases 2 à 8.",
+    "backendStatusLabel": "API Backend",
+    "backendOnline": "En ligne",
+    "backendOffline": "Hors ligne (local)",
+    "branchLabel": "Branche active",
+    "branches": {
+      "all": "Toutes les branches (2)",
+      "anfa": "Casablanca — Anfa",
+      "agdal": "Rabat — Agdal"
+    },
+    "nav": {
+      "overview": "Intelligence",
+      "menu": "Menu & QR",
+      "tables": "Tables & Réservations",
+      "inventory": "Stock & Fournisseurs",
+      "employees": "Équipe & Audit",
+      "equipment": "Équipements",
+      "automation": "Automatisations",
+      "designSystem": "Design System"
+    },
+    "kpis": {
+      "revenue": { "label": "Revenu du jour", "value": "14 820 MAD", "delta": "+12,4 %", "badge": "Réel" },
+      "orders": { "label": "Commandes", "value": "286", "delta": "+8,1 %", "badge": "Réel" },
+      "basket": { "label": "Panier moyen", "value": "51,82 MAD", "delta": "+3,9 %", "badge": "Réel" },
+      "margin": { "label": "Marge brute estimée", "value": "68,4 %", "delta": "+1,6 pt", "badge": "Estimé" }
+    },
+    "chart": {
+      "title": "Performance des ventes & marge",
+      "subtitle": "Période : 7 derniers jours · Source : Aperçu synthétique · Devise : MAD",
+      "revenueSeries": "Revenu (MAD)",
+      "marginSeries": "Marge nette (MAD)"
+    },
+    "approvals": {
+      "title": "Approbations en attente",
+      "subtitle": "Gouvernance humaine obligatoire",
+      "approve": "Approuver (aperçu)",
+      "defer": "Reporter",
+      "approvedTag": "Approuvé (aperçu)",
+      "deferredTag": "Reporté",
+      "items": [
+        {
+          "id": "po-1042",
+          "type": "Achat · Brouillon IA",
+          "title": "Réassort Arabica & Lait — Torréfaction Atlas",
+          "meta": "2 850 MAD · Livraison demain 07h30"
+        },
+        {
+          "id": "mkt-204",
+          "type": "Marketing · Brouillon",
+          "title": "Offre Matinale Espresso + Croissant (08h–11h)",
+          "meta": "Cible : branche Anfa · Aucun envoi WhatsApp sans accord"
+        }
+      ]
+    },
+    "security": {
+      "title": "Posture Sécurité & Conformité (Phase 1)",
+      "items": [
+        { "label": "Isolation PostgreSQL 18 RLS (rôle non-superuser)", "status": "Prêt" },
+        { "label": "Hachage Argon2id + TOTP MFA + En-têtes OWASP", "status": "Actif" },
+        { "label": "Suppression employé avec motif obligatoire", "status": "Phase 3" },
+        { "label": "Plateforme cœur opérationnelle sans caméras", "status": "Garanti" }
+      ]
+    }
+  },
+  "designSystem": {
+    "eyebrow": "SYSTÈME DE DESIGN · PHASE 1",
+    "title": "Direction Artistique & Composants",
+    "subtitle": "Palette éditoriale hospitalité (Crème d'Avoine, Espresso Acajou, Olive Botanique, Porcelaine & Obsidienne), typographie multilingue LTR/RTL et états complets.",
+    "backHome": "Retour à l'accueil",
+    "openDashboard": "Ouvrir le Cockpit",
+    "sections": {
+      "palette": "Palette Signature",
+      "typography": "Échelle Typographique & Arabe/Darija",
+      "components": "Boutons, Badges & Formulaires",
+      "states": "États Vide, Chargement & Erreur"
+    },
+    "states": {
+      "emptyTitle": "Aucune alerte critique",
+      "emptyBody": "Vos stocks, réservations et équipements sont dans leurs seuils nominaux.",
+      "loadingTitle": "Synchronisation des indicateurs",
+      "loadingBody": "Chargement sécurisé dans le contexte isolé de votre établissement…",
+      "errorTitle": "Connexion temporairement indisponible",
+      "errorBody": "Impossible de joindre le serveur API. Aucune donnée n'a été perdue.",
+      "retry": "Réessayer"
+    }
+  },
+  "footer": {
+    "rights": "AI CAFÉ INTELLIGENCE — Auteur officiel du projet : Amine ADDAOU.",
+    "phase": "Phase 1 (Fondation) · Plateforme modulaire sans matériel imposé."
+  }
+}

@@ -1,0 +1,54 @@
+"use client";
+
+import * as React from "react";
+import { useLocale } from "next-intl";
+import { usePathname, useRouter } from "@/i18n/navigation";
+import { LOCALE_META, routing, type AppLocale } from "@/i18n/routing";
+import { cn } from "@/lib/utils";
+
+export function LocaleSwitcher({ className }: { className?: string }) {
+  const activeLocale = useLocale() as AppLocale;
+  const pathname = usePathname();
+  const router = useRouter();
+  const [isPending, startTransition] = React.useTransition();
+
+  const onSelect = (nextLocale: AppLocale) => {
+    if (nextLocale === activeLocale) return;
+    startTransition(() => {
+      router.replace(pathname, { locale: nextLocale });
+    });
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Language selector"
+      className={cn(
+        "inline-flex items-center rounded-full border border-current/20 bg-current/5 p-0.5 backdrop-blur-sm",
+        className
+      )}
+    >
+      {routing.locales.map((code) => {
+        const isActive = code === activeLocale;
+        return (
+          <button
+            key={code}
+            type="button"
+            disabled={isPending}
+            onClick={() => onSelect(code)}
+            title={LOCALE_META[code].nativeName}
+            aria-pressed={isActive}
+            className={cn(
+              "rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer",
+              isActive
+                ? "bg-brass text-obsidian shadow-xs"
+                : "text-current/75 hover:text-current"
+            )}
+          >
+            {LOCALE_META[code].short}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,124 @@
+"""Async SQLAlchemy engine and transaction-scoped PostgreSQL RLS tenant session helpers."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from app.core.config import Settings, get_settings
+from app.core.errors import TenantContextMissingError
+
+current_org_id_ctx: ContextVar[uuid.UUID | None] = ContextVar("current_org_id_ctx", default=None)
+
+_engine: AsyncEngine | None = None
+_session_factory: async_sessionmaker[AsyncSession] | None = None
+
+
+def build_async_engine(settings: Settings) -> AsyncEngine:
+    """Create an asyncpg-backed SQLAlchemy engine configured for safe pooling."""
+    return create_async_engine(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_pre_ping=True,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout_seconds,
+    )
+
+
+def get_engine() -> AsyncEngine:
+    """Lazily initialize and return the process-wide async engine."""
+    global _engine, _session_factory
+    if _engine is None:
+        settings = get_settings()
+        _engine = build_async_engine(settings)
+        _session_factory = async_sessionmaker(
+            bind=_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+        )
+    return _engine
+
+
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """Return the initialized async session factory."""
+    if _session_factory is None:
+        get_engine()
+    assert _session_factory is not None
+    return _session_factory
+
+
+async def dispose_engine() -> None:
+    """Cleanly close all pooled connections during application shutdown."""
+    global _engine, _session_factory
+    if _engine is not None:
+        await _engine.dispose()
+        _engine = None
+        _session_factory = None
+
+
+async def apply_rls_tenant_scope(session: AsyncSession, organization_id: uuid.UUID) -> None:
+    """Bind PostgreSQL transaction-local RLS parameter app.current_org_id.
+
+    Uses is_local=true so the parameter automatically clears at transaction end,
+    preventing tenant context leakage across asyncpg connection pools.
+    """
+    await session.execute(
+        text("SELECT set_config('app.current_org_id', :org_id, true)"),
+        {"org_id": str(organization_id)},
+    )
+
+
+@asynccontextmanager
+async def tenant_scoped_session(
+    organization_id: uuid.UUID | None = None,
+) -> AsyncGenerator[AsyncSession, None]:
+    """Yield a transactional AsyncSession strictly bound to a verified organization_id."""
+    resolved_org_id = organization_id or current_org_id_ctx.get()
+    if resolved_org_id is None:
+        raise TenantContextMissingError()
+
+    token = current_org_id_ctx.set(resolved_org_id)
+    session_factory = get_session_factory()
+    try:
+        async with session_factory() as session, session.begin():
+            await apply_rls_tenant_scope(session, resolved_org_id)
+            yield session
+    finally:
+        current_org_id_ctx.reset(token)
+
+
+async def check_database_health() -> tuple[bool, str]:
+    """Verify PostgreSQL connectivity and confirm the runtime role is NOT a superuser."""
+    try:
+        engine = get_engine()
+        async with engine.connect() as conn:
+            result = await conn.execute(
+                text(
+                    "SELECT current_user, rolsuper, rolbypassrls "
+                    "FROM pg_roles WHERE rolname = current_user"
+                )
+            )
+            row = result.first()
+            if row is None:
+                return False, "Unable to inspect active database role"
+            role_name, is_super, can_bypass_rls = row[0], bool(row[1]), bool(row[2])
+            if is_super or can_bypass_rls:
+                return (
+                    False,
+                    f"Insecure database role '{role_name}': superuser or bypassrls enabled",
+                )
+            return True, f"connected (role={role_name}, rls_enforced=true)"
+    except Exception as exc:
+        return False, f"unavailable ({type(exc).__name__})"

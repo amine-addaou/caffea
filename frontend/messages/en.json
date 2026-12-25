@@ -1,0 +1,211 @@
+{
+  "brand": {
+    "name": "AI CAFÉ INTELLIGENCE",
+    "tagline": "Intelligent Operating Platform for Modern Cafés",
+    "author": "Authored by Amine ADDAOU"
+  },
+  "nav": {
+    "platform": "Platform",
+    "modules": "Modules",
+    "architecture": "Architecture",
+    "dashboard": "Command Center",
+    "designSystem": "Design System",
+    "launchCta": "Open Command Center"
+  },
+  "hero": {
+    "scrollCue": "Scroll chapters",
+    "chapter1": {
+      "eyebrow": "CHAPTER 01 · ZERO-HARDWARE FOUNDATION",
+      "headlineLine1": "CRAFT MEETS",
+      "headlineLine2": "INTELLIGENCE.",
+      "description": "Direct your sales, QR digital menus, floor tables, stock, suppliers, and staff from one refined operating instrument. Ready on day one with zero cameras or specialized hardware.",
+      "primaryCta": "Explore Command Center",
+      "secondaryCta": "View Design System",
+      "pill": "0 cameras required · Multi-tenant PostgreSQL RLS",
+      "metricLabel": "Guided gross margin",
+      "metricValue": "+18.4%"
+    },
+    "chapter2": {
+      "eyebrow": "CHAPTER 02 · DETERMINISTIC INTELLIGENCE",
+      "headlineLine1": "EVERY CUP,",
+      "headlineLine2": "MEASURED.",
+      "description": "Verified business figures, never invented numbers. Specialized AI agents analyze sales, waste, suppliers, and margins while strictly inheriting each user's permissions.",
+      "cta": "Inspect Analytics",
+      "highlights": [
+        "Revenue & margin computed deterministically from verified records",
+        "Mandatory human approval gates before purchases or campaigns",
+        "Immutable employee-removal audit trail with mandatory justification",
+        "Owner briefings across In-App, Email & official WhatsApp API"
+      ]
+    },
+    "chapter3": {
+      "eyebrow": "CHAPTER 03 · MODULAR SCALE",
+      "headlineLine1": "BUILT TO",
+      "headlineLine2": "SCALE.",
+      "description": "Activate only what your café needs today, then expand seamlessly into multi-branch orchestration, isolated supplier portals, or opt-in edge vision when ready.",
+      "cta": "Launch Owner Intelligence Center",
+      "profiles": {
+        "solo": {
+          "label": "Independent Café",
+          "badge": "0 Cameras",
+          "summary": "Multilingual digital menu, QR ordering, interactive table map, reservations, stock alerts, and owner analytics.",
+          "modules": ["Digital Menu & QR", "Tables & Reservations", "Inventory Alerts", "Team & Removal Audit"]
+        },
+        "multi": {
+          "label": "Multi-Branch + AI",
+          "badge": "Recommended",
+          "summary": "Cross-branch consolidation, restricted supplier portal, coordinated AI agent team, and idempotent automations.",
+          "modules": ["Branch Comparisons", "Supplier Portal", "AI Agent Team", "Automation Engine"]
+        },
+        "vision": {
+          "label": "Optional Smart Vision",
+          "badge": "Opt-in · Law 09-08",
+          "summary": "Edge-first anonymous counting, seating occupancy, and counter dwell alerts — zero facial recognition, gated by CNDP legal review.",
+          "modules": ["Anonymous Traffic", "Seating Occupancy", "Counter Eye", "Smart Till Check (Human Review)"]
+        }
+      }
+    }
+  },
+  "pillars": {
+    "eyebrow": "ENGINEERING EXCELLENCE",
+    "title": "Architected as a serious commercial SaaS product.",
+    "subtitle": "Security-by-design from Phase 1, strict tenant isolation, and native fluency in French, English, Arabic, and Moroccan Darija.",
+    "items": [
+      {
+        "tag": "SECURITY",
+        "title": "Multi-Tenant PostgreSQL RLS",
+        "body": "Non-superuser runtime role, transaction-scoped Row-Level Security, Argon2id hashing, TOTP MFA, and append-only audit trails."
+      },
+      {
+        "tag": "MULTILINGUAL",
+        "title": "FR · EN · العربية · الدارجة",
+        "body": "Native RTL layout mirroring, crisp Arabic typography, and independent UI language vs AI response language settings."
+      },
+      {
+        "tag": "AI GOVERNANCE",
+        "title": "Provider-Independent Gateway",
+        "body": "Deterministic backend tools, zero fabricated financial metrics, human approval gates, and prompt-injection boundaries."
+      },
+      {
+        "tag": "MODULARITY",
+        "title": "From 1 Café to 100+ Branches",
+        "body": "Disciplined modular monolith delivered across 12 verified milestones without forcing hardware purchases."
+      }
+    ]
+  },
+  "assistantPreview": {
+    "buttonLabel": "AI Owner Assistant",
+    "badge": "Phase 1 Preview · Live AI Gateway in Phase 8",
+    "title": "Owner Assistant",
+    "subtitle": "Ask your café anything in your language. Every answer cites reporting period and data source.",
+    "prompts": [
+      {
+        "question": "How much did my café sell today?",
+        "answer": "Demo preview: 14,820 MAD across 286 orders (average basket 51.82 MAD). Source: verified orders ledger · Actual figures · Updated 2m ago."
+      },
+      {
+        "question": "Which stock items need attention?",
+        "answer": "Demo preview: Whole milk (14 L remaining, threshold 20 L) and Brazil Arabica (3.2 kg, threshold 5 kg). A draft purchase order awaits your approval."
+      },
+      {
+        "question": "What approvals need my decision?",
+        "answer": "Demo preview: 2 items pending your approval — Purchase Order #PO-1042 (2,850 MAD) and Morning Espresso + Croissant promotion draft."
+      }
+    ],
+    "footerNote": "Sensitive actions are never executed autonomously without explicit owner authorization."
+  },
+  "dashboard": {
+    "eyebrow": "OWNER INTELLIGENCE CENTER",
+    "title": "Welcome back, Amine ADDAOU",
+    "subtitle": "Unified executive command view · Phase 1 synthetic preview data",
+    "previewBanner": "Phase 1 — Foundation & Design System: metrics shown below are synthetic preview fixtures. Live tenant data connects progressively in Phases 2–8.",
+    "backendStatusLabel": "Backend API",
+    "backendOnline": "Online",
+    "backendOffline": "Offline (local)",
+    "branchLabel": "Active branch",
+    "branches": {
+      "all": "All branches (2)",
+      "anfa": "Casablanca — Anfa",
+      "agdal": "Rabat — Agdal"
+    },
+    "nav": {
+      "overview": "Intelligence",
+      "menu": "Menu & QR",
+      "tables": "Tables & Bookings",
+      "inventory": "Stock & Suppliers",
+      "employees": "Team & Audit",
+      "equipment": "Equipment",
+      "automation": "Automations",
+      "designSystem": "Design System"
+    },
+    "kpis": {
+      "revenue": { "label": "Today's revenue", "value": "14,820 MAD", "delta": "+12.4%", "badge": "Actual" },
+      "orders": { "label": "Orders", "value": "286", "delta": "+8.1%", "badge": "Actual" },
+      "basket": { "label": "Average basket", "value": "51.82 MAD", "delta": "+3.9%", "badge": "Actual" },
+      "margin": { "label": "Estimated gross margin", "value": "68.4%", "delta": "+1.6 pt", "badge": "Estimated" }
+    },
+    "chart": {
+      "title": "Revenue & Net Margin Performance",
+      "subtitle": "Period: Last 7 days · Source: Synthetic Preview · Currency: MAD",
+      "revenueSeries": "Revenue (MAD)",
+      "marginSeries": "Net Margin (MAD)"
+    },
+    "approvals": {
+      "title": "Pending Approvals",
+      "subtitle": "Mandatory human-in-the-loop control",
+      "approve": "Approve (preview)",
+      "defer": "Defer",
+      "approvedTag": "Approved (preview)",
+      "deferredTag": "Deferred",
+      "items": [
+        {
+          "id": "po-1042",
+          "type": "Procurement · AI Draft",
+          "title": "Arabica & Milk Restock — Atlas Roastery",
+          "meta": "2,850 MAD · Delivery tomorrow 07:30"
+        },
+        {
+          "id": "mkt-204",
+          "type": "Marketing · Draft",
+          "title": "Morning Espresso + Croissant Bundle (08:00–11:00)",
+          "meta": "Target: Anfa branch · No outbound WhatsApp without sign-off"
+        }
+      ]
+    },
+    "security": {
+      "title": "Security & Governance Posture (Phase 1)",
+      "items": [
+        { "label": "PostgreSQL 18 RLS isolation (non-superuser role)", "status": "Ready" },
+        { "label": "Argon2id hashing + TOTP MFA + OWASP headers", "status": "Active" },
+        { "label": "Mandatory-justification employee removal", "status": "Phase 3" },
+        { "label": "Core platform operational with zero cameras", "status": "Guaranteed" }
+      ]
+    }
+  },
+  "designSystem": {
+    "eyebrow": "DESIGN SYSTEM · PHASE 1",
+    "title": "Visual Language & Component Library",
+    "subtitle": "Luxury hospitality editorial palette (Oat Cream, Mahogany Espresso, Botanical Olive, Porcelain & Obsidian), multilingual LTR/RTL typography, and complete system states.",
+    "backHome": "Back to home",
+    "openDashboard": "Open Command Center",
+    "sections": {
+      "palette": "Signature Palette",
+      "typography": "Typography Scale & Arabic/Darija",
+      "components": "Buttons, Badges & Form Controls",
+      "states": "Empty, Loading & Error States"
+    },
+    "states": {
+      "emptyTitle": "No critical alerts",
+      "emptyBody": "Inventory thresholds, table bookings, and equipment schedules are all healthy.",
+      "loadingTitle": "Synchronizing live metrics",
+      "loadingBody": "Fetching tenant-isolated operational data within your organization scope…",
+      "errorTitle": "API temporarily unreachable",
+      "errorBody": "Could not reach the backend service. No business records were lost.",
+      "retry": "Retry"
+    }
+  },
+  "footer": {
+    "rights": "AI CAFÉ INTELLIGENCE — Official Project Author: Amine ADDAOU.",
+    "phase": "Phase 1 (Foundation) · Modular SaaS with zero forced hardware."
+  }
+}
