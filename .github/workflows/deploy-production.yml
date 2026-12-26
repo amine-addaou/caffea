@@ -43,7 +43,7 @@ jobs:
           uv run bandit -c pyproject.toml -r app ../edge -q
           PYTHONPATH=.. uv run pytest -q tests ../edge/tests
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
 
