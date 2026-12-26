@@ -1,7 +1,7 @@
 # CAFFÉA 24/7 Edge Smart Vision Node (Non-Root, Zero Disk Frame Retention)
 # Official Project Author: Amine ADDAOU
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
