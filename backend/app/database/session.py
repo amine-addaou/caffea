@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from sqlalchemy import text
+from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -25,15 +28,52 @@ _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
+def normalize_asyncpg_url(raw_url: str) -> tuple[str, dict[str, Any]]:
+    """Normalize PostgreSQL URLs (including Neon TLS URLs) for asyncpg compatibility."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+asyncpg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+    parts = urlsplit(url)
+    query_pairs = parse_qsl(parts.query, keep_blank_values=True)
+    connect_args: dict[str, Any] = {}
+    filtered_query: list[tuple[str, str]] = []
+    for key, val in query_pairs:
+        lower = key.lower()
+        if lower == "sslmode":
+            if val.lower() in {"require", "verify-ca", "verify-full", "prefer"}:
+                connect_args["ssl"] = "require"
+            continue
+        if lower == "channel_binding":
+            continue
+        filtered_query.append((key, val))
+
+    normalized = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(filtered_query), parts.fragment)
+    )
+    return normalized, connect_args
+
+
 def build_async_engine(settings: Settings) -> AsyncEngine:
     """Create an asyncpg-backed SQLAlchemy engine configured for safe pooling."""
+    db_url, connect_args = normalize_asyncpg_url(settings.database_url)
+    if os.environ.get("VERCEL") == "1":
+        return create_async_engine(
+            db_url,
+            echo=settings.db_echo,
+            poolclass=pool.NullPool,
+            connect_args=connect_args,
+        )
     return create_async_engine(
-        settings.database_url,
+        db_url,
         echo=settings.db_echo,
         pool_pre_ping=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout_seconds,
+        connect_args=connect_args,
     )
 
 

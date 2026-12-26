@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections import defaultdict, deque
 
@@ -20,7 +21,10 @@ class RateLimiter:
         self._settings = settings
         self._memory_buckets: dict[str, deque[float]] = defaultdict(deque)
         self._redis: Redis | None = None
-        self._redis_disabled = settings.app_env == "test"
+        is_local_redis = "127.0.0.1" in settings.valkey_url or "localhost" in settings.valkey_url
+        self._redis_disabled = settings.app_env == "test" or (
+            os.environ.get("VERCEL") == "1" and (not settings.valkey_url or is_local_redis)
+        )
 
     def _get_redis(self) -> Redis | None:
         if self._redis_disabled:
