@@ -2056,3 +2056,159 @@ export const markNotificationRead = (notificationId: string) =>
   apiRequest<NotificationData>(`/notifications/${notificationId}/read`, {
     method: "POST",
   });
+
+// ---------------------------------------------------------------------------
+// Phase 10 — Customer Intelligence, Loyalty & Approval-Gated Marketing
+// ---------------------------------------------------------------------------
+
+export interface CustomerData {
+  id: string;
+  full_name: string;
+  email: string | null;
+  phone_number: string | null;
+  preferred_locale: string;
+  marketing_opt_in: boolean;
+  loyalty_points: number;
+  loyalty_tier: string;
+  visits_count: number;
+  total_spent: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface CustomerFeedbackData {
+  id: string;
+  order_number: string | null;
+  customer_name: string | null;
+  rating: number;
+  comment: string | null;
+  category: string;
+  sentiment: string;
+  status: string;
+  staff_response: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface FeedbackSummaryData {
+  total_reviews: number;
+  average_rating: string | null;
+  positive_count: number;
+  neutral_count: number;
+  negative_count: number;
+  open_complaints_count: number;
+  by_category: Record<string, number>;
+}
+
+export interface MarketingCampaignData {
+  id: string;
+  name: string;
+  campaign_type: string;
+  target_segment: string;
+  locale: string;
+  headline: string;
+  message_body: string;
+  promo_code: string | null;
+  discount_percent: string | null;
+  status: string;
+  consented_audience_count: number;
+  approved_at: string | null;
+  launched_at: string | null;
+  created_at: string;
+}
+
+export const fetchCustomers = (signal?: AbortSignal) =>
+  apiRequest<CustomerData[]>("/customers", { signal });
+
+export const createCustomer = (payload: {
+  full_name: string;
+  email?: string;
+  phone_number?: string;
+  preferred_locale?: "fr" | "en" | "ar" | "ary";
+  marketing_opt_in?: boolean;
+}) =>
+  apiRequest<CustomerData>("/customers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const adjustCustomerLoyalty = (
+  customerId: string,
+  payload: {
+    transaction_type: "earn" | "redeem" | "adjustment";
+    points: number;
+    reason: string;
+    spent_amount?: string;
+  }
+) =>
+  apiRequest<{ id: string; balance_after: number }>(`/customers/${customerId}/loyalty`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchFeedbackList = (signal?: AbortSignal) =>
+  apiRequest<CustomerFeedbackData[]>("/feedback", { signal });
+
+export const fetchFeedbackSummary = (signal?: AbortSignal) =>
+  apiRequest<FeedbackSummaryData>("/feedback/summary", { signal });
+
+export const resolveFeedbackItem = (
+  feedbackId: string,
+  payload: { status: "open" | "in_review" | "resolved"; staff_response?: string }
+) =>
+  apiRequest<CustomerFeedbackData>(`/feedback/${feedbackId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const submitPublicFeedback = (
+  slug: string,
+  payload: { rating: number; comment?: string; customer_name?: string; order_number?: string }
+) =>
+  apiRequest<{ id: string; sentiment: string; category: string; message: string }>(
+    `/public/feedback/${encodeURIComponent(slug)}`,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+export const fetchMarketingCampaigns = (signal?: AbortSignal) =>
+  apiRequest<MarketingCampaignData[]>("/marketing/campaigns", { signal });
+
+export const draftCampaignCopy = (payload: {
+  campaign_type?: string;
+  locale: "fr" | "en" | "ar" | "ary";
+  product_name?: string;
+  discount_percent?: string;
+}) =>
+  apiRequest<{
+    locale: string;
+    headline: string;
+    message_body: string;
+    suggested_promo_code: string;
+  }>("/marketing/campaigns/draft-copy", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const createMarketingCampaign = (payload: {
+  name: string;
+  campaign_type: string;
+  target_segment: string;
+  locale: "fr" | "en" | "ar" | "ary";
+  headline: string;
+  message_body: string;
+  promo_code?: string;
+  discount_percent?: string;
+}) =>
+  apiRequest<MarketingCampaignData>("/marketing/campaigns", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const decideMarketingCampaign = (
+  campaignId: string,
+  decision: "approve_and_activate" | "reject"
+) =>
+  apiRequest<MarketingCampaignData>(`/marketing/campaigns/${campaignId}/decision`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });

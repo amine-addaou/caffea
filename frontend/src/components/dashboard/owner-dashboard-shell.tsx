@@ -325,6 +325,14 @@ export function OwnerDashboardShell() {
             </Link>
 
             <Link
+              href="/customers"
+              className="mt-2 flex items-center gap-2.5 rounded-xl border border-border px-3.5 py-2.5 text-sm text-foreground hover:bg-muted/70 transition-colors"
+            >
+              <Users className="h-4 w-4 text-brass" aria-hidden="true" />
+              <span>Loyalty & CX</span>
+            </Link>
+
+            <Link
               href="/design-system"
               className="mt-4 flex items-center gap-2.5 rounded-xl border border-border px-3.5 py-2.5 text-sm text-foreground hover:bg-muted/70 transition-colors"
             >

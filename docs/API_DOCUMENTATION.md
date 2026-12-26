@@ -122,7 +122,14 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/automations/executions` & `POST /api/v1/automations/executions/{execution_id}/decision` (`automation.manage` — approve/reject gated executions).
 - `GET/PUT /api/v1/notifications/preferences` (`org.read`), `GET /api/v1/notifications` (`org.read`), `POST /api/v1/notifications/{notification_id}/read` (`org.read`), and `POST /api/v1/notifications/dispatch` (`automation.manage` — strictly enforces authorized recipients on confidential alerts).
 
-## Planned Endpoint Groups (Phases 10–12)
-- `/api/v1/customers/*`, `/api/v1/marketing/*` (Phase 10)
+## Implemented Endpoints (Phase 10 — Customer Intelligence, Loyalty, Feedback & Consent Marketing)
+- `GET /api/v1/customers` (`orders.read`), `POST /api/v1/customers` & `PATCH /api/v1/customers/{customer_id}` (`orders.create` — privacy-minimized profiles & explicit marketing opt-in consent).
+- `POST /api/v1/customers/{customer_id}/loyalty` (`orders.create` — append-only earn/redeem/adjust ledger with non-negative balance protection & automatic loyalty tier calculation) & `GET /api/v1/customers/{customer_id}/loyalty` (`orders.read`).
+- `POST /api/v1/public/feedback/{org_slug}` (unauthenticated, scoped via `app_public_org_slug()` RLS — guest ratings & multilingual sentiment/category classification without exposing internal tenant data).
+- `GET /api/v1/feedback`, `GET /api/v1/feedback/summary`, `PATCH /api/v1/feedback/{feedback_id}` (`reports.operational.read` — review intelligence & resolution workflow).
+- `POST /api/v1/marketing/campaigns/draft-copy` (`products.manage` — multilingual `fr`/`en`/`ar`/`ary` campaign copy grounded in active menu items).
+- `GET /api/v1/marketing/campaigns` (`reports.operational.read`), `POST /api/v1/marketing/campaigns` (`products.manage` — creates draft awaiting Owner approval, strictly targeting opted-in customers), `POST /api/v1/marketing/campaigns/{campaign_id}/decision` (`org.settings.manage` — Owner approve/reject gate; external channels honestly record `queued_external_unconfigured` until credentials are configured).
+
+## Planned Endpoint Groups (Phases 11–12)
 - `/api/v1/vision/*` (Phase 11 — optional edge module)
 - `/api/v1/subscriptions/*`, `/api/v1/billing/*` (Phase 12)

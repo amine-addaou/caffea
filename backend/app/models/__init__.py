@@ -9,6 +9,12 @@ from app.models.automation import (
     Notification,
     NotificationPreference,
 )
+from app.models.customers import (
+    Customer,
+    CustomerFeedback,
+    LoyaltyTransaction,
+    MarketingCampaign,
+)
 from app.models.employees import (
     EmployeeInvitation,
     EmployeeProfile,
@@ -68,6 +74,8 @@ __all__ = [
     "Branch",
     "BusinessReport",
     "CafeTable",
+    "Customer",
+    "CustomerFeedback",
     "Delivery",
     "EmployeeInvitation",
     "EmployeeProfile",
@@ -75,7 +83,9 @@ __all__ = [
     "EquipmentAsset",
     "FileMetadata",
     "InventoryItem",
+    "LoyaltyTransaction",
     "MaintenanceRecord",
+    "MarketingCampaign",
     "MembershipBranch",
     "Notification",
     "NotificationPreference",

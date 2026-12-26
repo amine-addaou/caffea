@@ -1,29 +1,29 @@
 # AI CAFÉ INTELLIGENCE
 
 **Official Project Author:** Amine ADDAOU  
-**Current Milestone:** Phase 9 — Controlled Idempotent Automation Engine & Multi-Channel Owner Notifications (Verified on Live PostgreSQL 18)  
+**Current Milestone:** Phase 10 — Customer Intelligence, Loyalty Ledger, Feedback Triage & Consent Marketing (Verified on Live PostgreSQL 18)  
 **Platform Type:** Intelligent, modular, multi-tenant SaaS operating platform for cafés, coffee shops, and multi-branch hospitality businesses.
 
 > **Core Principle:** Every café can use the full core operating platform without purchasing cameras, AI edge hardware, or specialized equipment. Computer vision and external integrations are strictly optional modules.
 
 ---
 
-## Current Implementation Status (Phases 1–9)
+## Current Implementation Status (Phases 1–10)
 
-### Implemented in Phases 1–9
+### Implemented in Phases 1–10
 - **Monorepo & Container Infrastructure:** Git repository, `.env.example` (placeholders only), `docker-compose.yml` (PostgreSQL 18, Valkey 8, optional MinIO storage, `dev` Linux backend runner, and non-root `read_only` `app` profiles), and PostgreSQL least-privilege role bootstrap (`db_migrator` + `app_runtime` with `NOSUPERUSER`, `NOBYPASSRLS`, RLS session helpers, and `prevent_audit_mutation()`).
-- **Security, Identity, Multi-Tenancy, Operations, Inventory, Workforce, Equipment, BI, AI & Automations (`backend/`):**
-  - Alembic migrations `20261225_0001` through `20261225_0008` creating **47 normalized PostgreSQL 18 tables** with `FORCE ROW LEVEL SECURITY` on every tenant/supplier table and append-only immutable guarantees on `audit_logs`, `employee_removal_records`, `stock_movements`, `business_reports`, and `ai_tool_executions`.
-  - Full Auth, TOTP MFA + recovery codes, Revocable Sessions, CSRF, Organizations, Branches, 9 System Roles, 37 Granular Permissions, Zero-Camera Equipment Onboarding, **Employee Management + Mandatory-Justification Removal**, **Café Operations**, **Inventory/Suppliers/Restricted Supplier Portal/Procurement**, **Workforce & Preventive Equipment Maintenance**, **Deterministic Business Intelligence**, and **Provider-Independent AI Gateway + 9 Specialized Agents**.
-  - **Controlled Automation Engine & Owner Notifications (Phase 9):** Triggers, structured conditions, allowlisted actions, **dry-run test mode**, pause/resume/disable controls, unique-per-org **idempotency keys** preventing duplicate side-effects on retries, mandatory approval gates on procurement proposals, execution history, and recipient-authorized multi-channel notification preferences (quiet hours, severity, frequency, opt-out, strict confidential recipient checks, honest unconfigured external channel queuing).
+- **Security, Identity, Multi-Tenancy, Operations, Inventory, Workforce, Equipment, BI, AI, Automations & Customer Intelligence (`backend/`):**
+  - Alembic migrations `20261225_0001` through `20261225_0009` creating **51 normalized PostgreSQL 18 tables** with `FORCE ROW LEVEL SECURITY` on every tenant/supplier table and append-only immutable guarantees on `audit_logs`, `employee_removal_records`, `stock_movements`, `business_reports`, `ai_tool_executions`, and `loyalty_transactions`.
+  - Full Auth, TOTP MFA + recovery codes, Revocable Sessions, CSRF, Organizations, Branches, 9 System Roles, 37 Granular Permissions, Zero-Camera Equipment Onboarding, **Employee Management + Mandatory-Justification Removal**, **Café Operations**, **Inventory/Suppliers/Restricted Supplier Portal/Procurement**, **Workforce & Preventive Equipment Maintenance**, **Deterministic Business Intelligence**, **Provider-Independent AI Gateway + 9 Specialized Agents**, and **Controlled Idempotent Automation Engine & Multi-Channel Owner Notifications**.
+  - **Customer Intelligence, Loyalty & Consent Marketing (Phase 10):** Privacy-minimized customer profiles, append-only **Loyalty Points Ledger** (`bronze` / `silver` / `gold` / `platinum` tiers with non-negative balance protection), unauthenticated public guest feedback submission (`POST /public/feedback/{org_slug}` via scoped RLS) with deterministic multilingual sentiment/category triage (`fr`/`en`/`ar`/`ary`), resolution workflow, multilingual marketing copy drafts (grounded in real menu items), explicit **opt-in consent filtering**, and Owner `org.settings.manage` approval-gated campaign dispatch with honest unconfigured external channel status.
 - **Multilingual Frontend & Luxury Editorial Design System (`frontend/`):**
   - Next.js 16.5 + React 19 + TypeScript strict + Tailwind CSS 4.3 + `next-intl` (`fr`, `en`, `ar`, `ary` Moroccan Darija with native RTL mirroring).
-  - Editorial landing showcase, `/register`, `/login`, `/onboarding`, live KPI `/dashboard`, `/analytics`, `/assistant`, `/automations`, `/employees`, `/invitations/accept`, `/operations`, `/menu/[slug]`, `/inventory`, `/supplier-portal`, `/workforce`, `/equipment`, and `/design-system`.
+  - Editorial landing showcase, `/register`, `/login`, `/onboarding`, live KPI `/dashboard`, `/analytics`, `/assistant`, `/automations`, `/customers`, `/employees`, `/invitations/accept`, `/operations`, `/menu/[slug]`, `/inventory`, `/supplier-portal`, `/workforce`, `/equipment`, and `/design-system`.
 - **CI Pipeline (`.github/workflows/ci.yml`):** Automated Alembic migrations + live PostgreSQL 18 RLS pytest, `mypy --strict`, `ruff`, `bandit`, frontend lint/typecheck/Vitest/Next.js standalone build, and Gitleaks secret scanning.
 
 ### Planned Milestones (Not Yet Implemented)
-- **Phase 10 (Next):** Customer Intelligence & Marketing — customer feedback collection & review categorization, loyalty points & tiers, approval-gated promotional campaigns & multilingual social content drafts.
-- **Phases 11–12:** Optional Edge-First Smart Vision (Apache-2.0 stack + CNDP Law 09-08 legal review gate) and commercial subscriptions/entitlements/billing/production launch.
+- **Phase 11 (Next):** Optional Edge-First Smart Vision — camera registry, zone setup, edge event ingestion API, Apache-2.0 (`RF-DETR`/`RT-DETR`) + MIT (`ByteTrack`) edge blueprint, People Counting, Occupancy Intelligence, Counter Eye, Smart Till Check (human-review alerts only), strictly zero facial recognition, and Morocco Law 09-08 / CNDP legal review gate.
+- **Phase 12:** Commercialization — subscriptions, backend-enforced entitlements, grace-period preservation, approved payment provider architecture (CMI / Payzone / Stripe), load/security verification, backup restoration drills, and production launch prep.
 
 ---
 

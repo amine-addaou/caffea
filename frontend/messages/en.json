@@ -421,5 +421,17 @@
     "runLive": "Run Live",
     "approve": "Approve",
     "reject": "Reject"
+  },
+  "customers": {
+    "eyebrow": "CUSTOMER INTELLIGENCE, LOYALTY & MARKETING",
+    "title": "Loyalty, Guest Feedback & Campaigns",
+    "subtitle": "Manage loyalty tiers, triage automatically categorized customer reviews, and launch owner-approved campaigns strictly to opted-in customers.",
+    "tabs": {
+      "loyalty": "Customers & Loyalty",
+      "feedback": "Reviews & Triage",
+      "campaigns": "Campaigns & Promos"
+    },
+    "draftCopy": "Draft Multilingual Copy",
+    "approveCampaign": "Approve & Activate"
   }
 }

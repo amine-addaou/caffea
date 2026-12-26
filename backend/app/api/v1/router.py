@@ -8,6 +8,7 @@ from app.api.v1.ai import router as ai_router
 from app.api.v1.analytics import router as analytics_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.automations import router as automations_router
+from app.api.v1.customers import router as customers_router
 from app.api.v1.employees import router as employees_router
 from app.api.v1.health import router as health_router
 from app.api.v1.inventory import router as inventory_router
@@ -26,3 +27,4 @@ api_v1_router.include_router(workforce_equipment_router)
 api_v1_router.include_router(analytics_router)
 api_v1_router.include_router(ai_router)
 api_v1_router.include_router(automations_router)
+api_v1_router.include_router(customers_router)

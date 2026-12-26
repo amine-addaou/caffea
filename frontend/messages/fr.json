@@ -421,5 +421,17 @@
     "runLive": "Exécuter",
     "approve": "Approuver",
     "reject": "Rejeter"
+  },
+  "customers": {
+    "eyebrow": "EXPÉRIENCE CLIENT, FIDÉLITÉ & MARKETING",
+    "title": "Clients, Avis & Campagnes Consentement",
+    "subtitle": "Suivez les points de fidélité, traitez les avis clients catégorisés automatiquement et créez des campagnes multilingues réservées aux clients ayant consenti.",
+    "tabs": {
+      "loyalty": "Clients & Fidélité",
+      "feedback": "Avis & Réclamations",
+      "campaigns": "Campagnes & Promo"
+    },
+    "draftCopy": "Générer le texte",
+    "approveCampaign": "Approuver & Activer"
   }
 }

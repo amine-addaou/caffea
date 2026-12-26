@@ -13,7 +13,7 @@
 | **6** | Workforce Scheduling & Preventive Equipment Maintenance | Completed |
 | **7** | Deterministic Business Intelligence & Financial/Operational Reporting | Completed |
 | **8** | Provider-Independent AI Gateway, Specialized Agent Team & Live Owner Intelligence Center | Completed |
-| **9** | Controlled Idempotent Automation Engine & Multi-Channel Owner Notifications | **Completed (Verified on Live PG 18)** |
-| **10** | Customer Intelligence, Feedback Analysis & Approval-Gated Marketing | **Next (Pending Approval)** |
-| **11** | Optional Edge-First Smart Vision (Apache-2.0 Stack + CNDP Legal Review Gate) | Planned |
+| **9** | Controlled Idempotent Automation Engine & Multi-Channel Owner Notifications | Completed |
+| **10** | Customer Intelligence, Loyalty Ledger, Feedback Triage & Consent Marketing | **Completed (Verified on Live PG 18)** |
+| **11** | Optional Edge-First Smart Vision (Apache-2.0 Stack + CNDP Legal Review Gate) | **Next (Pending Approval)** |
 | **12** | Subscriptions, Entitlements, Payment Gateway (CMI / Payzone / Stripe), Load/Security Audit & Launch | Planned |

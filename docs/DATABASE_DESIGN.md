@@ -4,13 +4,13 @@
 **Database Engine:** PostgreSQL 18  
 **Migration Tool:** Alembic (`backend/migrations/`, async driver via `db_migrator` role)
 
-## Implemented Schema & Migrations (Phases 1–9 — 47 Tables Live on PostgreSQL 18)
+## Implemented Schema & Migrations (Phases 1–10 — 51 Tables Live on PostgreSQL 18)
 - **Least-Privilege Roles (`infrastructure/docker/postgres/01_init_roles.sh`):**
   - `db_migrator`: owns tables and runs Alembic migrations (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`).
-  - `app_runtime`: application runtime user (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`), granted DML only on application tables (and strictly `SELECT, INSERT` on append-only tables `audit_logs`, `employee_removal_records`, `stock_movements`) so PostgreSQL RLS is never bypassed.
+  - `app_runtime`: application runtime user (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`), granted DML only on application tables (and strictly `SELECT, INSERT` on append-only tables `audit_logs`, `employee_removal_records`, `stock_movements`, `business_reports`, `ai_tool_executions`, and `loyalty_transactions`) so PostgreSQL RLS is never bypassed.
 - **Database RLS & Integrity Helpers:**
   - `public.app_current_org_id()`, `public.app_current_user_id()`, `public.app_invite_token_hash()`, `public.app_public_org_slug()`, `public.app_public_qr_token_hash()`, `public.app_order_tracking_token_hash()`, `public.app_current_supplier_id()`, `public.app_supplier_invite_token_hash()`.
-  - `public.prevent_audit_mutation()`: trigger function blocking `UPDATE` and `DELETE` on append-only tables (`audit_logs`, `employee_removal_records`, `stock_movements`, `SQLSTATE 42501`).
+  - `public.prevent_audit_mutation()`: trigger function blocking `UPDATE` and `DELETE` on append-only tables (`audit_logs`, `employee_removal_records`, `stock_movements`, `ai_tool_executions`, `loyalty_transactions`, `SQLSTATE 42501`).
 - **ORM Base & Mixins (`backend/app/database/base.py`):**
   - Deterministic constraint naming convention (`pk_`, `fk_`, `uq_`, `ix_`, `ck_`).
   - `UUIDPrimaryKeyMixin`, `TimestampMixin` (UTC `TIMESTAMPTZ`), `TenantOwnedMixin` (`organization_id UUID NOT NULL`).
@@ -22,9 +22,9 @@
 - **Migration `20261225_0006` (Phase 7 — 1 table):** `business_reports` (append-only `SELECT, INSERT` historical BI/financial snapshots with `FORCE ROW LEVEL SECURITY`).
 - **Migration `20261225_0007` (Phase 8 — 4 tables):** `ai_conversations`, `ai_messages`, `ai_tool_executions` (append-only immutable via `trg_ai_tool_executions_immutable`), `ai_usage_ledger` (all with `FORCE ROW LEVEL SECURITY`).
 - **Migration `20261225_0008` (Phase 9 — 4 tables):** `automation_workflows`, `automation_executions` (unique `(organization_id, idempotency_key)`), `notification_preferences`, `notifications` (all with `FORCE ROW LEVEL SECURITY`).
+- **Migration `20261225_0009` (Phase 10 — 4 tables):** `customers`, `loyalty_transactions` (append-only immutable via `trg_loyalty_transactions_immutable` + `SELECT, INSERT` only for `app_runtime`), `customer_feedback` (with scoped `app_public_org_slug()` insert policy), `marketing_campaigns` (all with `FORCE ROW LEVEL SECURITY`).
 
-## Planned Domain Migrations (Phases 10–12)
-- **Phase 10:** `customers`, `customer_feedback`, `loyalty_ledger`, `marketing_campaigns`.
+## Planned Domain Migrations (Phases 11–12)
 - **Phase 11–12:** `camera_devices`, `vision_events`, `subscriptions`, `subscription_entitlements`, `billing_events`.
 
 ## Data Integrity Standards

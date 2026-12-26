@@ -71,8 +71,7 @@ def _evaluate_conditions(
     if (
         "max_stock_quantity" in conditions
         and "stock_quantity" in payload
-        and Decimal(str(payload["stock_quantity"]))
-        > Decimal(str(conditions["max_stock_quantity"]))
+        and Decimal(str(payload["stock_quantity"])) > Decimal(str(conditions["max_stock_quantity"]))
     ):
         return False
     if "min_severity" in conditions and "severity" in payload:
