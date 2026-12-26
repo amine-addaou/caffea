@@ -63,13 +63,13 @@ jobs:
           PGHOST=127.0.0.1 PGPORT=5432 bash infrastructure/docker/postgres/01_init_roles.sh
 
       - name: Ruff lint
-        run: uv run ruff check app tests migrations
+        run: uv run ruff check app tests migrations ../edge
 
       - name: Mypy strict typecheck
-        run: uv run mypy app tests
+        run: PYTHONPATH=.. uv run mypy app tests ../edge
 
       - name: Bandit SAST
-        run: uv run bandit -c pyproject.toml -r app -q
+        run: uv run bandit -c pyproject.toml -r app ../edge -q
 
       - name: Run Alembic RLS migrations against PostgreSQL 18
         env:
@@ -79,14 +79,15 @@ jobs:
           DATABASE_MIGRATION_URL: postgresql+asyncpg://db_migrator:ci_migrator_password@127.0.0.1:5432/ai_cafe_intelligence_test
         run: uv run alembic upgrade head
 
-      - name: Pytest suite (including live PostgreSQL 18 RLS isolation tests)
+      - name: Pytest suite (including live PostgreSQL 18 RLS & edge pipeline tests)
         env:
           APP_ENV: test
           RUN_PG_TESTS: "1"
+          PYTHONPATH: ".."
           SECRET_KEY: ci-test-only-non-production-secret-key-at-least-48-chars
           DATABASE_URL: postgresql+asyncpg://app_runtime:ci_app_runtime_password@127.0.0.1:5432/ai_cafe_intelligence_test
           DATABASE_MIGRATION_URL: postgresql+asyncpg://db_migrator:ci_migrator_password@127.0.0.1:5432/ai_cafe_intelligence_test
-        run: uv run pytest -v
+        run: uv run pytest -v tests ../edge/tests
 
   frontend:
     name: Frontend (Typecheck, Lint, Vitest, Production Build)

@@ -9,6 +9,7 @@ import {
   Boxes,
   Building2,
   CalendarClock,
+  Camera,
   CheckCircle2,
   Coffee,
   KeyRound,
@@ -330,6 +331,19 @@ export function OwnerDashboardShell() {
             >
               <Users className="h-4 w-4 text-brass" aria-hidden="true" />
               <span>Loyalty & CX</span>
+            </Link>
+
+            <Link
+              href="/vision"
+              className="mt-2 flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm text-foreground hover:bg-muted/70 transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
+                <span>Smart Vision</span>
+              </span>
+              <Badge variant="outline" className="text-[10px]">
+                Optional
+              </Badge>
             </Link>
 
             <Link

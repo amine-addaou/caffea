@@ -130,6 +130,13 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `POST /api/v1/marketing/campaigns/draft-copy` (`products.manage` — multilingual `fr`/`en`/`ar`/`ary` campaign copy grounded in active menu items).
 - `GET /api/v1/marketing/campaigns` (`reports.operational.read`), `POST /api/v1/marketing/campaigns` (`products.manage` — creates draft awaiting Owner approval, strictly targeting opted-in customers), `POST /api/v1/marketing/campaigns/{campaign_id}/decision` (`org.settings.manage` — Owner approve/reject gate; external channels honestly record `queued_external_unconfigured` until credentials are configured).
 
-## Planned Endpoint Groups (Phases 11–12)
-- `/api/v1/vision/*` (Phase 11 — optional edge module)
+## Implemented Endpoints (Phase 11 — Optional Edge-First Smart Vision & CNDP Gate)
+- `GET /api/v1/vision/overview` (`vision.manage`) — Zero-camera independence status (`camera_required: false`), camera counts, 24h People Counting, latest zone occupancy, Counter Eye average wait, pending human review count, and explicit CNDP/real-footage validation notices.
+- `GET/POST /api/v1/vision/cameras`, `PATCH /api/v1/vision/cameras/{camera_id}` (`vision.manage` — Fernet-encrypted/masked RTSP, hard `0–90d` retention cap, permanent `facial_recognition_disabled: true`, activation blocked until CNDP & public signage confirmed).
+- `POST /api/v1/vision/cameras/{camera_id}/cndp-acknowledge` (`vision.manage` — records Morocco Law 09-08 / CNDP review & visible public signage attestation).
+- `POST /api/v1/vision/cameras/{camera_id}/rotate-token` (`vision.manage` — issues replacement single-camera `X-Vision-Edge-Token` and immediately revokes the prior hash).
+- `POST /api/v1/vision/edge/ingest` (authenticates strictly via `X-Vision-Edge-Token` hashed into `app.vision_ingest_token_hash` RLS GUC — accepts anonymized `people_count`, `occupancy_snapshot`, `counter_eye`, `smart_till_check`, rejects prohibited biometric/raw-frame keys, correlates POS orders server-side without leaking café data back to edge).
+- `GET /api/v1/vision/events`, `GET /api/v1/vision/reviews`, `POST /api/v1/vision/reviews/{review_id}/decision` (`vision.manage` — human-in-the-loop review decisions with mandatory notes and audit logging).
+
+## Planned Endpoint Groups (Phase 12)
 - `/api/v1/subscriptions/*`, `/api/v1/billing/*` (Phase 12)

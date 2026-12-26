@@ -14,6 +14,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.inventory import router as inventory_router
 from app.api.v1.operations import router as operations_router
 from app.api.v1.organizations import router as organizations_router
+from app.api.v1.vision import router as vision_router
 from app.api.v1.workforce_equipment import router as workforce_equipment_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
@@ -28,3 +29,4 @@ api_v1_router.include_router(analytics_router)
 api_v1_router.include_router(ai_router)
 api_v1_router.include_router(automations_router)
 api_v1_router.include_router(customers_router)
+api_v1_router.include_router(vision_router)

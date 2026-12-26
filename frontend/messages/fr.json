@@ -433,5 +433,24 @@
     },
     "draftCopy": "Générer le texte",
     "approveCampaign": "Approuver & Activer"
+  },
+  "vision": {
+    "eyebrow": "VISION EDGE OPTIONNELLE & CONFORMITÉ CNDP",
+    "title": "Smart Vision Edge (Module Optionnel)",
+    "subtitle": "Aucune caméra n'est requise pour la plateforme principale. Activez uniquement si votre café dispose de caméras compatibles et a validé la conformité Loi 09-08 / CNDP.",
+    "optionalBadge": "Optionnel · Zéro reconnaissance faciale",
+    "tabs": {
+      "cameras": "Caméras & CNDP",
+      "traffic": "Affluence & Occupation",
+      "counter": "Counter Eye",
+      "reviews": "Smart Till Check (Revue humaine)"
+    },
+    "cndpGateTitle": "Garde-fou Loi 09-08 / CNDP & Confidentialité",
+    "registerCamera": "Enregistrer une caméra Edge",
+    "confirmCndp": "Valider la revue CNDP & Affichage",
+    "activateCamera": "Activer la télémétrie",
+    "pauseCamera": "Mettre en pause",
+    "rotateToken": "Renouveler le jeton Edge",
+    "submitReview": "Enregistrer la décision humaine"
   }
 }

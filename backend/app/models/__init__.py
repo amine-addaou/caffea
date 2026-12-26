@@ -52,6 +52,7 @@ from app.models.tenant import (
     Role,
     RolePermission,
 )
+from app.models.vision import CameraDevice, VisionAlertReview, VisionEvent
 from app.models.workforce_equipment import (
     AttendanceRecord,
     EquipmentAsset,
@@ -74,6 +75,7 @@ __all__ = [
     "Branch",
     "BusinessReport",
     "CafeTable",
+    "CameraDevice",
     "Customer",
     "CustomerFeedback",
     "Delivery",
@@ -111,6 +113,8 @@ __all__ = [
     "SupplierMessage",
     "SupplierPortalAccess",
     "User",
+    "VisionAlertReview",
+    "VisionEvent",
     "WorkforceShift",
     "WorkforceTask",
 ]

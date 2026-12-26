@@ -2212,3 +2212,179 @@ export const decideMarketingCampaign = (
     method: "POST",
     body: JSON.stringify({ decision }),
   });
+
+// ---------------------------------------------------------------------------
+// Phase 11 — Optional Edge-First Smart Vision (CNDP & Human Review Gated)
+// ---------------------------------------------------------------------------
+
+export interface VisionOverviewData {
+  camera_required: boolean;
+  module_enabled: boolean;
+  total_cameras: number;
+  active_cameras: number;
+  cndp_acknowledged_cameras: number;
+  people_in_24h: number;
+  people_out_24h: number;
+  latest_occupancy_count: number | null;
+  latest_occupancy_capacity: number | null;
+  avg_counter_wait_seconds_24h: number | null;
+  pending_human_reviews: number;
+  facial_recognition_allowed: boolean;
+  recommended_stack: Record<string, string>;
+  privacy_notice: string;
+  validation_notice: string;
+}
+
+export interface CameraDeviceData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  name: string;
+  location_label: string;
+  camera_role: string;
+  rtsp_host_masked: string | null;
+  ingest_token_prefix: string | null;
+  zones: Array<Record<string, unknown>>;
+  enabled_modules: string[];
+  privacy_mask_zones: Array<Record<string, unknown>>;
+  retention_days: number;
+  facial_recognition_disabled: boolean;
+  cndp_review_acknowledged: boolean;
+  cndp_acknowledged_at: string | null;
+  cndp_declaration_reference: string | null;
+  public_signage_confirmed: boolean;
+  status: string;
+  edge_software_version: string | null;
+  last_heartbeat_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CameraWithIngestTokenData {
+  camera: CameraDeviceData;
+  edge_ingest_token: string;
+  security_notice: string;
+}
+
+export interface VisionEventData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  camera_id: string;
+  event_type: string;
+  captured_at: string;
+  zone_id: string | null;
+  zone_name: string | null;
+  people_in: number | null;
+  people_out: number | null;
+  occupancy_count: number | null;
+  occupancy_capacity: number | null;
+  counter_stage: string | null;
+  queue_length: number | null;
+  avg_wait_seconds: number | null;
+  observed_till_interactions: number | null;
+  pos_orders_matched: number | null;
+  discrepancy_delta: number | null;
+  confidence: string | null;
+  model_name: string | null;
+  edge_node_id: string | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface VisionAlertReviewData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  camera_id: string;
+  vision_event_id: string;
+  alert_type: string;
+  severity: string;
+  summary: string;
+  status: string;
+  reviewer_notes: string | null;
+  reviewed_by_user_id: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const fetchVisionOverview = (branchId?: string, signal?: AbortSignal) => {
+  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+  return apiRequest<VisionOverviewData>(`/vision/overview${qs}`, { signal });
+};
+
+export const fetchVisionCameras = (signal?: AbortSignal) =>
+  apiRequest<CameraDeviceData[]>("/vision/cameras", { signal });
+
+export const registerVisionCamera = (payload: {
+  branch_id: string;
+  name: string;
+  location_label: string;
+  camera_role: "entrance" | "seating" | "counter" | "till_area" | "multi_purpose";
+  rtsp_url?: string;
+  enabled_modules: Array<
+    "people_counting" | "occupancy_intelligence" | "counter_eye" | "smart_till_check"
+  >;
+  retention_days: number;
+}) =>
+  apiRequest<CameraWithIngestTokenData>("/vision/cameras", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const acknowledgeCameraCndp = (
+  cameraId: string,
+  payload: {
+    cndp_review_acknowledged: boolean;
+    public_signage_confirmed: boolean;
+    cndp_declaration_reference?: string;
+  }
+) =>
+  apiRequest<CameraDeviceData>(`/vision/cameras/${cameraId}/cndp-acknowledge`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateVisionCamera = (
+  cameraId: string,
+  payload: {
+    status?: "configured" | "active" | "paused" | "offline" | "disabled";
+    retention_days?: number;
+  }
+) =>
+  apiRequest<CameraDeviceData>(`/vision/cameras/${cameraId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const rotateCameraEdgeToken = (cameraId: string) =>
+  apiRequest<CameraWithIngestTokenData>(`/vision/cameras/${cameraId}/rotate-token`, {
+    method: "POST",
+  });
+
+export const fetchVisionEvents = (
+  params?: { event_type?: string; limit?: number },
+  signal?: AbortSignal
+) => {
+  const qs = new URLSearchParams();
+  if (params?.event_type) qs.set("event_type", params.event_type);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<VisionEventData[]>(`/vision/events${suffix}`, { signal });
+};
+
+export const fetchVisionReviews = (signal?: AbortSignal) =>
+  apiRequest<VisionAlertReviewData[]>("/vision/reviews", { signal });
+
+export const decideVisionReview = (
+  reviewId: string,
+  payload: {
+    status: "verified_benign" | "pos_sync_gap" | "escalated_audit" | "dismissed";
+    reviewer_notes: string;
+  }
+) =>
+  apiRequest<VisionAlertReviewData>(`/vision/reviews/${reviewId}/decision`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });

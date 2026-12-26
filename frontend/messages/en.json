@@ -433,5 +433,24 @@
     },
     "draftCopy": "Draft Multilingual Copy",
     "approveCampaign": "Approve & Activate"
+  },
+  "vision": {
+    "eyebrow": "OPTIONAL EDGE VISION & CNDP COMPLIANCE",
+    "title": "Edge-First Smart Vision (Optional Module)",
+    "subtitle": "Zero cameras are required for core café operations. Enable only for cafés with compatible hardware after completing Morocco Law 09-08 / CNDP privacy review.",
+    "optionalBadge": "Optional · Zero Facial Recognition",
+    "tabs": {
+      "cameras": "Cameras & CNDP Gate",
+      "traffic": "Footfall & Occupancy",
+      "counter": "Counter Eye",
+      "reviews": "Smart Till Check (Human Review)"
+    },
+    "cndpGateTitle": "Morocco Law 09-08 / CNDP & Privacy Safeguards",
+    "registerCamera": "Register Edge Camera",
+    "confirmCndp": "Confirm CNDP Review & Signage",
+    "activateCamera": "Activate Telemetry",
+    "pauseCamera": "Pause Camera",
+    "rotateToken": "Rotate Edge Token",
+    "submitReview": "Save Human Review Decision"
   }
 }

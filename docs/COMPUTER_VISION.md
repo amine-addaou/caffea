@@ -1,7 +1,7 @@
 # Optional Computer Vision Architecture — AI CAFÉ INTELLIGENCE
 
 **Official Project Author:** Amine ADDAOU  
-**Status:** Architectural Design (Strictly optional module scheduled for Phase 11)
+**Status:** Implemented (Phase 11 — Backend RLS Tables, Edge Ingestion Contract, Modular `edge/` Blueprint & Optional `/vision` UI; Real-Footage Validation & CNDP Legal Review Mandatory Before Live Pilot)
 
 ## Core Non-Requirement
 No café is ever required to purchase cameras or vision hardware to use AI CAFÉ INTELLIGENCE. All core management, analytics, AI Owner Assistant, and automation modules function independently of this module.

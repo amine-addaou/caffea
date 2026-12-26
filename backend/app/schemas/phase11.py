@@ -1,0 +1,266 @@
+"""Pydantic schemas for Phase 11 optional edge-first Smart Vision."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+CameraRole = Literal["entrance", "seating", "counter", "till_area", "multi_purpose"]
+CameraStatus = Literal["configured", "active", "paused", "offline", "disabled"]
+VisionModule = Literal[
+    "people_counting",
+    "occupancy_intelligence",
+    "counter_eye",
+    "smart_till_check",
+]
+VisionEventType = Literal[
+    "people_count",
+    "occupancy_snapshot",
+    "counter_eye",
+    "smart_till_check",
+]
+CounterStage = Literal["preparation", "ready", "pickup"]
+ReviewStatus = Literal[
+    "pending_human_review",
+    "verified_benign",
+    "pos_sync_gap",
+    "escalated_audit",
+    "dismissed",
+]
+ReviewDecisionStatus = Literal[
+    "verified_benign",
+    "pos_sync_gap",
+    "escalated_audit",
+    "dismissed",
+]
+
+PROHIBITED_BIOMETRIC_KEYWORDS: tuple[str, ...] = (
+    "face",
+    "facial",
+    "biometric",
+    "embedding",
+    "identity",
+    "person_name",
+    "employee_id",
+    "employee_name",
+    "raw_frame",
+    "image_base64",
+    "video_blob",
+)
+
+
+def _check_no_prohibited_keys(data: dict[str, object]) -> dict[str, object]:
+    for key in data:
+        low = str(key).lower()
+        for forbidden in PROHIBITED_BIOMETRIC_KEYWORDS:
+            if forbidden in low:
+                raise ValueError(
+                    f"Prohibited biometric or raw-media metadata key '{key}' "
+                    "is rejected by privacy policy."
+                )
+    return data
+
+
+class VisionZoneDefinition(BaseModel):
+    zone_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    zone_type: Literal[
+        "entrance_line",
+        "seating_area",
+        "counter_prep",
+        "counter_ready",
+        "counter_pickup",
+        "till_zone",
+    ]
+    polygon: list[list[float]] = Field(default_factory=list, max_length=16)
+    capacity: int | None = Field(default=None, ge=1, le=500)
+
+
+class PrivacyMaskZone(BaseModel):
+    mask_id: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=3, max_length=160)
+    polygon: list[list[float]] = Field(default_factory=list, max_length=16)
+
+
+def _default_enabled_modules() -> list[VisionModule]:
+    return ["people_counting"]
+
+
+class CameraCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    name: str = Field(min_length=2, max_length=120)
+    location_label: str = Field(min_length=2, max_length=120)
+    camera_role: CameraRole = "multi_purpose"
+    rtsp_url: str | None = Field(default=None, max_length=512)
+    zones: list[VisionZoneDefinition] = Field(default_factory=list, max_length=24)
+    enabled_modules: list[VisionModule] = Field(
+        default_factory=_default_enabled_modules, max_length=4
+    )
+    privacy_mask_zones: list[PrivacyMaskZone] = Field(default_factory=list, max_length=16)
+    retention_days: int = Field(default=0, ge=0, le=90)
+    edge_software_version: str | None = Field(default=None, max_length=64)
+
+
+class CameraUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    location_label: str | None = Field(default=None, min_length=2, max_length=120)
+    camera_role: CameraRole | None = None
+    rtsp_url: str | None = Field(default=None, max_length=512)
+    zones: list[VisionZoneDefinition] | None = Field(default=None, max_length=24)
+    enabled_modules: list[VisionModule] | None = Field(default=None, max_length=4)
+    privacy_mask_zones: list[PrivacyMaskZone] | None = Field(default=None, max_length=16)
+    retention_days: int | None = Field(default=None, ge=0, le=90)
+    status: CameraStatus | None = None
+    edge_software_version: str | None = Field(default=None, max_length=64)
+
+
+class CameraCndpAckRequest(BaseModel):
+    cndp_review_acknowledged: bool
+    public_signage_confirmed: bool
+    cndp_declaration_reference: str | None = Field(default=None, max_length=120)
+
+
+class CameraResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    name: str
+    location_label: str
+    camera_role: str
+    rtsp_host_masked: str | None
+    ingest_token_prefix: str | None
+    zones: list[dict[str, object]]
+    enabled_modules: list[str]
+    privacy_mask_zones: list[dict[str, object]]
+    retention_days: int
+    facial_recognition_disabled: bool
+    cndp_review_acknowledged: bool
+    cndp_acknowledged_at: datetime | None
+    cndp_declaration_reference: str | None
+    public_signage_confirmed: bool
+    status: str
+    edge_software_version: str | None
+    last_heartbeat_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CameraWithIngestTokenResponse(BaseModel):
+    camera: CameraResponse
+    edge_ingest_token: str
+    security_notice: str
+
+
+class EdgeVisionIngestRequest(BaseModel):
+    event_type: VisionEventType
+    captured_at: datetime | None = None
+    zone_id: str | None = Field(default=None, max_length=64)
+    zone_name: str | None = Field(default=None, max_length=120)
+    people_in: int | None = Field(default=None, ge=0, le=10000)
+    people_out: int | None = Field(default=None, ge=0, le=10000)
+    occupancy_count: int | None = Field(default=None, ge=0, le=5000)
+    occupancy_capacity: int | None = Field(default=None, ge=1, le=5000)
+    counter_stage: CounterStage | None = None
+    queue_length: int | None = Field(default=None, ge=0, le=500)
+    avg_wait_seconds: int | None = Field(default=None, ge=0, le=86400)
+    observed_till_interactions: int | None = Field(default=None, ge=0, le=500)
+    window_minutes: int = Field(default=15, ge=1, le=120)
+    confidence: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("1"))
+    model_name: str | None = Field(default="rf-detr-nano-apache2", max_length=80)
+    edge_node_id: str | None = Field(default=None, max_length=80)
+    metadata_json: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("metadata_json")
+    @classmethod
+    def validate_no_biometrics(cls, value: dict[str, object]) -> dict[str, object]:
+        return _check_no_prohibited_keys(value)
+
+
+class EdgeVisionIngestAckResponse(BaseModel):
+    event_id: uuid.UUID
+    captured_at: datetime
+    review_alert_created: bool
+
+
+class VisionEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    camera_id: uuid.UUID
+    event_type: str
+    captured_at: datetime
+    zone_id: str | None
+    zone_name: str | None
+    people_in: int | None
+    people_out: int | None
+    occupancy_count: int | None
+    occupancy_capacity: int | None
+    counter_stage: str | None
+    queue_length: int | None
+    avg_wait_seconds: int | None
+    observed_till_interactions: int | None
+    pos_orders_matched: int | None
+    discrepancy_delta: int | None
+    confidence: Decimal | None
+    model_name: str | None
+    edge_node_id: str | None
+    metadata_json: dict[str, object]
+    created_at: datetime
+
+
+class VisionAlertReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    camera_id: uuid.UUID
+    vision_event_id: uuid.UUID
+    alert_type: str
+    severity: str
+    summary: str
+    status: str
+    reviewer_notes: str | None
+    reviewed_by_user_id: uuid.UUID | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class VisionReviewDecisionRequest(BaseModel):
+    status: ReviewDecisionStatus
+    reviewer_notes: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("reviewer_notes")
+    @classmethod
+    def validate_non_blank_notes(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 5:
+            raise ValueError("Human review notes must contain at least 5 meaningful characters.")
+        return cleaned
+
+
+class VisionOverviewResponse(BaseModel):
+    camera_required: bool
+    module_enabled: bool
+    total_cameras: int
+    active_cameras: int
+    cndp_acknowledged_cameras: int
+    people_in_24h: int
+    people_out_24h: int
+    latest_occupancy_count: int | None
+    latest_occupancy_capacity: int | None
+    avg_counter_wait_seconds_24h: int | None
+    pending_human_reviews: int
+    facial_recognition_allowed: bool
+    recommended_stack: dict[str, str]
+    privacy_notice: str
+    validation_notice: str
