@@ -173,9 +173,7 @@ async def list_orders(
     limit: int = Query(default=50, ge=1, le=100),
     principal: AuthPrincipal = Depends(require_permission("orders.read")),
 ) -> list[OrderResponse]:
-    return await operations_service.list_orders(
-        principal, status_filter=status_filter, limit=limit
-    )
+    return await operations_service.list_orders(principal, status_filter=status_filter, limit=limit)
 
 
 @router.post("/orders", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
@@ -222,9 +220,7 @@ async def update_reservation(
     payload: ReservationUpdateRequest,
     principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
 ) -> ReservationResponse:
-    return await operations_service.update_reservation(
-        reservation_id, payload, principal=principal
-    )
+    return await operations_service.update_reservation(reservation_id, payload, principal=principal)
 
 
 # --- Public Customer Digital Menu, QR Ordering & Reservations ---
@@ -260,9 +256,7 @@ async def place_public_qr_order(
             detail="Order rate limit reached. Please wait a moment before ordering again.",
             status_code=429,
         )
-    return await operations_service.place_public_qr_order(
-        payload, ip_address=ip, user_agent=ua
-    )
+    return await operations_service.place_public_qr_order(payload, ip_address=ip, user_agent=ua)
 
 
 @router.get("/public/orders/{tracking_token}", response_model=PublicOrderTrackingResponse)

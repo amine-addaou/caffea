@@ -89,6 +89,19 @@ async def apply_rls_user_scope(session: AsyncSession, user_id: uuid.UUID) -> Non
     )
 
 
+async def apply_rls_supplier_scope(session: AsyncSession, supplier_id: uuid.UUID) -> None:
+    """Bind PostgreSQL transaction-local RLS parameter app.current_supplier_id.
+
+    Explicitly clears app.current_org_id so a restricted supplier portal session can NEVER
+    read cafe-internal tenant tables (orders, employees, inventory, audit logs, other suppliers).
+    """
+    await session.execute(text("SELECT set_config('app.current_org_id', '', true)"))
+    await session.execute(
+        text("SELECT set_config('app.current_supplier_id', :supplier_id, true)"),
+        {"supplier_id": str(supplier_id)},
+    )
+
+
 async def apply_rls_context(
     session: AsyncSession,
     *,
@@ -139,6 +152,20 @@ async def tenant_scoped_session(
     finally:
         current_org_id_ctx.reset(org_token)
         current_user_id_ctx.reset(user_token)
+
+
+@asynccontextmanager
+async def supplier_scoped_session(
+    supplier_id: uuid.UUID,
+    *,
+    user_id: uuid.UUID,
+) -> AsyncGenerator[AsyncSession, None]:
+    """Yield a transactional AsyncSession strictly bound to ONE supplier_id (zero org access)."""
+    session_factory = get_session_factory()
+    async with session_factory() as session, session.begin():
+        await apply_rls_user_scope(session, user_id)
+        await apply_rls_supplier_scope(session, supplier_id)
+        yield session
 
 
 async def check_database_health() -> tuple[bool, str]:

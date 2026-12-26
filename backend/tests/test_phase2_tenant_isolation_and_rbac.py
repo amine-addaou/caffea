@@ -173,8 +173,10 @@ async def test_cross_tenant_isolation_rls_and_audit_immutability(
         # 6. DIRECT POSTGRESQL RLS VERIFICATION (no WHERE clause in SQL!)
         async with tenant_scoped_session(org_a_id, user_id=user_a_id) as db:
             raw_branch_orgs = (
-                await db.execute(text("SELECT DISTINCT organization_id FROM branches"))
-            ).scalars().all()
+                (await db.execute(text("SELECT DISTINCT organization_id FROM branches")))
+                .scalars()
+                .all()
+            )
             assert raw_branch_orgs == [org_a_id]
 
             # Attempting to insert a Cafe B row while scoped to Cafe A MUST fail at PG RLS level

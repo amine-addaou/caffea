@@ -367,8 +367,7 @@ async def test_phase3_employees_invitations_photos_and_all_10_removal_criteria(
             async with tenant_scoped_session(org_a_id, user_id=owner_a_id) as db:
                 await db.execute(
                     text(
-                        "UPDATE employee_removal_records "
-                        "SET justification_text = 'altered reason'"
+                        "UPDATE employee_removal_records SET justification_text = 'altered reason'"
                     )
                 )
         with pytest.raises(ProgrammingError):

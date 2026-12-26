@@ -230,7 +230,7 @@ export function OwnerDashboardShell() {
     { key: "employees", icon: Users, active: false, href: "/employees" as const },
     { key: "menu", icon: QrCode, active: false, href: "/operations" as const },
     { key: "tables", icon: CalendarClock, active: false, href: "/operations" as const },
-    { key: "inventory", icon: Boxes, active: false, phase: "P5" },
+    { key: "inventory", icon: Boxes, active: false, href: "/inventory" as const },
     { key: "equipment", icon: Wrench, active: false, phase: "P6" },
     { key: "automation", icon: Workflow, active: false, phase: "P9" },
   ];

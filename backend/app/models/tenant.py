@@ -73,9 +73,7 @@ class Branch(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin):
     """Physical cafe location owned by an organization."""
 
     __tablename__ = "branches"
-    __table_args__ = (
-        UniqueConstraint("organization_id", "code", name="uq_branches_org_code"),
-    )
+    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_branches_org_code"),)
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -112,9 +110,7 @@ class Role(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin):
     """Organization-scoped role grouping granular permissions."""
 
     __tablename__ = "roles"
-    __table_args__ = (
-        UniqueConstraint("organization_id", "slug", name="uq_roles_org_slug"),
-    )
+    __table_args__ = (UniqueConstraint("organization_id", "slug", name="uq_roles_org_slug"),)
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

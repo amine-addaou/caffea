@@ -34,12 +34,8 @@ class Settings(BaseSettings):
     log_format: Literal["json", "text"] = "json"
 
     # Database URLs (runtime MUST use non-superuser app_runtime role with NOBYPASSRLS)
-    database_url: str = (
-        "postgresql+asyncpg://app_runtime:CHANGE_ME_APP_RUNTIME_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
-    )
-    database_migration_url: str = (
-        "postgresql+asyncpg://db_migrator:CHANGE_ME_MIGRATOR_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
-    )
+    database_url: str = "postgresql+asyncpg://app_runtime:CHANGE_ME_APP_RUNTIME_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
+    database_migration_url: str = "postgresql+asyncpg://db_migrator:CHANGE_ME_MIGRATOR_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
     db_pool_size: int = Field(default=10, ge=1, le=100)
     db_max_overflow: int = Field(default=20, ge=0, le=100)
     db_pool_timeout_seconds: int = Field(default=30, ge=5, le=120)

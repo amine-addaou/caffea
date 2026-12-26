@@ -294,9 +294,7 @@ def upgrade() -> None:
         sa.Column("order_mode", sa.String(24), nullable=False, server_default="dine_in"),
         sa.Column("source", sa.String(24), nullable=False, server_default="qr_menu"),
         sa.Column("status", sa.String(24), nullable=False, server_default="pending"),
-        sa.Column(
-            "payment_method", sa.String(32), nullable=False, server_default="pay_at_counter"
-        ),
+        sa.Column("payment_method", sa.String(32), nullable=False, server_default="pay_at_counter"),
         sa.Column("payment_status", sa.String(24), nullable=False, server_default="unpaid"),
         sa.Column("customer_name", sa.String(120), nullable=True),
         sa.Column("customer_notes", sa.String(500), nullable=True),
@@ -325,9 +323,7 @@ def upgrade() -> None:
     op.create_index(
         "ix_orders_org_status_created", "orders", ["organization_id", "status", "created_at"]
     )
-    op.create_index(
-        "ix_orders_tracking_token_hash", "orders", ["tracking_token_hash"], unique=True
-    )
+    op.create_index("ix_orders_tracking_token_hash", "orders", ["tracking_token_hash"], unique=True)
 
     op.create_table(
         "order_items",

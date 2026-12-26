@@ -154,9 +154,7 @@ async def create_invitation(
     principal: AuthPrincipal = Depends(require_permission("employees.invite")),
     settings: Settings = Depends(get_settings),
 ) -> InvitationResponse:
-    return await employee_service.create_invitation(
-        payload, principal=principal, settings=settings
-    )
+    return await employee_service.create_invitation(payload, principal=principal, settings=settings)
 
 
 @router.delete("/invitations/{invitation_id}", status_code=status.HTTP_200_OK)

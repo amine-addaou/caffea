@@ -379,9 +379,7 @@ async def request_password_reset(
     now = datetime.now(UTC)
 
     async with db_session() as db:
-        user = (
-            await db.execute(select(User).where(User.email == normalized))
-        ).scalar_one_or_none()
+        user = (await db.execute(select(User).where(User.email == normalized))).scalar_one_or_none()
         if user is not None and user.is_active:
             raw_token = generate_opaque_token(32)
             db.add(
@@ -647,19 +645,23 @@ async def get_auth_me(
     async with db_session(user_id=user_id, organization_id=active_organization_id) as db:
         user = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
         memberships_rows = (
-            await db.execute(
-                select(OrganizationMembership)
-                .options(
-                    selectinload(OrganizationMembership.organization),
-                    selectinload(OrganizationMembership.role),
+            (
+                await db.execute(
+                    select(OrganizationMembership)
+                    .options(
+                        selectinload(OrganizationMembership.organization),
+                        selectinload(OrganizationMembership.role),
+                    )
+                    .where(
+                        OrganizationMembership.user_id == user_id,
+                        OrganizationMembership.status == "active",
+                    )
+                    .order_by(OrganizationMembership.created_at.asc())
                 )
-                .where(
-                    OrganizationMembership.user_id == user_id,
-                    OrganizationMembership.status == "active",
-                )
-                .order_by(OrganizationMembership.created_at.asc())
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         memberships = [
             MembershipSummary(

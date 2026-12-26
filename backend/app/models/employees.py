@@ -80,9 +80,7 @@ class EmployeeInvitation(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampM
     """Single-use, time-limited, hashed employee platform invitation."""
 
     __tablename__ = "employee_invitations"
-    __table_args__ = (
-        Index("ix_employee_invitations_org_status", "organization_id", "status"),
-    )
+    __table_args__ = (Index("ix_employee_invitations_org_status", "organization_id", "status"),)
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -191,9 +189,7 @@ class FileMetadata(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
     """Tenant-scoped metadata for private files (employee photos, logos, future invoices)."""
 
     __tablename__ = "file_metadata"
-    __table_args__ = (
-        Index("ix_file_metadata_org_category", "organization_id", "category"),
-    )
+    __table_args__ = (Index("ix_file_metadata_org_category", "organization_id", "category"),)
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

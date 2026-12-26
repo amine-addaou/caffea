@@ -136,8 +136,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             code="internal_server_error",
             title="Internal Server Error",
             detail=(
-                "An unexpected error occurred. "
-                "Reference the request_id when contacting support."
+                "An unexpected error occurred. Reference the request_id when contacting support."
             ),
             instance=str(request.url.path),
         )

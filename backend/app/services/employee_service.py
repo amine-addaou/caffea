@@ -99,20 +99,22 @@ async def _load_membership_map(
 
     assert isinstance(db, AsyncSession)
     rows = (
-        await db.execute(
-            select(OrganizationMembership)
-            .options(selectinload(OrganizationMembership.role))
-            .where(OrganizationMembership.id.in_(membership_ids))
+        (
+            await db.execute(
+                select(OrganizationMembership)
+                .options(selectinload(OrganizationMembership.role))
+                .where(OrganizationMembership.id.in_(membership_ids))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return {m.id: m for m in rows}
 
 
 async def list_employees(principal: AuthPrincipal) -> list[EmployeeResponse]:
     """List organization employees within RLS & caller branch scope."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         stmt = select(EmployeeProfile).order_by(EmployeeProfile.created_at.desc())
         if not principal.all_branches:
             if not principal.allowed_branch_ids:
@@ -137,9 +139,7 @@ async def create_employee(
     assert principal.organization_id is not None
     _ensure_branch_access(principal, payload.branch_id)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         if payload.branch_id is not None:
             branch = (
                 await db.execute(select(Branch).where(Branch.id == payload.branch_id))
@@ -199,13 +199,9 @@ async def create_employee(
         return _to_employee_response(emp)
 
 
-async def get_employee(
-    employee_id: uuid.UUID, *, principal: AuthPrincipal
-) -> EmployeeResponse:
+async def get_employee(employee_id: uuid.UUID, *, principal: AuthPrincipal) -> EmployeeResponse:
     """Read a single employee profile strictly within RLS & branch scope."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
             await db.execute(select(EmployeeProfile).where(EmployeeProfile.id == employee_id))
         ).scalar_one_or_none()
@@ -234,9 +230,7 @@ async def update_employee(
     assert principal.organization_id is not None
     updates = payload.model_dump(exclude_unset=True)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
             await db.execute(select(EmployeeProfile).where(EmployeeProfile.id == employee_id))
         ).scalar_one_or_none()
@@ -360,9 +354,7 @@ async def upload_employee_photo(
         original_filename=filename,
     )
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
             await db.execute(select(EmployeeProfile).where(EmployeeProfile.id == employee_id))
         ).scalar_one_or_none()
@@ -412,9 +404,7 @@ async def download_employee_photo(
     employee_id: uuid.UUID, *, principal: AuthPrincipal
 ) -> tuple[bytes, str]:
     """Fetch private employee photo strictly after tenant RLS & permission verification."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
             await db.execute(select(EmployeeProfile).where(EmployeeProfile.id == employee_id))
         ).scalar_one_or_none()
@@ -465,9 +455,7 @@ async def create_invitation(
     token_digest = hash_token(raw_token)
     now = datetime.now(UTC)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         role = (
             await db.execute(
                 select(Role)
@@ -495,9 +483,7 @@ async def create_invitation(
         if payload.employee_profile_id is not None:
             emp = (
                 await db.execute(
-                    select(EmployeeProfile).where(
-                        EmployeeProfile.id == payload.employee_profile_id
-                    )
+                    select(EmployeeProfile).where(EmployeeProfile.id == payload.employee_profile_id)
                 )
             ).scalar_one_or_none()
             if emp is None:
@@ -559,14 +545,16 @@ async def create_invitation(
 
 async def list_invitations(principal: AuthPrincipal) -> list[InvitationResponse]:
     """List organization invitations strictly inside RLS scope."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         invs = (
-            await db.execute(
-                select(EmployeeInvitation).order_by(EmployeeInvitation.created_at.desc())
+            (
+                await db.execute(
+                    select(EmployeeInvitation).order_by(EmployeeInvitation.created_at.desc())
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         role_ids = {i.role_id for i in invs}
         roles = (
             (await db.execute(select(Role).where(Role.id.in_(role_ids)))).scalars().all()
@@ -598,9 +586,7 @@ async def list_invitations(principal: AuthPrincipal) -> list[InvitationResponse]
 async def revoke_invitation(invitation_id: uuid.UUID, *, principal: AuthPrincipal) -> None:
     """Revoke a pending employee invitation inside the active organization."""
     now = datetime.now(UTC)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         inv = (
             await db.execute(
                 select(EmployeeInvitation).where(EmployeeInvitation.id == invitation_id)
@@ -760,9 +746,7 @@ async def suspend_or_reactivate_employee(
     assert principal.organization_id is not None
     now = datetime.now(UTC)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
             await db.execute(select(EmployeeProfile).where(EmployeeProfile.id == employee_id))
         ).scalar_one_or_none()
@@ -850,9 +834,7 @@ async def remove_employee_with_justification(
     assert principal.organization_id is not None
     now = datetime.now(UTC)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         # 1. Step-up verification: accept active step-up window OR inline password/MFA re-auth
         acting_user = (
             await db.execute(select(User).where(User.id == principal.user_id))
@@ -888,9 +870,7 @@ async def remove_employee_with_justification(
         # 2. Load target employee under strict PostgreSQL RLS (Café B -> 404)
         emp = (
             await db.execute(
-                select(EmployeeProfile)
-                .where(EmployeeProfile.id == employee_id)
-                .with_for_update()
+                select(EmployeeProfile).where(EmployeeProfile.id == employee_id).with_for_update()
             )
         ).scalar_one_or_none()
         if emp is None:
@@ -947,20 +927,22 @@ async def remove_employee_with_justification(
             ).scalar_one_or_none()
 
         if mem is not None and mem.role.slug == "owner" and mem.status == "active":
-            owner_role = (
-                await db.execute(select(Role).where(Role.slug == "owner"))
-            ).scalar_one()
+            owner_role = (await db.execute(select(Role).where(Role.slug == "owner"))).scalar_one()
             active_owners = (
-                await db.execute(
-                    select(OrganizationMembership)
-                    .where(
-                        OrganizationMembership.organization_id == principal.organization_id,
-                        OrganizationMembership.role_id == owner_role.id,
-                        OrganizationMembership.status == "active",
+                (
+                    await db.execute(
+                        select(OrganizationMembership)
+                        .where(
+                            OrganizationMembership.organization_id == principal.organization_id,
+                            OrganizationMembership.role_id == owner_role.id,
+                            OrganizationMembership.status == "active",
+                        )
+                        .with_for_update()
                     )
-                    .with_for_update()
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             if len(active_owners) <= 1:
                 raise AppError(
                     code="last_owner_protected",
@@ -1125,16 +1107,18 @@ async def list_removal_history(
 ) -> list[EmployeeRemovalRecordResponse]:
     """Return confidential employee removal justification history for authorized users only."""
     safe_limit = min(max(limit, 1), 100)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         rows = (
-            await db.execute(
-                select(EmployeeRemovalRecord)
-                .order_by(EmployeeRemovalRecord.created_at.desc())
-                .limit(safe_limit)
+            (
+                await db.execute(
+                    select(EmployeeRemovalRecord)
+                    .order_by(EmployeeRemovalRecord.created_at.desc())
+                    .limit(safe_limit)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         if not rows:
             return []
 
@@ -1160,9 +1144,7 @@ async def list_removal_history(
                 branch_id=r.branch_id,
                 employee_profile_id=r.employee_profile_id,
                 employee_full_name=(
-                    emps[r.employee_profile_id].full_name
-                    if r.employee_profile_id in emps
-                    else None
+                    emps[r.employee_profile_id].full_name if r.employee_profile_id in emps else None
                 ),
                 employee_code=(
                     emps[r.employee_profile_id].employee_code

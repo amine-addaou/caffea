@@ -344,5 +344,30 @@
       "trackingTitle": "Live Order Status",
       "bookTable": "Book a table"
     }
+  },
+  "inventory": {
+    "eyebrow": "INVENTORY, SUPPLIERS & PROCUREMENT",
+    "title": "Stock, Suppliers & Purchase Orders",
+    "subtitle": "Track branch ingredients, log waste and inter-branch transfers, manage suppliers, and approve purchase orders with automatic stock receipt.",
+    "tabs": {
+      "stock": "Stock & Alerts",
+      "movements": "Movements & Transfers",
+      "suppliers": "Suppliers & Portal",
+      "procurement": "Purchase Orders & Invoices"
+    },
+    "openSupplierPortal": "Supplier Portal",
+    "lowStockBadge": "Low stock",
+    "expiringBadge": "Expiring soon",
+    "approvePo": "Approve PO",
+    "rejectPo": "Reject",
+    "receiveGoods": "Receive Goods",
+    "portal": {
+      "eyebrow": "RESTRICTED SUPPLIER PORTAL",
+      "title": "Isolated Supplier Workspace",
+      "subtitle": "Strictly scoped to your own catalogue, approved purchase orders, deliveries, and invoices — zero access to internal café sales, employees, or other suppliers.",
+      "acceptInvite": "Accept Supplier Invitation",
+      "confirmPo": "Confirm Order",
+      "submitInvoice": "Submit Invoice"
+    }
   }
 }

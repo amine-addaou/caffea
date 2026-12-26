@@ -13,12 +13,63 @@ from dataclasses import dataclass
 from app.core.errors import AppError
 
 MAX_EMPLOYEE_PHOTO_BYTES = 2 * 1024 * 1024  # 2 MiB strict ceiling
+MAX_INVOICE_DOCUMENT_BYTES = 5 * 1024 * 1024  # 5 MiB strict ceiling
 
 _ALLOWED_IMAGE_SIGNATURES: dict[str, tuple[str, str]] = {
     "jpeg": ("image/jpeg", ".jpg"),
     "png": ("image/png", ".png"),
     "webp": ("image/webp", ".webp"),
 }
+
+
+def detect_safe_invoice_type(data: bytes) -> tuple[str, str]:
+    """Inspect binary magic bytes to permit only verified PDF, JPEG, PNG, or WebP invoices."""
+    if len(data) < 8:
+        raise AppError(
+            code="invalid_invoice_file",
+            title="Invalid Invoice File",
+            detail="Uploaded invoice file is empty or truncated.",
+            status_code=422,
+        )
+    if data[:5] == b"%PDF-":
+        return ("application/pdf", ".pdf")
+    try:
+        return detect_safe_image_type(data)
+    except AppError as exc:
+        raise AppError(
+            code="unsupported_invoice_format",
+            title="Unsupported Invoice Format",
+            detail="Only verified PDF, JPEG, PNG, and WebP invoice documents are permitted.",
+            status_code=422,
+        ) from exc
+
+
+def validate_invoice_document(
+    data: bytes,
+    *,
+    organization_id: uuid.UUID,
+    original_filename: str | None,
+) -> ValidatedUpload:
+    """Validate invoice file size, magic bytes, and construct a tenant-isolated storage key."""
+    if len(data) > MAX_INVOICE_DOCUMENT_BYTES:
+        raise AppError(
+            code="file_too_large",
+            title="File Too Large",
+            detail="Invoice document must not exceed 5 MB.",
+            status_code=413,
+        )
+    content_type, ext = detect_safe_invoice_type(data)
+    checksum = hashlib.sha256(data).hexdigest()
+    safe_name = sanitize_filename(original_filename)
+    storage_key = f"org/{organization_id}/supplier_invoice/{uuid.uuid4()}{ext}"
+    return ValidatedUpload(
+        content_type=content_type,
+        extension=ext,
+        size_bytes=len(data),
+        sha256_checksum=checksum,
+        sanitized_filename=safe_name,
+        storage_key=storage_key,
+    )
 
 
 @dataclass(frozen=True)

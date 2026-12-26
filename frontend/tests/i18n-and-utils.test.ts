@@ -50,6 +50,8 @@ describe("Multilingual routing & RTL rules", () => {
       expect(dict.employees.removeModal.justificationLabel.length).toBeGreaterThan(5);
       expect(dict.operations.title.length).toBeGreaterThan(3);
       expect(dict.operations.publicMenu.submitOrder.length).toBeGreaterThan(3);
+      expect(dict.inventory.title.length).toBeGreaterThan(3);
+      expect(dict.inventory.portal.title.length).toBeGreaterThan(3);
     }
     expect(ary.onboarding.equipmentNone).not.toBe(ar.onboarding.equipmentNone);
     expect(ary.employees.removeAction).not.toBe(ar.employees.removeAction);
@@ -57,6 +59,8 @@ describe("Multilingual routing & RTL rules", () => {
     expect(ary.operations.publicMenu.submitOrder).not.toBe(
       ar.operations.publicMenu.submitOrder
     );
+    expect(ary.inventory.title).not.toBe(ar.inventory.title);
+    expect(ary.inventory.portal.title).not.toBe(ar.inventory.portal.title);
   });
 });
 

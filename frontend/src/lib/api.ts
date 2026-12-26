@@ -896,3 +896,478 @@ export const createPublicReservation = (
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+// ---------------------------------------------------------------------------
+// Phase 5 — Inventory, Suppliers, Procurement & Restricted Supplier Portal
+// ---------------------------------------------------------------------------
+
+export interface InventoryItemData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  linked_product_id: string | null;
+  preferred_supplier_id: string | null;
+  sku: string;
+  name: string;
+  category: string;
+  item_type: string;
+  unit: string;
+  current_quantity: string;
+  min_stock_level: string;
+  reorder_quantity: string;
+  unit_cost: string;
+  currency: string;
+  expiration_date: string | null;
+  storage_location: string | null;
+  is_active: boolean;
+  is_low_stock: boolean;
+  is_expiring_soon: boolean;
+  is_expired: boolean;
+}
+
+export interface StockMovementData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  inventory_item_id: string;
+  movement_type: string;
+  quantity_delta: string;
+  quantity_before: string;
+  quantity_after: string;
+  unit_cost_snapshot: string;
+  reason: string | null;
+  reference_type: string | null;
+  reference_id: string | null;
+  related_branch_id: string | null;
+  unusual_change_flag: boolean;
+  created_at: string;
+}
+
+export interface InventoryAlertsData {
+  low_stock_count: number;
+  expiring_soon_count: number;
+  unusual_change_count: number;
+  alerts: Array<{
+    alert_type: "low_stock" | "expiring_soon" | "expired" | "unusual_change";
+    severity: "warning" | "critical";
+    inventory_item_id: string;
+    branch_id: string;
+    item_name: string;
+    sku: string;
+    detail: string;
+    created_at: string;
+  }>;
+}
+
+export interface SupplierData {
+  id: string;
+  organization_id: string;
+  supplier_code: string;
+  company_name: string;
+  contact_name: string | null;
+  email: string | null;
+  phone_number: string | null;
+  address: string | null;
+  city: string | null;
+  tax_identifier: string | null;
+  payment_terms: string;
+  currency: string;
+  notes: string | null;
+  portal_enabled: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface SupplierPortalAccessData {
+  id: string;
+  supplier_id: string;
+  user_id: string | null;
+  contact_email: string;
+  contact_name: string | null;
+  cafe_display_name: string;
+  status: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  dev_invitation_token: string | null;
+}
+
+export interface SupplierPortalRelationshipData {
+  access_id: string;
+  supplier_id: string;
+  cafe_display_name: string;
+  company_name: string;
+  supplier_code: string;
+  currency: string;
+  payment_terms: string;
+}
+
+export interface SupplierCatalogueItemData {
+  id: string;
+  supplier_id: string;
+  inventory_item_id: string | null;
+  supplier_sku: string;
+  item_name: string;
+  unit: string;
+  unit_price: string;
+  currency: string;
+  min_order_quantity: string;
+  lead_time_days: number;
+  is_available: boolean;
+  notes: string | null;
+  updated_at: string;
+}
+
+export interface PurchaseOrderItemData {
+  id: string;
+  inventory_item_id: string | null;
+  supplier_catalogue_item_id: string | null;
+  item_name: string;
+  unit: string;
+  quantity_ordered: string;
+  quantity_received: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface PurchaseOrderData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  supplier_id: string;
+  po_number: string;
+  status: string;
+  expected_delivery_date: string | null;
+  notes: string | null;
+  subtotal_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  currency: string;
+  approved_at: string | null;
+  approval_notes: string | null;
+  supplier_confirmed_at: string | null;
+  received_at: string | null;
+  items: PurchaseOrderItemData[];
+  created_at: string;
+}
+
+export interface DeliveryData {
+  id: string;
+  branch_id: string;
+  supplier_id: string;
+  purchase_order_id: string;
+  tracking_reference: string | null;
+  carrier_name: string | null;
+  status: string;
+  estimated_arrival: string | null;
+  delivered_at: string | null;
+  delivery_notes: string | null;
+  updated_by_actor_type: string;
+  updated_at: string;
+}
+
+export interface SupplierInvoiceData {
+  id: string;
+  supplier_id: string;
+  purchase_order_id: string | null;
+  invoice_number: string;
+  issue_date: string;
+  due_date: string | null;
+  amount: string;
+  currency: string;
+  status: string;
+  file_id: string | null;
+  notes: string | null;
+  submitted_by_actor_type: string;
+  created_at: string;
+}
+
+export interface SupplierMessageData {
+  id: string;
+  supplier_id: string;
+  purchase_order_id: string | null;
+  sender_type: string;
+  sender_name: string;
+  body: string;
+  created_at: string;
+}
+
+// Cafe-side Inventory, Suppliers & Procurement API
+export const fetchInventoryItems = (branchId?: string, signal?: AbortSignal) =>
+  apiRequest<InventoryItemData[]>(
+    branchId
+      ? `/inventory/items?branch_id=${encodeURIComponent(branchId)}`
+      : "/inventory/items",
+    { signal }
+  );
+
+export const createInventoryItem = (payload: {
+  branch_id: string;
+  sku: string;
+  name: string;
+  category: string;
+  item_type?: string;
+  unit: string;
+  initial_quantity: string;
+  min_stock_level: string;
+  reorder_quantity?: string;
+  unit_cost: string;
+  expiration_date?: string | null;
+  preferred_supplier_id?: string | null;
+}) =>
+  apiRequest<InventoryItemData>("/inventory/items", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchStockMovements = (limit = 40, signal?: AbortSignal) =>
+  apiRequest<StockMovementData[]>(`/inventory/movements?limit=${limit}`, { signal });
+
+export const recordStockMovement = (payload: {
+  inventory_item_id: string;
+  movement_type: "adjustment" | "waste" | "sale_consumption" | "initial_stock";
+  quantity_delta: string;
+  reason: string;
+}) =>
+  apiRequest<StockMovementData>("/inventory/movements", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const transferStockBetweenBranches = (payload: {
+  source_inventory_item_id: string;
+  destination_branch_id: string;
+  quantity: string;
+  reason: string;
+}) =>
+  apiRequest<StockMovementData[]>("/inventory/transfers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchInventoryAlerts = (signal?: AbortSignal) =>
+  apiRequest<InventoryAlertsData>("/inventory/alerts", { signal });
+
+export const fetchSuppliers = (signal?: AbortSignal) =>
+  apiRequest<SupplierData[]>("/suppliers", { signal });
+
+export const createSupplier = (payload: {
+  supplier_code: string;
+  company_name: string;
+  contact_name?: string;
+  email?: string;
+  phone_number?: string;
+  city?: string;
+  payment_terms?: string;
+  portal_enabled?: boolean;
+}) =>
+  apiRequest<SupplierData>("/suppliers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const inviteSupplierPortal = (
+  supplierId: string,
+  payload: { contact_email: string; contact_name?: string }
+) =>
+  apiRequest<SupplierPortalAccessData>(`/suppliers/${supplierId}/portal-invitations`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchSupplierCatalogue = (supplierId: string, signal?: AbortSignal) =>
+  apiRequest<SupplierCatalogueItemData[]>(`/suppliers/${supplierId}/catalogue`, { signal });
+
+export const createSupplierCatalogueItem = (
+  supplierId: string,
+  payload: {
+    supplier_sku: string;
+    item_name: string;
+    unit: string;
+    unit_price: string;
+    min_order_quantity?: string;
+    lead_time_days?: number;
+    inventory_item_id?: string | null;
+  }
+) =>
+  apiRequest<SupplierCatalogueItemData>(`/suppliers/${supplierId}/catalogue`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchPurchaseOrders = (signal?: AbortSignal) =>
+  apiRequest<PurchaseOrderData[]>("/purchase-orders", { signal });
+
+export const createPurchaseOrder = (payload: {
+  branch_id: string;
+  supplier_id: string;
+  expected_delivery_date?: string | null;
+  notes?: string;
+  submit_for_approval?: boolean;
+  items: Array<{
+    inventory_item_id?: string | null;
+    supplier_catalogue_item_id?: string | null;
+    item_name: string;
+    unit: string;
+    quantity_ordered: string;
+    unit_price?: string;
+  }>;
+}) =>
+  apiRequest<PurchaseOrderData>("/purchase-orders", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const decidePurchaseOrder = (
+  poId: string,
+  payload: { decision: "approve" | "reject"; approval_notes?: string }
+) =>
+  apiRequest<PurchaseOrderData>(`/purchase-orders/${poId}/decision`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const confirmPurchaseOrderManually = (poId: string) =>
+  apiRequest<PurchaseOrderData>(`/purchase-orders/${poId}/confirm-manual`, {
+    method: "POST",
+  });
+
+export const receivePurchaseOrderGoods = (
+  poId: string,
+  payload: {
+    notes?: string;
+    items: Array<{ purchase_order_item_id: string; quantity_received_now: string }>;
+  }
+) =>
+  apiRequest<PurchaseOrderData>(`/purchase-orders/${poId}/receive`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchDeliveries = (signal?: AbortSignal) =>
+  apiRequest<DeliveryData[]>("/deliveries", { signal });
+
+export const fetchSupplierInvoices = (signal?: AbortSignal) =>
+  apiRequest<SupplierInvoiceData[]>("/supplier-invoices", { signal });
+
+export const updateSupplierInvoiceStatus = (
+  invoiceId: string,
+  payload: { status: "submitted" | "verified" | "paid" | "disputed"; notes?: string }
+) =>
+  apiRequest<SupplierInvoiceData>(`/supplier-invoices/${invoiceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const getCafeInvoiceFileUrl = (invoiceId: string) =>
+  `${API_BASE}/supplier-invoices/${invoiceId}/file`;
+
+// Restricted Supplier Portal API
+export const acceptSupplierPortalInvite = (token: string) =>
+  apiRequest<SupplierPortalRelationshipData>("/supplier-portal/invitations/accept", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+
+export const fetchSupplierPortalRelationships = (signal?: AbortSignal) =>
+  apiRequest<SupplierPortalRelationshipData[]>("/supplier-portal/relationships", { signal });
+
+export const fetchPortalCatalogue = (supplierId: string, signal?: AbortSignal) =>
+  apiRequest<SupplierCatalogueItemData[]>(`/supplier-portal/${supplierId}/catalogue`, {
+    signal,
+  });
+
+export const createPortalCatalogueItem = (
+  supplierId: string,
+  payload: {
+    supplier_sku: string;
+    item_name: string;
+    unit: string;
+    unit_price: string;
+    min_order_quantity?: string;
+    lead_time_days?: number;
+  }
+) =>
+  apiRequest<SupplierCatalogueItemData>(`/supplier-portal/${supplierId}/catalogue`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchPortalPurchaseOrders = (supplierId: string, signal?: AbortSignal) =>
+  apiRequest<PurchaseOrderData[]>(`/supplier-portal/${supplierId}/purchase-orders`, { signal });
+
+export const confirmPortalPurchaseOrder = (supplierId: string, poId: string) =>
+  apiRequest<PurchaseOrderData>(
+    `/supplier-portal/${supplierId}/purchase-orders/${poId}/confirm`,
+    { method: "POST" }
+  );
+
+export const updatePortalDelivery = (
+  supplierId: string,
+  poId: string,
+  payload: {
+    tracking_reference?: string;
+    carrier_name?: string;
+    status: "scheduled" | "dispatched" | "in_transit" | "delivered" | "issue_reported";
+    delivery_notes?: string;
+  }
+) =>
+  apiRequest<DeliveryData>(`/supplier-portal/${supplierId}/purchase-orders/${poId}/delivery`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchPortalInvoices = (supplierId: string, signal?: AbortSignal) =>
+  apiRequest<SupplierInvoiceData[]>(`/supplier-portal/${supplierId}/invoices`, { signal });
+
+export const submitPortalInvoice = (
+  supplierId: string,
+  payload: {
+    purchase_order_id?: string | null;
+    invoice_number: string;
+    issue_date: string;
+    amount: string;
+    currency?: string;
+    notes?: string;
+  }
+) =>
+  apiRequest<SupplierInvoiceData>(`/supplier-portal/${supplierId}/invoices`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export async function uploadPortalInvoiceFile(
+  supplierId: string,
+  invoiceId: string,
+  file: File
+): Promise<SupplierInvoiceData> {
+  const form = new FormData();
+  form.append("file", file);
+  const csrf = readCsrfCookie();
+  const res = await fetch(
+    `${API_BASE}/supplier-portal/${supplierId}/invoices/${invoiceId}/file`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: csrf ? { "X-CSRF-Token": csrf } : {},
+      body: form,
+    }
+  );
+  const data: unknown = await res.json();
+  if (!res.ok) {
+    throw new ApiClientError(res.status, data as ApiProblemError);
+  }
+  return data as SupplierInvoiceData;
+}
+
+export const fetchPortalMessages = (supplierId: string, signal?: AbortSignal) =>
+  apiRequest<SupplierMessageData[]>(`/supplier-portal/${supplierId}/messages`, { signal });
+
+export const sendPortalMessage = (
+  supplierId: string,
+  payload: { purchase_order_id?: string | null; body: string }
+) =>
+  apiRequest<SupplierMessageData>(`/supplier-portal/${supplierId}/messages`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });

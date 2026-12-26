@@ -1,29 +1,30 @@
 # AI CAFÉ INTELLIGENCE
 
 **Official Project Author:** Amine ADDAOU  
-**Current Milestone:** Phase 4 — Café Operations (Catalogue, CSV Import, Public Multilingual Digital Menu, QR Ordering, Floor Plan Tables & Reservations — Verified on Live PostgreSQL 18)  
+**Current Milestone:** Phase 5 — Inventory, Suppliers, Restricted Supplier Portal & Procurement (Verified on Live PostgreSQL 18)  
 **Platform Type:** Intelligent, modular, multi-tenant SaaS operating platform for cafés, coffee shops, and multi-branch hospitality businesses.
 
 > **Core Principle:** Every café can use the full core operating platform without purchasing cameras, AI edge hardware, or specialized equipment. Computer vision and external integrations are strictly optional modules.
 
 ---
 
-## Current Implementation Status (Phases 1–4)
+## Current Implementation Status (Phases 1–5)
 
-### Implemented in Phases 1–4
+### Implemented in Phases 1–5
 - **Monorepo & Container Infrastructure:** Git repository, `.env.example` (placeholders only), `docker-compose.yml` (PostgreSQL 18, Valkey 8, optional MinIO storage, `dev` Linux backend runner, and non-root `read_only` `app` profiles), and PostgreSQL least-privilege role bootstrap (`db_migrator` + `app_runtime` with `NOSUPERUSER`, `NOBYPASSRLS`, RLS session helpers, and `prevent_audit_mutation()`).
-- **Security, Identity, Multi-Tenancy, Employees & Café Operations (`backend/`):**
-  - Alembic migrations `20261225_0001`, `20261225_0002`, and `20261225_0003` creating 22 normalized PostgreSQL 18 tables with `FORCE ROW LEVEL SECURITY` on every tenant table and append-only immutable triggers on `audit_logs` and `employee_removal_records`.
-  - Full Auth, TOTP MFA + recovery codes, Revocable Sessions, CSRF, Organizations, Branches, 9 System Roles, 37 Granular Permissions, Zero-Camera Equipment Onboarding, and **Employee Management + Mandatory-Justification Removal** (private magic-byte validated photos, single-use signed invitations, step-up re-auth, non-blank justification validation, last-active-owner lock, immediate org-scoped session & invite revocation, multi-org global-user preservation, confidential removal history).
-  - **Café Operations (Phase 4):** Product categories & full catalogue (ingredients, allergens, variants, options, promotions, branch-specific availability), UTF-8 CSV bulk import with row-by-row error reports, interactive table floor plan with 5 operational statuses, opaque signed QR codes for dine-in/takeaway/delivery, unauthenticated public digital menu & deterministic server-priced QR ordering (no client price tampering), opaque customer order tracking without PII exposure, live staff order queue, and reservations + walk-in waitlist.
+- **Security, Identity, Multi-Tenancy, Employees, Operations & Inventory/Procurement (`backend/`):**
+  - Alembic migrations `20261225_0001` through `20261225_0004` creating **32 normalized PostgreSQL 18 tables** with `FORCE ROW LEVEL SECURITY` on every tenant/supplier table and append-only immutable triggers on `audit_logs`, `employee_removal_records`, and `stock_movements`.
+  - Full Auth, TOTP MFA + recovery codes, Revocable Sessions, CSRF, Organizations, Branches, 9 System Roles, 37 Granular Permissions, Zero-Camera Equipment Onboarding, and **Employee Management + Mandatory-Justification Removal**.
+  - **Café Operations (Phase 4):** Product categories & catalogue, UTF-8 CSV bulk import, interactive table floor plan, opaque signed QR codes, public multilingual Digital Menu & server-priced QR ordering, opaque order tracking, and reservations + walk-in waitlist.
+  - **Inventory, Suppliers, Restricted Supplier Portal & Procurement (Phase 5):** Branch-level inventory & expiration tracking, append-only stock ledger (waste, adjustments, consumption, atomic inter-branch transfers, low-stock & unusual-change alerts), manual & portal-enabled suppliers, **mathematically isolated Restricted Supplier Portal** (`app_current_supplier_id()` RLS with zero access to café sales, staff, inventory, or unrelated suppliers), Owner approval-gated Purchase Orders (`po.approve`), delivery tracking, goods receipt with automatic branch stock credit, and private magic-byte verified PDF/image invoice storage + supplier messaging.
 - **Multilingual Frontend & Luxury Editorial Design System (`frontend/`):**
   - Next.js 16.5 + React 19 + TypeScript strict + Tailwind CSS 4.3 + `next-intl` (`fr`, `en`, `ar`, `ary` Moroccan Darija with native RTL mirroring).
-  - Editorial 3-chapter landing showcase, `/register`, `/login`, 4-step `/onboarding`, live `/dashboard`, `/employees`, `/invitations/accept`, `/operations` (Catalogue & CSV Import, Live Orders Queue, Interactive Floor Plan & QR Codes, Reservations & Waitlist), customer-facing `/menu/[slug]` (multilingual mobile-first digital menu, QR cart, live order tracker, table reservation form), and `/design-system`.
+  - Editorial 3-chapter landing showcase, `/register`, `/login`, 4-step `/onboarding`, live `/dashboard`, `/employees`, `/invitations/accept`, `/operations`, customer `/menu/[slug]`, `/inventory` (Stock & Alerts, Append-Only Movements & Branch Transfers, Suppliers & Portal Invites, Purchase Orders & Invoices), isolated `/supplier-portal`, and `/design-system`.
 - **CI Pipeline (`.github/workflows/ci.yml`):** Automated Alembic migrations + live PostgreSQL 18 RLS pytest, `mypy --strict`, `ruff`, `bandit`, frontend lint/typecheck/Vitest/Next.js standalone build, and Gitleaks secret scanning.
 
 ### Planned Milestones (Not Yet Implemented)
-- **Phase 5 (Next):** Inventory management, stock movements, waste tracking, supplier directory, restricted Supplier Portal, purchase orders, deliveries, and invoices.
-- **Phases 6–12:** Workforce scheduling & equipment maintenance, deterministic BI analytics, provider-independent AI Gateway & specialized agents, Automation Engine, customer intelligence, optional Smart Vision (Apache-2.0 stack + CNDP review), and commercial billing/production launch.
+- **Phase 6 (Next):** Workforce scheduling, shift planning, attendance, operational tasks, shift handover, and equipment registry & preventive maintenance tracking.
+- **Phases 7–12:** Deterministic BI analytics, provider-independent AI Gateway & specialized agents, Automation Engine, customer intelligence, optional Smart Vision (Apache-2.0 stack + CNDP review), and commercial billing/production launch.
 
 ---
 

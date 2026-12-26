@@ -4,22 +4,23 @@
 **Database Engine:** PostgreSQL 18  
 **Migration Tool:** Alembic (`backend/migrations/`, async driver via `db_migrator` role)
 
-## Implemented Schema & Migrations (Phases 1–4 — 22 Tables Live on PostgreSQL 18)
+## Implemented Schema & Migrations (Phases 1–5 — 32 Tables Live on PostgreSQL 18)
 - **Least-Privilege Roles (`infrastructure/docker/postgres/01_init_roles.sh`):**
   - `db_migrator`: owns tables and runs Alembic migrations (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`).
-  - `app_runtime`: application runtime user (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`), granted DML only on application tables (and strictly `SELECT, INSERT` on append-only audit tables) so PostgreSQL RLS is never bypassed.
+  - `app_runtime`: application runtime user (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`), granted DML only on application tables (and strictly `SELECT, INSERT` on append-only tables `audit_logs`, `employee_removal_records`, `stock_movements`) so PostgreSQL RLS is never bypassed.
 - **Database RLS & Integrity Helpers:**
-  - `public.app_current_org_id()`, `public.app_current_user_id()`, `public.app_invite_token_hash()`, `public.app_public_org_slug()`, `public.app_public_qr_token_hash()`, `public.app_order_tracking_token_hash()`.
-  - `public.prevent_audit_mutation()`: trigger function blocking `UPDATE` and `DELETE` on append-only tables (`audit_logs`, `employee_removal_records`, `SQLSTATE 42501`).
+  - `public.app_current_org_id()`, `public.app_current_user_id()`, `public.app_invite_token_hash()`, `public.app_public_org_slug()`, `public.app_public_qr_token_hash()`, `public.app_order_tracking_token_hash()`, `public.app_current_supplier_id()`, `public.app_supplier_invite_token_hash()`.
+  - `public.prevent_audit_mutation()`: trigger function blocking `UPDATE` and `DELETE` on append-only tables (`audit_logs`, `employee_removal_records`, `stock_movements`, `SQLSTATE 42501`).
 - **ORM Base & Mixins (`backend/app/database/base.py`):**
   - Deterministic constraint naming convention (`pk_`, `fk_`, `uq_`, `ix_`, `ck_`).
   - `UUIDPrimaryKeyMixin`, `TimestampMixin` (UTC `TIMESTAMPTZ`), `TenantOwnedMixin` (`organization_id UUID NOT NULL`).
 - **Migration `20261225_0001` (Phase 2 — 11 tables):** `users`, `auth_tokens`, `sessions`, `organizations`, `branches`, `permissions` (37 seeded), `roles` (9 system templates), `role_permissions`, `organization_memberships`, `membership_branches`, `audit_logs`.
 - **Migration `20261225_0002` (Phase 3 — 4 tables):** `file_metadata`, `employee_profiles`, `employee_invitations`, `employee_removal_records` (`CHECK (char_length(btrim(justification_text)) >= 12)` + immutable trigger).
 - **Migration `20261225_0003` (Phase 4 — 7 tables):** `product_categories`, `products`, `cafe_tables`, `qr_codes`, `orders`, `order_items`, `reservations` (all with `FORCE ROW LEVEL SECURITY` and `NUMERIC(12, 2)` monetary fields).
+- **Migration `20261225_0004` (Phase 5 — 10 tables):** `suppliers`, `supplier_portal_access`, `inventory_items`, `stock_movements` (append-only immutable), `supplier_catalogue_items`, `purchase_orders`, `purchase_order_items`, `deliveries`, `supplier_invoices`, `supplier_messages` (all with `FORCE ROW LEVEL SECURITY` and dual-boundary supplier isolation).
 
-## Planned Domain Migrations (Phases 5–12)
-- **Phase 5:** `inventory_items`, `stock_movements`, `suppliers`, `supplier_catalogues`, `purchase_orders`, `purchase_order_items`, `deliveries`, `invoices`.
+## Planned Domain Migrations (Phases 6–12)
+- **Phase 6:** `shifts`, `attendance_records`, `tasks`, `equipment`, `maintenance_records`.
 - **Phase 6:** `shifts`, `attendance_records`, `tasks`, `equipment`, `maintenance_records`.
 - **Phase 7–10:** `ai_conversations`, `ai_messages`, `ai_tool_executions`, `ai_reports`, `automation_workflows`, `automation_executions`, `notifications`, `integrations`.
 - **Phase 11–12:** `camera_devices`, `vision_events`, `subscriptions`, `subscription_entitlements`, `billing_events`.

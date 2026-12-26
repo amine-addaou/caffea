@@ -193,9 +193,7 @@ async def create_organization(
 
 async def get_current_organization(principal: AuthPrincipal) -> OrganizationResponse:
     """Read active organization strictly inside PostgreSQL RLS tenant scope."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
             await db.execute(
                 select(Organization).where(Organization.id == principal.organization_id)
@@ -218,9 +216,7 @@ async def update_current_organization(
 ) -> OrganizationResponse:
     """Update active cafe profile fields inside RLS tenant scope."""
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
             await db.execute(
                 select(Organization).where(Organization.id == principal.organization_id)
@@ -255,9 +251,7 @@ async def complete_onboarding(
     modules = derive_enabled_modules(payload.equipment, payload.desired_modules)
     now = datetime.now(UTC)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
             await db.execute(
                 select(Organization).where(Organization.id == principal.organization_id)
@@ -286,9 +280,7 @@ async def complete_onboarding(
 
 async def list_branches(principal: AuthPrincipal) -> list[BranchResponse]:
     """List branches visible to caller (RLS + branch-level scope)."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         stmt = select(Branch).order_by(Branch.is_primary.desc(), Branch.created_at.asc())
         if not principal.all_branches:
             if not principal.allowed_branch_ids:
@@ -305,9 +297,7 @@ async def create_branch(
 ) -> BranchResponse:
     """Create a new branch inside the active organization."""
     assert principal.organization_id is not None
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         dup = (
             await db.execute(select(Branch).where(Branch.code == payload.code))
         ).scalar_one_or_none()
@@ -361,9 +351,7 @@ async def update_branch(
         raise ForbiddenError("You are not authorized to modify this branch.")
 
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         branch = (
             await db.execute(select(Branch).where(Branch.id == branch_id))
         ).scalar_one_or_none()
@@ -396,18 +384,20 @@ async def update_branch(
 
 async def list_roles(principal: AuthPrincipal) -> list[RoleResponse]:
     """List roles and resolved granular permissions for the active organization."""
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         rows = (
-            await db.execute(
-                select(Role)
-                .options(
-                    selectinload(Role.role_permissions).selectinload(RolePermission.permission)
+            (
+                await db.execute(
+                    select(Role)
+                    .options(
+                        selectinload(Role.role_permissions).selectinload(RolePermission.permission)
+                    )
+                    .order_by(Role.slug.asc())
                 )
-                .order_by(Role.slug.asc())
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return [
             RoleResponse(
                 id=role.id,
@@ -427,15 +417,17 @@ async def list_audit_logs(
     """List paginated append-only audit logs strictly inside the active organization RLS scope."""
     safe_limit = min(max(limit, 1), 100)
     safe_offset = max(offset, 0)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         rows = (
-            await db.execute(
-                select(AuditLog)
-                .order_by(AuditLog.created_at.desc())
-                .limit(safe_limit)
-                .offset(safe_offset)
+            (
+                await db.execute(
+                    select(AuditLog)
+                    .order_by(AuditLog.created_at.desc())
+                    .limit(safe_limit)
+                    .offset(safe_offset)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return [AuditLogResponse.model_validate(row) for row in rows]

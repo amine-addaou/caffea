@@ -70,8 +70,27 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/public/orders/{tracking_token}` — Track live order status via SHA-256 hashed opaque token (zero PII or internal IDs exposed).
 - `POST /api/v1/public/reservations/{org_slug}` — Submit customer table reservation returning a confirmation code (`RES-*`).
 
-## Planned Endpoint Groups (Phases 5–12)
-- `/api/v1/inventory/*`, `/api/v1/suppliers/*`, `/api/v1/purchase-orders/*` (Phase 5)
+## Implemented Endpoints (Phase 5 — Inventory, Suppliers, Procurement & Restricted Supplier Portal)
+
+### Café Inventory & Append-Only Stock Ledger
+- `GET /api/v1/inventory/items` (`inventory.read`), `POST /api/v1/inventory/items` & `PATCH /api/v1/inventory/items/{item_id}` (`inventory.update`).
+- `GET /api/v1/inventory/movements` (`inventory.read`), `POST /api/v1/inventory/movements` (`inventory.update` — waste, adjustments, consumption with unusual-change detection).
+- `POST /api/v1/inventory/transfers` (`inventory.update` — atomic inter-branch stock transfer with paired `transfer_out`/`transfer_in` ledger entries).
+- `GET /api/v1/inventory/alerts` (`inventory.read` — low stock, expiring/expired, and recent unusual stock change alerts).
+
+### Café Suppliers, Portal Invitations, Procurement & Private Invoices
+- `GET /api/v1/suppliers` (`inventory.read`), `POST /api/v1/suppliers` & `PATCH /api/v1/suppliers/{supplier_id}` (`suppliers.manage`).
+- `GET/POST /api/v1/suppliers/{supplier_id}/portal-access|portal-invitations` & `POST .../revoke` (`suppliers.manage`).
+- `GET/POST/PATCH /api/v1/suppliers/{supplier_id}/catalogue` & `GET/POST /api/v1/suppliers/{supplier_id}/messages`.
+- `GET /api/v1/purchase-orders` (`inventory.read`), `POST /api/v1/purchase-orders` (`po.create`), `POST /api/v1/purchase-orders/{po_id}/decision` (`po.approve` — Owner financial approval gate), `POST .../confirm-manual` (`suppliers.manage`), `POST .../receive` (`inventory.update` — goods receipt auto-crediting stock).
+- `GET /api/v1/deliveries`, `PUT /api/v1/purchase-orders/{po_id}/delivery`.
+- `GET/POST /api/v1/supplier-invoices`, `PATCH /api/v1/supplier-invoices/{invoice_id}` (`po.approve`), `POST/GET /api/v1/supplier-invoices/{invoice_id}/file` (magic-byte verified private PDF/JPEG/PNG/WebP invoice storage).
+
+### Restricted Supplier Portal (`/api/v1/supplier-portal/*` — Zero Internal Café Access)
+- `POST /api/v1/supplier-portal/invitations/accept` & `GET /api/v1/supplier-portal/relationships`.
+- `GET/PATCH /api/v1/supplier-portal/{supplier_id}/profile`, `GET/POST/PATCH .../catalogue`, `GET .../purchase-orders`, `POST .../purchase-orders/{po_id}/confirm`, `GET .../deliveries`, `PUT .../purchase-orders/{po_id}/delivery`, `GET/POST .../invoices`, `POST/GET .../invoices/{invoice_id}/file`, `GET/POST .../messages`.
+
+## Planned Endpoint Groups (Phases 6–12)
 - `/api/v1/workforce/*`, `/api/v1/equipment/*` (Phase 6)
 - `/api/v1/analytics/*`, `/api/v1/reports/*` (Phase 7)
 - `/api/v1/ai/*` (Phase 8)

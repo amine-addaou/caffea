@@ -119,9 +119,7 @@ async def _build_verified_order_items(
 ) -> tuple[list[OrderItem], Decimal, Decimal, Decimal]:
     """Deterministically price every order line strictly from stored PostgreSQL products."""
     product_ids = list({i.product_id for i in item_inputs})
-    rows = (
-        await db.execute(select(Product).where(Product.id.in_(product_ids)))
-    ).scalars().all()
+    rows = (await db.execute(select(Product).where(Product.id.in_(product_ids)))).scalars().all()
     product_map = {p.id: p for p in rows}
 
     built_items: list[OrderItem] = []
@@ -154,8 +152,7 @@ async def _build_verified_order_items(
 
         if req_item.selected_variant:
             variant_map = {
-                str(v.get("name")): Decimal(str(v.get("price_delta", "0")))
-                for v in prod.variants
+                str(v.get("name")): Decimal(str(v.get("price_delta", "0"))) for v in prod.variants
             }
             if req_item.selected_variant not in variant_map:
                 raise AppError(
@@ -169,8 +166,7 @@ async def _build_verified_order_items(
             unit_price += variant_map[req_item.selected_variant]
 
         option_map = {
-            str(o.get("name")): Decimal(str(o.get("price_delta", "0")))
-            for o in prod.options
+            str(o.get("name")): Decimal(str(o.get("price_delta", "0"))) for o in prod.options
         }
         chosen_options: list[str] = []
         for opt_name in req_item.selected_options:
@@ -214,16 +210,18 @@ async def _build_verified_order_items(
 
 
 async def list_categories(principal: AuthPrincipal) -> list[CategoryResponse]:
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         rows = (
-            await db.execute(
-                select(ProductCategory).order_by(
-                    ProductCategory.display_order.asc(), ProductCategory.name.asc()
+            (
+                await db.execute(
+                    select(ProductCategory).order_by(
+                        ProductCategory.display_order.asc(), ProductCategory.name.asc()
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return [CategoryResponse.model_validate(r) for r in rows]
 
 
@@ -232,9 +230,7 @@ async def create_category(
 ) -> CategoryResponse:
     assert principal.organization_id is not None
     slug = _slugify(payload.name)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         dup = (
             await db.execute(select(ProductCategory).where(ProductCategory.slug == slug))
         ).scalar_one_or_none()
@@ -259,9 +255,7 @@ async def update_category(
     principal: AuthPrincipal,
 ) -> CategoryResponse:
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         cat = (
             await db.execute(select(ProductCategory).where(ProductCategory.id == category_id))
         ).scalar_one_or_none()
@@ -279,14 +273,16 @@ async def update_category(
 
 
 async def list_products(principal: AuthPrincipal) -> list[ProductResponse]:
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         rows = (
-            await db.execute(
-                select(Product).order_by(Product.display_order.asc(), Product.name.asc())
+            (
+                await db.execute(
+                    select(Product).order_by(Product.display_order.asc(), Product.name.asc())
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return [ProductResponse.model_validate(r) for r in rows]
 
 
@@ -295,12 +291,8 @@ async def create_product(
 ) -> ProductResponse:
     assert principal.organization_id is not None
     sku = payload.sku.upper()
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
-        dup = (
-            await db.execute(select(Product).where(Product.sku == sku))
-        ).scalar_one_or_none()
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        dup = (await db.execute(select(Product).where(Product.sku == sku))).scalar_one_or_none()
         if dup is not None:
             raise AppError(
                 code="product_sku_exists",
@@ -330,9 +322,7 @@ async def create_product(
             preparation_notes=payload.preparation_notes,
             promotion_label=payload.promotion_label,
             promotion_price=(
-                _quantize(payload.promotion_price)
-                if payload.promotion_price is not None
-                else None
+                _quantize(payload.promotion_price) if payload.promotion_price is not None else None
             ),
             is_available=payload.is_available,
             branch_availability=payload.branch_availability,
@@ -359,9 +349,7 @@ async def update_product(
     principal: AuthPrincipal,
 ) -> ProductResponse:
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         prod = (
             await db.execute(select(Product).where(Product.id == product_id))
         ).scalar_one_or_none()
@@ -416,21 +404,14 @@ async def import_products_csv(
     updated = 0
     errors: list[CsvImportErrorRow] = []
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
             await db.execute(
                 select(Organization).where(Organization.id == principal.organization_id)
             )
         ).scalar_one()
-        cats = {
-            c.slug: c
-            for c in (await db.execute(select(ProductCategory))).scalars().all()
-        }
-        prods = {
-            p.sku: p for p in (await db.execute(select(Product))).scalars().all()
-        }
+        cats = {c.slug: c for c in (await db.execute(select(ProductCategory))).scalars().all()}
+        prods = {p.sku: p for p in (await db.execute(select(Product))).scalars().all()}
 
         for idx, raw_row in enumerate(reader, start=2):
             row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw_row.items()}
@@ -478,9 +459,7 @@ async def import_products_csv(
                 cat_id = cats[cat_slug].id
 
             allergens = [a.strip() for a in row.get("allergens", "").split(";") if a.strip()]
-            ingredients = [
-                i.strip() for i in row.get("ingredients", "").split(";") if i.strip()
-            ]
+            ingredients = [i.strip() for i in row.get("ingredients", "").split(";") if i.strip()]
             available = row.get("available", "true").lower() not in ("false", "0", "no")
 
             if sku in prods:
@@ -540,9 +519,7 @@ async def list_tables(
 ) -> list[TableResponse]:
     if branch_id is not None:
         _ensure_branch_scope(principal, branch_id)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         stmt = select(CafeTable).order_by(CafeTable.zone.asc(), CafeTable.table_number.asc())
         if branch_id is not None:
             stmt = stmt.where(CafeTable.branch_id == branch_id)
@@ -554,14 +531,10 @@ async def list_tables(
         return [TableResponse.model_validate(r) for r in rows]
 
 
-async def create_table(
-    payload: TableCreateRequest, *, principal: AuthPrincipal
-) -> TableResponse:
+async def create_table(payload: TableCreateRequest, *, principal: AuthPrincipal) -> TableResponse:
     assert principal.organization_id is not None
     _ensure_branch_scope(principal, payload.branch_id)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         branch = (
             await db.execute(select(Branch).where(Branch.id == payload.branch_id))
         ).scalar_one_or_none()
@@ -609,9 +582,7 @@ async def update_table(
     principal: AuthPrincipal,
 ) -> TableResponse:
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         tbl = (
             await db.execute(select(CafeTable).where(CafeTable.id == table_id))
         ).scalar_one_or_none()
@@ -630,9 +601,7 @@ async def update_table(
 
 
 async def list_qr_codes(principal: AuthPrincipal) -> list[QRCodeResponse]:
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         stmt = select(QRCode).order_by(QRCode.created_at.desc())
         if not principal.all_branches:
             if not principal.allowed_branch_ids:
@@ -649,9 +618,7 @@ async def create_qr_code(
     _ensure_branch_scope(principal, payload.branch_id)
     public_code = generate_opaque_token(18)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         branch = (
             await db.execute(select(Branch).where(Branch.id == payload.branch_id))
         ).scalar_one_or_none()
@@ -697,9 +664,7 @@ async def update_qr_code(
     qr_id: uuid.UUID, payload: QRCodeUpdateRequest, *, principal: AuthPrincipal
 ) -> QRCodeResponse:
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         qr = (await db.execute(select(QRCode).where(QRCode.id == qr_id))).scalar_one_or_none()
         if qr is None:
             raise AppError(
@@ -727,9 +692,7 @@ async def list_orders(
     limit: int = 50,
 ) -> list[OrderResponse]:
     safe_limit = min(max(limit, 1), 100)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         stmt = (
             select(Order)
             .options(selectinload(Order.items))
@@ -753,9 +716,7 @@ async def create_staff_order(
     _ensure_branch_scope(principal, payload.branch_id)
     tracking_token = generate_opaque_token(24)
 
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
             await db.execute(
                 select(Organization).where(Organization.id == principal.organization_id)
@@ -805,9 +766,7 @@ async def update_order_status(
     *,
     principal: AuthPrincipal,
 ) -> OrderResponse:
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         order = (
             await db.execute(
                 select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
@@ -831,9 +790,7 @@ async def update_order_status(
 async def list_reservations(
     principal: AuthPrincipal, *, waitlist_only: bool = False
 ) -> list[ReservationResponse]:
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         stmt = select(Reservation).order_by(Reservation.reserved_for.asc())
         if waitlist_only:
             stmt = stmt.where(Reservation.is_waitlist.is_(True))
@@ -851,18 +808,14 @@ async def create_reservation(
     assert principal.organization_id is not None
     _ensure_branch_scope(principal, payload.branch_id)
     code = f"RES-{secrets.token_hex(3).upper()}"
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         res = Reservation(
             organization_id=principal.organization_id,
             branch_id=payload.branch_id,
             table_id=payload.table_id,
             customer_name=payload.customer_name.strip(),
             customer_phone=payload.customer_phone,
-            customer_email=str(payload.customer_email).lower()
-            if payload.customer_email
-            else None,
+            customer_email=str(payload.customer_email).lower() if payload.customer_email else None,
             party_size=payload.party_size,
             reserved_for=payload.reserved_for,
             status="waitlist" if payload.is_waitlist else "confirmed",
@@ -882,9 +835,7 @@ async def update_reservation(
     principal: AuthPrincipal,
 ) -> ReservationResponse:
     updates = payload.model_dump(exclude_unset=True)
-    async with tenant_scoped_session(
-        principal.organization_id, user_id=principal.user_id
-    ) as db:
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         res = (
             await db.execute(select(Reservation).where(Reservation.id == reservation_id))
         ).scalar_one_or_none()
@@ -913,9 +864,7 @@ async def update_reservation(
 # ---------------------------------------------------------------------------
 
 
-async def get_public_menu(
-    org_slug: str, *, qr_code: str | None = None
-) -> PublicMenuResponse:
+async def get_public_menu(org_slug: str, *, qr_code: str | None = None) -> PublicMenuResponse:
     """Resolve an active cafe's public digital menu with zero private tenant exposure."""
     async with db_session() as db:
         await db.execute(
@@ -974,19 +923,27 @@ async def get_public_menu(
                     table_number = tbl.table_number
 
         categories = (
-            await db.execute(
-                select(ProductCategory)
-                .where(ProductCategory.is_active.is_(True))
-                .order_by(ProductCategory.display_order.asc(), ProductCategory.name.asc())
+            (
+                await db.execute(
+                    select(ProductCategory)
+                    .where(ProductCategory.is_active.is_(True))
+                    .order_by(ProductCategory.display_order.asc(), ProductCategory.name.asc())
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         products = (
-            await db.execute(
-                select(Product)
-                .where(Product.is_available.is_(True))
-                .order_by(Product.display_order.asc(), Product.name.asc())
+            (
+                await db.execute(
+                    select(Product)
+                    .where(Product.is_available.is_(True))
+                    .order_by(Product.display_order.asc(), Product.name.asc())
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
 
         if filter_branch_id is not None:
             b_key = str(filter_branch_id)
@@ -1129,8 +1086,10 @@ async def track_public_order(tracking_token: str) -> PublicOrderTrackingResponse
             )
         await apply_rls_context(db, organization_id=order.organization_id)
         items = (
-            await db.execute(select(OrderItem).where(OrderItem.order_id == order.id))
-        ).scalars().all()
+            (await db.execute(select(OrderItem).where(OrderItem.order_id == order.id)))
+            .scalars()
+            .all()
+        )
         return PublicOrderTrackingResponse(
             order_number=order.order_number,
             status=order.status,
@@ -1193,9 +1152,7 @@ async def create_public_reservation(
             branch_id=primary_branch.id,
             customer_name=payload.customer_name.strip(),
             customer_phone=payload.customer_phone,
-            customer_email=str(payload.customer_email).lower()
-            if payload.customer_email
-            else None,
+            customer_email=str(payload.customer_email).lower() if payload.customer_email else None,
             party_size=payload.party_size,
             reserved_for=payload.reserved_for,
             status="pending",

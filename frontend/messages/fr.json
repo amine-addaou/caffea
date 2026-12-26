@@ -344,5 +344,30 @@
       "trackingTitle": "Suivi en direct",
       "bookTable": "Réserver une table"
     }
+  },
+  "inventory": {
+    "eyebrow": "STOCKS, FOURNISSEURS & ACHATS",
+    "title": "Inventaire, Fournisseurs & Approvisionnement",
+    "subtitle": "Suivez vos ingrédients par branche, enregistrez pertes et transferts, gérez vos fournisseurs et validez vos bons de commande.",
+    "tabs": {
+      "stock": "Stock & Alertes",
+      "movements": "Mouvements & Transferts",
+      "suppliers": "Fournisseurs & Portail",
+      "procurement": "Bons de commande & Factures"
+    },
+    "openSupplierPortal": "Portail Fournisseur",
+    "lowStockBadge": "Stock bas",
+    "expiringBadge": "Expiration proche",
+    "approvePo": "Approuver le BC",
+    "rejectPo": "Rejeter",
+    "receiveGoods": "Réceptionner la marchandise",
+    "portal": {
+      "eyebrow": "PORTAIL FOURNISSEUR RESTREINT",
+      "title": "Espace Fournisseur Isolé",
+      "subtitle": "Accès strictement limité à votre catalogue, vos bons de commande approuvés, vos livraisons et vos factures — aucune donnée interne du café n'est exposée.",
+      "acceptInvite": "Activer l'invitation fournisseur",
+      "confirmPo": "Confirmer la commande",
+      "submitInvoice": "Soumettre une facture"
+    }
   }
 }
