@@ -162,3 +162,5 @@ All technical documents are maintained in [`docs/`](./docs/):
 - [DEVELOPMENT_ROADMAP.md](./docs/DEVELOPMENT_ROADMAP.md) · [PROGRESS.md](./docs/PROGRESS.md) · [DECISIONS.md](./docs/DECISIONS.md) · [KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) · [COST_ESTIMATION.md](./docs/COST_ESTIMATION.md)
 - [YOUSSEF_ALAOUI_HICHAMI_TASKS.md](./docs/YOUSSEF_ALAOUI_HICHAMI_TASKS.md) — Pilotage Cloud, Sécurité & Commercialisation (tâches complètes, P0/P2)
 - [EMAIL_DELIVERABILITY.md](./docs/EMAIL_DELIVERABILITY.md) — SPF/DKIM/DMARC, volume limits, inbox-not-spam playbook
+- [TEAM_SECRETS_VAULT.md](./docs/TEAM_SECRETS_VAULT.md) — Free 5-member Infisical EU secrets vault & non-destructive Vercel Sync guide
+- [CNDP_COMPLIANCE_KIT.md](./docs/CNDP_COMPLIANCE_KIT.md) — Morocco Law 09-08 / CNDP signage & optional Edge camera deployment guide
