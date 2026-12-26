@@ -506,13 +506,17 @@ async def synthesize_via_gateway(
 
     if provider == "openai_compatible" and settings.ai_gateway_base_url:
         try:
+            request_headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            }
+            if "openrouter.ai" in settings.ai_gateway_base_url:
+                request_headers["HTTP-Referer"] = settings.public_app_url
+                request_headers["X-Title"] = "CAFFEA"
             async with httpx.AsyncClient(timeout=settings.ai_request_timeout_seconds) as client:
                 resp = await client.post(
                     f"{settings.ai_gateway_base_url.rstrip('/')}/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
+                    headers=request_headers,
                     json={
                         "model": selected_model,
                         "temperature": 0.2,

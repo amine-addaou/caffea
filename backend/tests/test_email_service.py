@@ -77,7 +77,7 @@ async def test_smtp_dispatch_uses_starttls_and_login(monkeypatch: pytest.MonkeyP
             captured["login"] = (username, password)
 
         def send_message(self, message: EmailMessage) -> None:
-            captured["subject"] = str(message["Subject"])
+            captured["message"] = message
 
     monkeypatch.setattr("app.services.email_service.smtplib.SMTP", FakeSMTP)
     settings = Settings(
@@ -103,7 +103,13 @@ async def test_smtp_dispatch_uses_starttls_and_login(monkeypatch: pytest.MonkeyP
     assert captured["connection"] == ("smtp.gmail.com", 587, 10.0)
     assert captured["starttls"] is True
     assert captured["login"] == ("sender@example.com", "app-password-placeholder")
-    assert "CAFFÉA" in str(captured["subject"])
+    message = captured["message"]
+    assert isinstance(message, EmailMessage)
+    assert "CAFFÉA" in str(message["Subject"])
+    assert message["Message-ID"] is not None and "@example.com" in str(message["Message-ID"])
+    assert message["Reply-To"] == "Caffea <sender@example.com>"
+    assert message["Date"] is not None
+    assert message["Auto-Submitted"] == "auto-generated"
 
 
 def test_render_branded_html_escapes_untrusted_name() -> None:

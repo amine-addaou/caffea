@@ -39,7 +39,11 @@
 | `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Gmail App Password | Configuré localement |
 | `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Gmail App Password (16 car.) | Configuré localement — **jamais commité** |
 | `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <expéditeur@gmail.com>` | Configuré localement |
-| `GEMINI_API_KEY` | Google AI Studio (gratuit) | À créer |
+| `GEMINI_API_KEY` | Google AI Studio (gratuit) | Alternative — remplacé par OpenRouter ci-dessous |
+| `AI_GATEWAY_PROVIDER` | `openai_compatible` (OpenRouter) | **Configuré localement** |
+| `AI_GATEWAY_BASE_URL` | `https://openrouter.ai/api/v1` | **Configuré localement** |
+| `AI_GATEWAY_API_KEY` | Clé OpenRouter (Sensitive) | **Configuré localement** — reste à poser sur Vercel |
+| `AI_GATEWAY_MODEL` | `google/gemini-2.5-flash-lite` | **Configuré localement** (~0,10 $/M entrée, 0,40 $/M sortie) |
 | `AI_GATEWAY_COMPLEX_MODEL` | `gemini-2.5-pro` (optionnel) | Optionnel |
 | `VALKEY_URL` | Upstash Redis Free (EU Frankfurt, `rediss://…`) | À créer |
 | `S3_*` | Cloudflare R2 (bucket privé) | Optionnel |
@@ -72,12 +76,23 @@
 
 > **Statut du test SMTP (26/12/2026) :** `smtp.gmail.com:587` + STARTTLS OK, mais Gmail a refusé l'authentification du mot de passe d'application avec `534 5.7.9 WebLoginRequired` (« Please log in with your web browser and then try again »).
 > **Action côté Youssef :** ouvrir Gmail dans un navigateur et se connecter, vérifier que la validation en deux étapes (2FA) est active, supprimer l'ancien mot de passe d'application et en générer un nouveau (myaccount.google.com/apppasswords), mettre à jour `MAIL_PASSWORD` dans Vercel (Sensitive) et dans `caffea/.env`, puis relancer `python scripts/test_smtp.py destinataire@example.com`.
+>
+> **Volume & délivrabilité (anti-spam) :** le service ajoute désormais `Date`, `Message-ID`, `Reply-To`, `Auto-Submitted: auto-generated`, `X-Auto-Response-Suppress: All` et le multipart texte + HTML. Gmail SMTP reste limité (~500 destinataires/jour en gratuit, ~2 000/jour Workspace) : pour envoyer beaucoup et atterrir en boîte principale, utiliser un domaine authentifié (`caffea.ma` : SPF + DKIM + DMARC) via Brevo / Resend / Amazon SES. Procédure complète : [`docs/EMAIL_DELIVERABILITY.md`](./EMAIL_DELIVERABILITY.md).
 
-### 3.2 Activer Google Gemini 2.5 Flash gratuit
+### 3.2 Activer le LLM (OpenRouter — `google/gemini-2.5-flash-lite`)
 
-- [ ] Créer la clé gratuite sur https://aistudio.google.com/apikey.
-- [ ] Ajouter `GEMINI_API_KEY` (Sensitive) et éventuellement `AI_GATEWAY_COMPLEX_MODEL=gemini-2.5-pro` dans Vercel.
+- [x] **Clé OpenRouter configurée localement** dans `caffea/.env` (non commitée) :
+  ```
+  AI_GATEWAY_PROVIDER=openai_compatible
+  AI_GATEWAY_BASE_URL=https://openrouter.ai/api/v1
+  AI_GATEWAY_API_KEY=<clé OpenRouter — Sensitive sur Vercel>
+  AI_GATEWAY_MODEL=google/gemini-2.5-flash-lite
+  ```
+- [x] **Modèle choisi** : `google/gemini-2.5-flash-lite` — testé sur OpenRouter (réponse Darija correcte en 1,7 s, ~0,00004 $/requête), ~0,10 $/M tokens entrée et ~0,40 $/M sortie. Alternatives testées : DeepSeek V4.1 Flash (0,02 $/0,10 $) et Qwen4-35B-A3B (0,02 $/0,15 $) — coupées par la limite de tokens en mode raisonnement ; Mistral 5 Nano idem.
+- [x] **Gateway** : en-têtes OpenRouter `HTTP-Referer` + `X-Title` ajoutés dans `backend/app/ai/gateway.py` ; alias `OPENROUTER_API_KEY` accepté dans `backend/app/core/config.py`.
+- [ ] Ajouter `AI_GATEWAY_PROVIDER`, `AI_GATEWAY_BASE_URL`, `AI_GATEWAY_API_KEY` (Sensitive) et `AI_GATEWAY_MODEL` dans Vercel (Production + Preview).
 - [ ] Vérifier les réponses multilingues (`FR` / `EN` / `AR` / `Darija`) sur `/fr/assistant`.
+- [ ] Alternative gratuite : `GEMINI_API_KEY` sur https://aistudio.google.com/apikey (provider `gemini`).
 
 ### 3.3 Connecter Upstash Redis, Auto-Déploiement GitHub & Monitoring 24/7
 
