@@ -369,5 +369,20 @@
       "confirmPo": "Confirmer la commande",
       "submitInvoice": "Soumettre une facture"
     }
+  },
+  "workforceEquipment": {
+    "eyebrow": "ÉQUIPES & MAINTENANCE MATÉRIEL",
+    "title": "Plannings, Passations & Équipements Café",
+    "subtitle": "Organisez les shifts, suivez les présences et checklists sans notation automatisée, et planifiez la maintenance préventive de vos machines.",
+    "tabs": {
+      "shifts": "Shifts & Présences",
+      "tasks": "Tâches & Passations",
+      "equipment": "Registre Matériel",
+      "reminders": "Rappels & Incidents"
+    },
+    "clockIn": "Pointer entrée",
+    "clockOut": "Pointer sortie",
+    "acknowledge": "Valider la passation",
+    "maintenanceDue": "Maintenance due"
   }
 }

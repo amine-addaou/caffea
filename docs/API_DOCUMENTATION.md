@@ -90,8 +90,21 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `POST /api/v1/supplier-portal/invitations/accept` & `GET /api/v1/supplier-portal/relationships`.
 - `GET/PATCH /api/v1/supplier-portal/{supplier_id}/profile`, `GET/POST/PATCH .../catalogue`, `GET .../purchase-orders`, `POST .../purchase-orders/{po_id}/confirm`, `GET .../deliveries`, `PUT .../purchase-orders/{po_id}/delivery`, `GET/POST .../invoices`, `POST/GET .../invoices/{invoice_id}/file`, `GET/POST .../messages`.
 
-## Planned Endpoint Groups (Phases 6–12)
-- `/api/v1/workforce/*`, `/api/v1/equipment/*` (Phase 6)
+## Implemented Endpoints (Phase 6 — Workforce Scheduling & Preventive Equipment Maintenance)
+
+### Workforce (`/api/v1/workforce/*`)
+- `GET /api/v1/workforce/shifts` (`org.read`), `POST /api/v1/workforce/shifts` & `PATCH /api/v1/workforce/shifts/{shift_id}` (`workforce.manage`).
+- `GET /api/v1/workforce/attendance`, `POST /api/v1/workforce/attendance/clock-in`, `POST /api/v1/workforce/attendance/{attendance_id}/clock-out` (`workforce.manage` — factual logs with worked-minute calculation; zero automated employee scoring).
+- `GET /api/v1/workforce/tasks` (`org.read`), `POST /api/v1/workforce/tasks` & `PATCH /api/v1/workforce/tasks/{task_id}` (`workforce.manage`).
+- `GET /api/v1/workforce/handovers` (`org.read`), `POST /api/v1/workforce/handovers`, `POST /api/v1/workforce/handovers/{handover_id}/acknowledge` (`workforce.manage`).
+
+### Equipment Maintenance (`/api/v1/equipment/*` — `equipment.manage`)
+- `GET/POST /api/v1/equipment`, `PATCH /api/v1/equipment/{equipment_id}`.
+- `GET /api/v1/equipment/reminders` — Overdue/due-soon preventive maintenance, expiring warranties, open incidents, and 90-day recurring-incident inspection recommendations.
+- `GET/POST /api/v1/equipment/{equipment_id}/maintenance`, `PATCH /api/v1/equipment/maintenance/{record_id}` (completing preventive maintenance auto-advances `next_maintenance_due`).
+- `POST/GET /api/v1/equipment/maintenance/{record_id}/attachment` — Magic-byte verified private PDF/JPEG/PNG/WebP technician reports & invoices.
+
+## Planned Endpoint Groups (Phases 7–12)
 - `/api/v1/analytics/*`, `/api/v1/reports/*` (Phase 7)
 - `/api/v1/ai/*` (Phase 8)
 - `/api/v1/automations/*`, `/api/v1/notifications/*` (Phase 9)

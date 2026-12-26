@@ -1371,3 +1371,271 @@ export const sendPortalMessage = (
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+// ---------------------------------------------------------------------------
+// Phase 6 — Workforce Scheduling, Attendance, Tasks, Handovers & Equipment
+// ---------------------------------------------------------------------------
+
+export interface WorkforceShiftData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  employee_profile_id: string;
+  shift_date: string;
+  start_time: string;
+  end_time: string;
+  role_label: string;
+  status: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface AttendanceRecordData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  employee_profile_id: string;
+  shift_id: string | null;
+  clock_in_at: string;
+  clock_out_at: string | null;
+  break_minutes: number;
+  status: string;
+  notes: string | null;
+  worked_minutes: number | null;
+}
+
+export interface WorkforceTaskData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  assigned_employee_id: string | null;
+  title: string;
+  description: string | null;
+  category: string;
+  priority: string;
+  due_at: string | null;
+  status: string;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface ShiftHandoverData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  outgoing_employee_id: string | null;
+  incoming_employee_id: string | null;
+  handover_date: string;
+  shift_label: string;
+  summary: string;
+  cash_drawer_note: string | null;
+  stock_note: string | null;
+  equipment_note: string | null;
+  acknowledged_at: string | null;
+  created_at: string;
+}
+
+export interface EquipmentAssetData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  asset_code: string;
+  name: string;
+  equipment_type: string;
+  brand: string | null;
+  model: string | null;
+  serial_number: string | null;
+  purchase_date: string | null;
+  warranty_expires_on: string | null;
+  location_in_branch: string | null;
+  maintenance_interval_days: number | null;
+  last_maintenance_date: string | null;
+  next_maintenance_due: string | null;
+  service_provider_name: string | null;
+  service_provider_phone: string | null;
+  status: string;
+  notes: string | null;
+  is_maintenance_due: boolean;
+  is_warranty_expiring: boolean;
+  created_at: string;
+}
+
+export interface MaintenanceRecordData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  equipment_id: string;
+  record_type: string;
+  severity: string;
+  status: string;
+  title: string;
+  description: string | null;
+  performed_by: string | null;
+  cost_amount: string;
+  currency: string;
+  scheduled_for: string | null;
+  completed_at: string | null;
+  attachment_file_id: string | null;
+  created_at: string;
+}
+
+export interface EquipmentRemindersData {
+  overdue_count: number;
+  due_soon_count: number;
+  open_incidents_count: number;
+  recurring_pattern_count: number;
+  reminders: Array<{
+    reminder_type:
+      | "maintenance_overdue"
+      | "maintenance_due_soon"
+      | "warranty_expiring"
+      | "recurring_incidents"
+      | "open_incident";
+    severity: "info" | "warning" | "critical";
+    equipment_id: string;
+    branch_id: string;
+    asset_code: string;
+    equipment_name: string;
+    detail: string;
+    due_date: string | null;
+  }>;
+}
+
+export const fetchWorkforceShifts = (signal?: AbortSignal) =>
+  apiRequest<WorkforceShiftData[]>("/workforce/shifts", { signal });
+
+export const createWorkforceShift = (payload: {
+  branch_id: string;
+  employee_profile_id: string;
+  shift_date: string;
+  start_time: string;
+  end_time: string;
+  role_label: string;
+  notes?: string;
+}) =>
+  apiRequest<WorkforceShiftData>("/workforce/shifts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchAttendanceRecords = (signal?: AbortSignal) =>
+  apiRequest<AttendanceRecordData[]>("/workforce/attendance", { signal });
+
+export const clockInAttendance = (payload: {
+  branch_id: string;
+  employee_profile_id: string;
+  notes?: string;
+}) =>
+  apiRequest<AttendanceRecordData>("/workforce/attendance/clock-in", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const clockOutAttendance = (
+  attendanceId: string,
+  payload: { break_minutes: number; notes?: string }
+) =>
+  apiRequest<AttendanceRecordData>(`/workforce/attendance/${attendanceId}/clock-out`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchWorkforceTasks = (signal?: AbortSignal) =>
+  apiRequest<WorkforceTaskData[]>("/workforce/tasks", { signal });
+
+export const createWorkforceTask = (payload: {
+  branch_id: string;
+  assigned_employee_id?: string | null;
+  title: string;
+  category: string;
+  priority: string;
+}) =>
+  apiRequest<WorkforceTaskData>("/workforce/tasks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateWorkforceTaskStatus = (
+  taskId: string,
+  status: "pending" | "in_progress" | "completed" | "cancelled"
+) =>
+  apiRequest<WorkforceTaskData>(`/workforce/tasks/${taskId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+
+export const fetchShiftHandovers = (signal?: AbortSignal) =>
+  apiRequest<ShiftHandoverData[]>("/workforce/handovers", { signal });
+
+export const createShiftHandover = (payload: {
+  branch_id: string;
+  handover_date: string;
+  shift_label: "morning" | "afternoon" | "evening" | "closing";
+  summary: string;
+  cash_drawer_note?: string;
+  stock_note?: string;
+  equipment_note?: string;
+}) =>
+  apiRequest<ShiftHandoverData>("/workforce/handovers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const acknowledgeShiftHandover = (handoverId: string) =>
+  apiRequest<ShiftHandoverData>(`/workforce/handovers/${handoverId}/acknowledge`, {
+    method: "POST",
+  });
+
+export const fetchEquipmentAssets = (signal?: AbortSignal) =>
+  apiRequest<EquipmentAssetData[]>("/equipment", { signal });
+
+export const createEquipmentAsset = (payload: {
+  branch_id: string;
+  asset_code: string;
+  name: string;
+  equipment_type: string;
+  brand?: string;
+  model?: string;
+  maintenance_interval_days?: number | null;
+  next_maintenance_due?: string | null;
+  warranty_expires_on?: string | null;
+  service_provider_name?: string;
+}) =>
+  apiRequest<EquipmentAssetData>("/equipment", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchEquipmentReminders = (signal?: AbortSignal) =>
+  apiRequest<EquipmentRemindersData>("/equipment/reminders", { signal });
+
+export const fetchMaintenanceRecords = (equipmentId: string, signal?: AbortSignal) =>
+  apiRequest<MaintenanceRecordData[]>(`/equipment/${equipmentId}/maintenance`, { signal });
+
+export const createMaintenanceRecord = (
+  equipmentId: string,
+  payload: {
+    record_type: "preventive" | "incident" | "repair" | "inspection" | "calibration";
+    severity: "low" | "medium" | "high" | "critical";
+    status: "open" | "scheduled" | "in_progress" | "resolved" | "closed";
+    title: string;
+    performed_by?: string;
+    cost_amount: string;
+  }
+) =>
+  apiRequest<MaintenanceRecordData>(`/equipment/${equipmentId}/maintenance`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateMaintenanceRecordStatus = (
+  recordId: string,
+  status: "open" | "scheduled" | "in_progress" | "resolved" | "closed"
+) =>
+  apiRequest<MaintenanceRecordData>(`/equipment/maintenance/${recordId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+
+export const getMaintenanceAttachmentUrl = (recordId: string) =>
+  `${API_BASE}/equipment/maintenance/${recordId}/attachment`;

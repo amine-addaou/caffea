@@ -369,5 +369,20 @@
       "confirmPo": "Confirm Order",
       "submitInvoice": "Submit Invoice"
     }
+  },
+  "workforceEquipment": {
+    "eyebrow": "WORKFORCE & EQUIPMENT MAINTENANCE",
+    "title": "Shifts, Handovers & Preventive Maintenance",
+    "subtitle": "Plan branch shifts, log factual attendance and daily checklists without automated scoring, and track equipment maintenance & warranties.",
+    "tabs": {
+      "shifts": "Shifts & Attendance",
+      "tasks": "Tasks & Handovers",
+      "equipment": "Equipment Registry",
+      "reminders": "Reminders & Incidents"
+    },
+    "clockIn": "Clock In",
+    "clockOut": "Clock Out",
+    "acknowledge": "Acknowledge Handover",
+    "maintenanceDue": "Maintenance Due"
   }
 }

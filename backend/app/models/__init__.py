@@ -38,8 +38,17 @@ from app.models.tenant import (
     Role,
     RolePermission,
 )
+from app.models.workforce_equipment import (
+    AttendanceRecord,
+    EquipmentAsset,
+    MaintenanceRecord,
+    ShiftHandover,
+    WorkforceShift,
+    WorkforceTask,
+)
 
 __all__ = [
+    "AttendanceRecord",
     "AuditLog",
     "AuthToken",
     "Branch",
@@ -48,8 +57,10 @@ __all__ = [
     "EmployeeInvitation",
     "EmployeeProfile",
     "EmployeeRemovalRecord",
+    "EquipmentAsset",
     "FileMetadata",
     "InventoryItem",
+    "MaintenanceRecord",
     "MembershipBranch",
     "Order",
     "OrderItem",
@@ -65,6 +76,7 @@ __all__ = [
     "Role",
     "RolePermission",
     "Session",
+    "ShiftHandover",
     "StockMovement",
     "Supplier",
     "SupplierCatalogueItem",
@@ -72,4 +84,6 @@ __all__ = [
     "SupplierMessage",
     "SupplierPortalAccess",
     "User",
+    "WorkforceShift",
+    "WorkforceTask",
 ]
