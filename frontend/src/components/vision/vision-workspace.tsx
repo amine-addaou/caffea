@@ -11,11 +11,21 @@ import {
   KeyRound,
   PauseCircle,
   PlayCircle,
+  Printer,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Users,
 } from "lucide-react";
+import {
+  CameraZoneBlueprintSvg,
+  CndpSignagePrintModal,
+  DEFAULT_CAFE_ZONES,
+  DEFAULT_STREET_PRIVACY_MASK,
+  EdgeConfigExportButton,
+  EdgeHeartbeatBadge,
+  VisionTrafficChart,
+} from "@/components/vision/vision-edge-tools";
 import { Link } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -92,11 +102,14 @@ export function VisionWorkspace() {
   >("multi_purpose");
   const [camRtsp, setCamRtsp] = React.useState("");
   const [camRetention, setCamRetention] = React.useState("0");
+  const [applyDefaultZones, setApplyDefaultZones] = React.useState(true);
   const [camModules, setCamModules] = React.useState<VisionModuleKey[]>([
     "people_counting",
     "occupancy_intelligence",
   ]);
   const [cndpRefByCam, setCndpRefByCam] = React.useState<Record<string, string>>({});
+  const [printCndpRef, setPrintCndpRef] = React.useState<string | null>(null);
+  const [cndpModalOpen, setCndpModalOpen] = React.useState(false);
 
   // Human review notes & decision per alert
   const [reviewNotes, setReviewNotes] = React.useState<Record<string, string>>({});
@@ -181,6 +194,8 @@ export function VisionWorkspace() {
         location_label: camLocation,
         camera_role: camRole,
         rtsp_url: camRtsp.trim() || undefined,
+        zones: applyDefaultZones ? DEFAULT_CAFE_ZONES : undefined,
+        privacy_mask_zones: applyDefaultZones ? DEFAULT_STREET_PRIVACY_MASK : undefined,
         enabled_modules: camModules,
         retention_days: Math.max(0, Math.min(90, Number(camRetention) || 0)),
       });
@@ -293,6 +308,18 @@ export function VisionWorkspace() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              type="button"
+              onClick={() => {
+                setPrintCndpRef(cameras[0]?.cndp_declaration_reference ?? null);
+                setCndpModalOpen(true);
+              }}
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Affiche CNDP (FR/AR)</span>
+            </Button>
             <Badge variant="brass">{t("optionalBadge")}</Badge>
             <Button size="sm" variant="secondary" onClick={refresh}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -597,6 +624,21 @@ export function VisionWorkspace() {
                         </div>
                       </div>
 
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={applyDefaultZones}
+                          onChange={(e) => setApplyDefaultZones(e.target.checked)}
+                          className="mt-0.5 rounded border-border"
+                        />
+                        <span className="text-muted-foreground">
+                          <strong className="text-foreground">
+                            Pré-configurer le masque rue Loi 09-08 &amp; 3 zones café
+                          </strong>{" "}
+                          (bandeau rue noirci en RAM + Salle / Retrait / Caisse)
+                        </span>
+                      </label>
+
                       <Button type="submit" variant="primary" className="w-full">
                         {t("registerCamera")}
                       </Button>
@@ -641,9 +683,15 @@ export function VisionWorkspace() {
                               <Badge variant={cam.status === "active" ? "sage" : "brass"}>
                                 {cam.status}
                               </Badge>
+                              <EdgeHeartbeatBadge
+                                lastHeartbeatAt={cam.last_heartbeat_at}
+                                softwareVersion={cam.edge_software_version}
+                              />
                               <Badge variant="outline">No Face ID</Badge>
                             </div>
                           </div>
+
+                          <CameraZoneBlueprintSvg camera={cam} />
 
                           <div className="flex flex-wrap gap-1.5">
                             {cam.enabled_modules.map((m) => (
@@ -721,6 +769,19 @@ export function VisionWorkspace() {
                               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>{t("rotateToken")}</span>
                             </Button>
+                            <EdgeConfigExportButton camera={cam} />
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              type="button"
+                              onClick={() => {
+                                setPrintCndpRef(cam.cndp_declaration_reference ?? null);
+                                setCndpModalOpen(true);
+                              }}
+                            >
+                              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Affiche CNDP</span>
+                            </Button>
                           </div>
                         </div>
                       ))
@@ -740,6 +801,7 @@ export function VisionWorkspace() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
+                  <VisionTrafficChart events={trafficEvents} />
                   {trafficEvents.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                       No people-counting or occupancy snapshots received yet.
@@ -917,6 +979,12 @@ export function VisionWorkspace() {
           </>
         )}
       </main>
+      <CndpSignagePrintModal
+        open={cndpModalOpen}
+        onClose={() => setCndpModalOpen(false)}
+        cafeName={branches[0]?.name ?? "Votre Café CAFFÉA"}
+        cndpReference={printCndpRef}
+      />
     </div>
   );
 }

@@ -2339,6 +2339,24 @@ export const registerVisionCamera = (payload: {
   location_label: string;
   camera_role: "entrance" | "seating" | "counter" | "till_area" | "multi_purpose";
   rtsp_url?: string;
+  zones?: Array<{
+    zone_id: string;
+    name: string;
+    zone_type:
+      | "entrance_line"
+      | "seating_area"
+      | "counter_prep"
+      | "counter_ready"
+      | "counter_pickup"
+      | "till_zone";
+    polygon: number[][];
+    capacity?: number;
+  }>;
+  privacy_mask_zones?: Array<{
+    mask_id: string;
+    reason: string;
+    polygon: number[][];
+  }>;
   enabled_modules: Array<
     "people_counting" | "occupancy_intelligence" | "counter_eye" | "smart_till_check"
   >;

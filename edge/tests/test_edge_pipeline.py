@@ -27,6 +27,7 @@ from edge.evaluation.dataset_builder import (
     merge_and_split_datasets,
     validate_safe_coco_url,
 )
+from edge.evaluation.endurance_harness import run_endurance_benchmark
 from edge.monitoring.health import EdgeHealthMonitor
 from edge.processing.detector import (
     CAFFEA_FINETUNED_CLASS_MAP,
@@ -404,3 +405,18 @@ def test_commercial_safe_dataset_builder_filters_and_privacy_gates() -> None:
     )
     with pytest.raises(ValueError, match="Refusing untrusted"):
         validate_safe_coco_url("https://random-copyrighted-site.example/cafe.jpg")
+
+
+def test_multi_camera_endurance_harness_outage_recovery_and_zero_disk_writes() -> None:
+    report = run_endurance_benchmark(
+        num_cameras=2,
+        frames_per_camera=15,
+        outage_every_requests=10,
+        outage_duration_requests=3,
+    )
+    assert report["passed"] is True
+    assert report["total_frames_processed"] == 30
+    assert report["injected_http_503_outages"] > 0
+    assert report["events_delivered"] > 0
+    assert report["events_quarantined"] == 0
+    assert report["zero_disk_media_files_verified"] is True
