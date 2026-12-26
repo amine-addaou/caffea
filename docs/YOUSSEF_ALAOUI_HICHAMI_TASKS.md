@@ -34,11 +34,11 @@
 
 | Variable | Fournisseur | Statut |
 | --- | --- | --- |
-| `SMTP_HOST` (ou alias `MAIL_SERVER`) | Gmail `smtp.gmail.com` / Brevo / Resend | **Configuré localement** (voir §3) — reste à poser en Sensitive sur Vercel |
-| `SMTP_PORT` (ou alias `MAIL_PORT`) | `587` | Configuré localement |
-| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Gmail App Password | Configuré localement |
-| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Gmail App Password (16 car.) | Configuré localement — **jamais commité** |
-| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <expéditeur@gmail.com>` | Configuré localement |
+| `SMTP_HOST` (ou alias `MAIL_SERVER`) | Gmail `smtp.gmail.com` / Brevo / Resend | **Configuré dans `.env`** (commité) — reste à poser sur Vercel |
+| `SMTP_PORT` (ou alias `MAIL_PORT`) | `587` | Configuré dans `.env` |
+| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Adresse Gmail expéditrice (`yassinehatim66@gmail.com`) | Configuré dans `.env` |
+| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Gmail App Password (16 car.) | Configuré dans `.env` (commité à la demande de Youssef) |
+| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <yassinehatim66@gmail.com>` | Configuré dans `.env` |
 | `GEMINI_API_KEY` | Google AI Studio (gratuit) | Alternative — remplacé par OpenRouter ci-dessous |
 | `AI_GATEWAY_PROVIDER` | `openai_compatible` (OpenRouter) | **Configuré localement** |
 | `AI_GATEWAY_BASE_URL` | `https://openrouter.ai/api/v1` | **Configuré localement** |
@@ -59,7 +59,7 @@
   - `MAIL_SERVER` → `smtp_host`, `MAIL_PORT` → `smtp_port`, `MAIL_USE_TLS` → `smtp_use_tls` ;
   - `MAIL_USERNAME` → `smtp_username`, `MAIL_PASSWORD` → `smtp_password`, `MAIL_DEFAULT_SENDER` → `email_from`.
   - Les noms canoniques `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_USE_TLS`, `EMAIL_FROM` restent prioritaires et inchangés.
-- [x] **Configuration locale appliquée** dans `caffea/.env` (fichier ignoré par Git) avec le Gmail App Password fourni par Youssef.
+- [x] **Configuration appliquée** dans `caffea/.env` avec le Gmail App Password fourni par Youssef — fichier commité et poussé sur GitHub à sa demande explicite (26/12/2026).
 - [x] **Script de validation SMTP** : `scripts/test_smtp.py <destinataire>` envoie un e-mail transactionnel réel et retourne `delivery_status=sent`.
 - [x] **Tests unitaires ajoutés** (`backend/tests/test_email_service.py`) : résolution `auto → smtp` via `MAIL_*`, STARTTLS, login et expédition.
 - [ ] **Vercel → Settings → Environment Variables (Production + Preview, marquer Sensitive)** :
