@@ -333,6 +333,8 @@
       "verifySubmit": "أكّد الإيميل",
       "resendCode": "صيفط كود جديد",
       "codeResentSuccess": "توجد كود تأكيد جديد بنجاح.",
+      "emailSentSuccess": "تصيفط إيميل ديال التأكيد للعلبة ديالك دابا.",
+      "emailNotConfigured": "الحساب تسجّل، ولكن خدمة صيفاط الإيميلات (Resend أو SMTP) مازال ما تْكونفيݣوراتش فهاد السيرفر.",
       "verifiedTitle": "الحساب ديالك تفعّل!",
       "verifiedSubtitle": "دخل دابا باش تجهّز القهوة ديالك ف 3 دقايق.",
       "verifiedContinue": "تأكد الإيميل بنجاح"

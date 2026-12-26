@@ -333,6 +333,8 @@
       "verifySubmit": "Verify email",
       "resendCode": "Send a new code",
       "codeResentSuccess": "A fresh verification code has been issued.",
+      "emailSentSuccess": "A verification email has just been sent to your inbox.",
+      "emailNotConfigured": "Your account was created, but transactional email delivery (Resend or SMTP) is not yet configured on this server.",
       "verifiedTitle": "Your account is active!",
       "verifiedSubtitle": "Sign in now to finish setting up your café in 3 minutes.",
       "verifiedContinue": "Email verified successfully"

@@ -51,6 +51,7 @@ export interface RegisterResponse {
   full_name: string;
   email_verified: boolean;
   message: string;
+  email_delivery_status?: "sent" | "dev_bypass" | "not_configured" | "failed";
   dev_verification_token?: string | null;
 }
 
@@ -237,7 +238,11 @@ export const verifyEmailToken = (token: string) =>
   });
 
 export const resendVerificationEmail = (email: string) =>
-  apiRequest<{ message: string; dev_verification_token?: string | null }>(
+  apiRequest<{
+    message: string;
+    email_delivery_status?: "sent" | "dev_bypass" | "not_configured" | "failed";
+    dev_verification_token?: string | null;
+  }>(
     "/auth/verify-email/resend",
     {
       method: "POST",

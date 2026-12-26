@@ -66,6 +66,18 @@ class Settings(BaseSettings):
     default_currency: str = Field(default="MAD", min_length=3, max_length=3)
     default_timezone: str = "Africa/Casablanca"
 
+    # Transactional email delivery (optional — supports Resend HTTPS API or standard SMTP)
+    public_app_url: str = "https://caffea-ma.vercel.app"
+    email_provider: Literal["auto", "disabled", "resend", "smtp"] = "auto"
+    email_from: str = "CAFFÉA <onboarding@resend.dev>"
+    resend_api_key: SecretStr | None = None
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_use_tls: bool = True
+    email_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+
     # Provider-independent AI Gateway (zero external keys required in deterministic_local mode)
     ai_gateway_provider: Literal["deterministic_local", "openai_compatible", "gemini"] = (
         "deterministic_local"

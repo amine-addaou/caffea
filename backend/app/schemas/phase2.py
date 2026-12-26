@@ -56,6 +56,7 @@ class ResendVerificationRequest(BaseModel):
 
 class ResendVerificationResponse(BaseModel):
     message: str
+    email_delivery_status: Literal["sent", "dev_bypass", "not_configured", "failed"] = "dev_bypass"
     dev_verification_token: str | None = None
 
 
@@ -65,6 +66,7 @@ class RegisterResponse(BaseModel):
     full_name: str
     email_verified: bool
     message: str
+    email_delivery_status: Literal["sent", "dev_bypass", "not_configured", "failed"] = "dev_bypass"
     dev_verification_token: str | None = None
 
 
@@ -91,6 +93,7 @@ class PasswordResetRequestPayload(BaseModel):
 
 class PasswordResetRequestResponse(BaseModel):
     message: str
+    email_delivery_status: Literal["sent", "dev_bypass", "not_configured", "failed"] = "dev_bypass"
     dev_reset_token: str | None = None
 
 

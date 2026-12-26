@@ -333,6 +333,8 @@
       "verifySubmit": "Confirmer mon e-mail",
       "resendCode": "Renvoyer un nouveau code",
       "codeResentSuccess": "Un nouveau code de vérification a été généré.",
+      "emailSentSuccess": "Un e-mail de vérification vient d'être envoyé à votre boîte de réception.",
+      "emailNotConfigured": "Le compte a bien été enregistré, mais l'envoi d'e-mails transactionnels (Resend ou SMTP) n'est pas encore configuré sur ce serveur.",
       "verifiedTitle": "Votre compte est activé !",
       "verifiedSubtitle": "Connectez-vous maintenant pour configurer votre établissement en 3 minutes.",
       "verifiedContinue": "E-mail vérifié avec succès"

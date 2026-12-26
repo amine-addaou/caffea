@@ -187,6 +187,10 @@ export function RegisterView() {
       setResendCooldown(30);
       if (res.dev_verification_token) {
         setVerificationToken(res.dev_verification_token);
+      } else if (res.email_delivery_status === "sent") {
+        setInfo(t("emailSentSuccess"));
+      } else if (res.email_delivery_status === "not_configured" || res.email_delivery_status === "failed") {
+        setInfo(t("emailNotConfigured"));
       }
     } catch (err) {
       if (err instanceof ApiClientError) {

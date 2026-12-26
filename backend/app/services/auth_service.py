@@ -39,6 +39,11 @@ from app.security.tokens import (
     verify_totp_code,
 )
 from app.services.audit_service import record_audit_event
+from app.services.email_service import (
+    EmailDeliveryStatus,
+    send_password_reset_email,
+    send_verification_email,
+)
 
 MAX_CONSECUTIVE_LOGIN_FAILURES = 5
 ACCOUNT_LOCKOUT_MINUTES = 15
@@ -116,6 +121,13 @@ async def register_owner(
         )
         user_id = user.id
 
+    delivery_status = await send_verification_email(
+        settings=settings,
+        to_email=normalized_email,
+        full_name=payload.full_name,
+        token=raw_verification_token,
+        locale=payload.preferred_ui_locale,
+    )
     dev_token = raw_verification_token if settings.app_env in ("development", "test") else None
     return RegisterResponse(
         user_id=user_id,
@@ -123,6 +135,7 @@ async def register_owner(
         full_name=payload.full_name,
         email_verified=False,
         message="Account created. Please verify your email address.",
+        email_delivery_status=delivery_status,
         dev_verification_token=dev_token,
     )
 
@@ -178,6 +191,7 @@ async def resend_verification_email(
     normalized_email = _normalize_email(email)
     now = datetime.now(UTC)
     dev_token: str | None = None
+    pending_send: tuple[str, str, str] | None = None
 
     async with db_session() as db:
         user = (
@@ -211,14 +225,28 @@ async def resend_verification_email(
                 ip_address=ip_address,
                 user_agent=user_agent,
             )
+            pending_send = (user.full_name, raw_token, user.preferred_ui_locale)
             if settings.app_env in ("development", "test"):
                 dev_token = raw_token
+
+    delivery_status: EmailDeliveryStatus = (
+        "dev_bypass" if settings.app_env in ("development", "test") else "sent"
+    )
+    if pending_send is not None:
+        delivery_status = await send_verification_email(
+            settings=settings,
+            to_email=normalized_email,
+            full_name=pending_send[0],
+            token=pending_send[1],
+            locale=pending_send[2],
+        )
 
     return ResendVerificationResponse(
         message=(
             "If an unverified account matches this email, "
             "a fresh verification code has been issued."
         ),
+        email_delivery_status=delivery_status,
         dev_verification_token=dev_token,
     )
 
@@ -433,6 +461,7 @@ async def request_password_reset(
     """Issue a single-use password reset token without leaking account existence."""
     normalized = _normalize_email(email)
     dev_token: str | None = None
+    pending_reset: tuple[str, str, str] | None = None
     now = datetime.now(UTC)
 
     async with db_session() as db:
@@ -456,11 +485,25 @@ async def request_password_reset(
                 ip_address=ip_address,
                 user_agent=user_agent,
             )
+            pending_reset = (user.full_name, raw_token, user.preferred_ui_locale)
             if settings.app_env in ("development", "test"):
                 dev_token = raw_token
 
+    delivery_status: EmailDeliveryStatus = (
+        "dev_bypass" if settings.app_env in ("development", "test") else "sent"
+    )
+    if pending_reset is not None:
+        delivery_status = await send_password_reset_email(
+            settings=settings,
+            to_email=normalized,
+            full_name=pending_reset[0],
+            token=pending_reset[1],
+            locale=pending_reset[2],
+        )
+
     return PasswordResetRequestResponse(
         message="If an account exists for that email, recovery instructions have been issued.",
+        email_delivery_status=delivery_status,
         dev_reset_token=dev_token,
     )
 
