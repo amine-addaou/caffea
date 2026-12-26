@@ -1,5 +1,6 @@
 """SQLAlchemy ORM models registry for Alembic discovery."""
 
+from app.models.analytics import BusinessReport
 from app.models.audit import AuditLog
 from app.models.employees import (
     EmployeeInvitation,
@@ -52,6 +53,7 @@ __all__ = [
     "AuditLog",
     "AuthToken",
     "Branch",
+    "BusinessReport",
     "CafeTable",
     "Delivery",
     "EmployeeInvitation",

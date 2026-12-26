@@ -104,7 +104,12 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET/POST /api/v1/equipment/{equipment_id}/maintenance`, `PATCH /api/v1/equipment/maintenance/{record_id}` (completing preventive maintenance auto-advances `next_maintenance_due`).
 - `POST/GET /api/v1/equipment/maintenance/{record_id}/attachment` — Magic-byte verified private PDF/JPEG/PNG/WebP technician reports & invoices.
 
-## Planned Endpoint Groups (Phases 7–12)
-- `/api/v1/analytics/*`, `/api/v1/reports/*` (Phase 7)
+## Implemented Endpoints (Phase 7 — Deterministic Business Intelligence & Historical Reports)
+- `GET /api/v1/analytics/overview` (`reports.operational.read`, `?period=today|7d|30d|custom&start_date=...&end_date=...&branch_id=...`) — Live operational KPIs, daily sales series, top & underperforming products, inventory/waste valuation, and operational alert counts with explicit provenance.
+- `GET /api/v1/analytics/financial` (`reports.financial.read`) — Strictly financial-role-gated gross/net sales, tax, procurement spend, supplier invoices, waste & maintenance costs, and estimated operating margin (`null` when revenue is 0, with documented assumptions).
+- `GET /api/v1/analytics/branches` (`reports.operational.read`) — Multi-branch performance comparison bounded to caller's permitted branches.
+- `GET /api/v1/reports`, `POST /api/v1/reports`, `GET /api/v1/reports/{report_id}`, `GET /api/v1/reports/{report_id}/export.csv` (`reports.operational.read`, plus `reports.financial.read` enforced on `financial_summary` snapshots; CSV export neutralizes spreadsheet formula injection and records an audit event).
+
+## Planned Endpoint Groups (Phases 8–12)
 - `/api/v1/ai/*` (Phase 8)
 - `/api/v1/automations/*`, `/api/v1/notifications/*` (Phase 9)

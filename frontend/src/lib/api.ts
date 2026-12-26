@@ -1639,3 +1639,172 @@ export const updateMaintenanceRecordStatus = (
 
 export const getMaintenanceAttachmentUrl = (recordId: string) =>
   `${API_BASE}/equipment/maintenance/${recordId}/attachment`;
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Deterministic Business Intelligence, Financials & Historical Reports
+// ---------------------------------------------------------------------------
+
+export interface ReportProvenanceData {
+  period_start: string;
+  period_end: string;
+  period_preset: "today" | "7d" | "30d" | "custom";
+  currency: string;
+  data_source: string;
+  generated_at: string;
+  measurement_basis: "actual" | "actual_with_documented_estimates";
+  assumptions: string[];
+}
+
+export interface DailySalesPointData {
+  day: string;
+  orders_count: number;
+  revenue: string;
+  average_basket: string;
+}
+
+export interface ProductPerformanceRowData {
+  product_id: string | null;
+  product_name: string;
+  units_sold: number;
+  revenue: string;
+  order_share_percent: string;
+}
+
+export interface AnalyticsOverviewData {
+  provenance: ReportProvenanceData;
+  total_revenue: string;
+  orders_count: number;
+  completed_orders_count: number;
+  cancelled_orders_count: number;
+  average_basket: string;
+  qr_orders_count: number;
+  pos_orders_count: number;
+  orders_by_mode: Record<string, number>;
+  daily_series: DailySalesPointData[];
+  top_products: ProductPerformanceRowData[];
+  underperforming_products: ProductPerformanceRowData[];
+  inventory_sku_count: number;
+  inventory_estimated_value: string;
+  low_stock_count: number;
+  expiring_soon_count: number;
+  waste_events_count: number;
+  waste_estimated_cost: string;
+  pending_po_approvals_count: number;
+  reservations_count: number;
+  open_maintenance_incidents_count: number;
+  overdue_equipment_count: number;
+  pending_tasks_count: number;
+}
+
+export interface FinancialSummaryData {
+  provenance: ReportProvenanceData;
+  gross_sales_revenue: string;
+  net_sales_ex_tax: string;
+  tax_collected: string;
+  paid_orders_revenue: string;
+  unpaid_orders_revenue: string;
+  approved_procurement_spend: string;
+  supplier_invoices_total: string;
+  supplier_invoices_paid: string;
+  recorded_waste_cost: string;
+  equipment_maintenance_cost: string;
+  total_tracked_direct_costs: string;
+  estimated_operating_margin_amount: string;
+  estimated_operating_margin_percent: string | null;
+}
+
+export interface BranchComparisonData {
+  provenance: ReportProvenanceData;
+  branches: Array<{
+    branch_id: string;
+    branch_name: string;
+    branch_code: string;
+    orders_count: number;
+    revenue: string;
+    average_basket: string;
+    low_stock_count: number;
+    open_maintenance_incidents_count: number;
+    active_employees_count: number;
+    scheduled_shifts_count: number;
+  }>;
+}
+
+export interface BusinessReportData {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  report_type: string;
+  title: string;
+  period_start: string;
+  period_end: string;
+  locale: string;
+  currency: string;
+  data_source: string;
+  measurement_basis: string;
+  assumptions: string[];
+  payload: Record<string, unknown>;
+  generated_at: string;
+}
+
+export const fetchAnalyticsOverview = (
+  params: { period?: "today" | "7d" | "30d" | "custom"; start_date?: string; end_date?: string; branch_id?: string },
+  signal?: AbortSignal
+) => {
+  const qs = new URLSearchParams();
+  if (params.period) qs.set("period", params.period);
+  if (params.start_date) qs.set("start_date", params.start_date);
+  if (params.end_date) qs.set("end_date", params.end_date);
+  if (params.branch_id) qs.set("branch_id", params.branch_id);
+  return apiRequest<AnalyticsOverviewData>(`/analytics/overview?${qs.toString()}`, { signal });
+};
+
+export const fetchFinancialSummary = (
+  params: { period?: "today" | "7d" | "30d" | "custom"; start_date?: string; end_date?: string; branch_id?: string },
+  signal?: AbortSignal
+) => {
+  const qs = new URLSearchParams();
+  if (params.period) qs.set("period", params.period);
+  if (params.start_date) qs.set("start_date", params.start_date);
+  if (params.end_date) qs.set("end_date", params.end_date);
+  if (params.branch_id) qs.set("branch_id", params.branch_id);
+  return apiRequest<FinancialSummaryData>(`/analytics/financial?${qs.toString()}`, { signal });
+};
+
+export const fetchBranchComparison = (
+  params: { period?: "today" | "7d" | "30d" | "custom"; start_date?: string; end_date?: string },
+  signal?: AbortSignal
+) => {
+  const qs = new URLSearchParams();
+  if (params.period) qs.set("period", params.period);
+  if (params.start_date) qs.set("start_date", params.start_date);
+  if (params.end_date) qs.set("end_date", params.end_date);
+  return apiRequest<BranchComparisonData>(`/analytics/branches?${qs.toString()}`, { signal });
+};
+
+export const fetchBusinessReports = (limit = 30, signal?: AbortSignal) =>
+  apiRequest<BusinessReportData[]>(`/reports?limit=${limit}`, { signal });
+
+export const generateBusinessReport = (payload: {
+  report_type:
+    | "daily"
+    | "weekly"
+    | "monthly"
+    | "custom"
+    | "branch_comparison"
+    | "inventory_summary"
+    | "financial_summary"
+    | "operational_summary";
+  title?: string;
+  period_preset?: "today" | "7d" | "30d" | "custom";
+  start_date?: string | null;
+  end_date?: string | null;
+  branch_id?: string | null;
+  locale?: "fr" | "en" | "ar" | "ary";
+}) =>
+  apiRequest<BusinessReportData>("/reports", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const getReportCsvExportUrl = (reportId: string) =>
+  `${API_BASE}/reports/${reportId}/export.csv`;

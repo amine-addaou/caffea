@@ -384,5 +384,19 @@
     "clockOut": "Pointer sortie",
     "acknowledge": "Valider la passation",
     "maintenanceDue": "Maintenance due"
+  },
+  "analytics": {
+    "eyebrow": "BUSINESS INTELLIGENCE · DONNÉES RÉELLES",
+    "title": "Analytique Ventes, Marges & Rapports",
+    "subtitle": "Indicateurs déterministes calculés directement depuis votre base PostgreSQL avec période, source, fraîcheur et hypothèses documentées.",
+    "liveSource": "Source : Registre PostgreSQL en direct",
+    "periods": {
+      "today": "Aujourd'hui",
+      "7d": "7 jours",
+      "30d": "30 jours",
+      "custom": "Personnalisé"
+    },
+    "generateReport": "Générer un rapport",
+    "exportCsv": "Exporter CSV"
   }
 }

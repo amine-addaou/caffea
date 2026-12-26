@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.api.v1.analytics import router as analytics_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.employees import router as employees_router
 from app.api.v1.health import router as health_router
@@ -20,3 +21,4 @@ api_v1_router.include_router(employees_router)
 api_v1_router.include_router(operations_router)
 api_v1_router.include_router(inventory_router)
 api_v1_router.include_router(workforce_equipment_router)
+api_v1_router.include_router(analytics_router)

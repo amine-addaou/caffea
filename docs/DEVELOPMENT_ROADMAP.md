@@ -10,9 +10,9 @@
 | **3** | Employee Management & Mandatory-Justification Employee Removal + Audit History | Completed |
 | **4** | Café Operations (Products, CSV Import, Public Digital Menu, QR Ordering, Floor Plan Tables, Reservations & Waitlist) | Completed |
 | **5** | Inventory, Suppliers, Restricted Supplier Portal & Procurement | Completed |
-| **6** | Workforce Scheduling & Preventive Equipment Maintenance | **Completed (Verified on Live PG 18)** |
-| **7** | Deterministic Business Intelligence & Financial/Operational Reporting | **Next (Pending Approval)** |
-| **8** | Provider-Independent AI Gateway, Specialized Agent Team & Live Owner Intelligence Center | Planned |
+| **6** | Workforce Scheduling & Preventive Equipment Maintenance | Completed |
+| **7** | Deterministic Business Intelligence & Financial/Operational Reporting | **Completed (Verified on Live PG 18)** |
+| **8** | Provider-Independent AI Gateway, Specialized Agent Team & Live Owner Intelligence Center | **Next (Pending Approval)** |
 | **9** | Controlled Idempotent Automation Engine & Multi-Channel Owner Notifications | Planned |
 | **10** | Customer Intelligence, Feedback Analysis & Approval-Gated Marketing | Planned |
 | **11** | Optional Edge-First Smart Vision (Apache-2.0 Stack + CNDP Legal Review Gate) | Planned |

@@ -39,17 +39,21 @@ import {
   ApiClientError,
   confirmMfa,
   createBranch,
+  fetchAnalyticsOverview,
   fetchAuditLogs,
   fetchAuthMe,
   fetchBackendLiveness,
   fetchBranches,
   fetchCurrentOrganization,
+  fetchFinancialSummary,
   logoutUser,
   setupMfa,
   switchOrganization,
+  type AnalyticsOverviewData,
   type AuditLogEntry,
   type AuthMeResponse,
   type BranchData,
+  type FinancialSummaryData,
   type MfaSetupData,
   type OrganizationData,
 } from "@/lib/api";
@@ -82,6 +86,8 @@ export function OwnerDashboardShell() {
   const [org, setOrg] = React.useState<OrganizationData | null>(null);
   const [branches, setBranches] = React.useState<BranchData[]>([]);
   const [auditLogs, setAuditLogs] = React.useState<AuditLogEntry[]>([]);
+  const [liveOverview, setLiveOverview] = React.useState<AnalyticsOverviewData | null>(null);
+  const [liveFinancial, setLiveFinancial] = React.useState<FinancialSummaryData | null>(null);
 
   // Inline Create Branch & MFA enrollment state
   const [showAddBranch, setShowAddBranch] = React.useState(false);
@@ -125,10 +131,32 @@ export function OwnerDashboardShell() {
           } else {
             setAuditLogs([]);
           }
+          const branchParam =
+            branch !== "all" && branchList.some((b) => b.id === branch) ? branch : undefined;
+          if (me.permissions.includes("reports.operational.read")) {
+            const ov = await fetchAnalyticsOverview(
+              { period: "7d", branch_id: branchParam },
+              controller.signal
+            );
+            if (active) setLiveOverview(ov);
+          } else {
+            setLiveOverview(null);
+          }
+          if (me.permissions.includes("reports.financial.read")) {
+            const fin = await fetchFinancialSummary(
+              { period: "7d", branch_id: branchParam },
+              controller.signal
+            );
+            if (active) setLiveFinancial(fin);
+          } else {
+            setLiveFinancial(null);
+          }
         } else {
           setOrg(null);
           setBranches([]);
           setAuditLogs([]);
+          setLiveOverview(null);
+          setLiveFinancial(null);
         }
       } catch {
         if (!active) return;
@@ -136,6 +164,8 @@ export function OwnerDashboardShell() {
         setOrg(null);
         setBranches([]);
         setAuditLogs([]);
+        setLiveOverview(null);
+        setLiveFinancial(null);
       }
     }
 
@@ -144,7 +174,7 @@ export function OwnerDashboardShell() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, branch]);
 
   const handleLogout = async () => {
     try {
@@ -293,6 +323,14 @@ export function OwnerDashboardShell() {
                 </div>
               );
             })}
+
+            <Link
+              href="/analytics"
+              className="mt-2 flex items-center gap-2.5 rounded-xl border border-brass/30 bg-brass/5 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-brass/15 transition-colors"
+            >
+              <BarChart3 className="h-4 w-4 text-brass" aria-hidden="true" />
+              <span>BI & Reports</span>
+            </Link>
 
             <Link
               href="/design-system"
@@ -475,33 +513,74 @@ export function OwnerDashboardShell() {
             </div>
           ) : null}
 
-          {/* 4 Precision KPI Cards */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {kpiKeys.map((key) => {
-              const isEstimated = key === "margin";
-              return (
-                <Card key={key} className="hover:border-brass/45">
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <CardDescription className="text-xs font-medium uppercase tracking-wider">
-                        {t(`kpis.${key}.label`)}
-                      </CardDescription>
-                      <Badge variant={isEstimated ? "brass" : "sage"}>
-                        {t(`kpis.${key}.badge`)}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="flex items-baseline justify-between gap-2 pt-1">
-                    <span className="font-mono text-2xl font-semibold tabular-nums-clean text-foreground">
-                      {t(`kpis.${key}.value`)}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-sage">
-                      {t(`kpis.${key}.delta`)}
-                    </span>
-                  </CardContent>
-                </Card>
-              );
-            })}
+          {/* 4 Precision KPI Cards — Live PostgreSQL 18 when authenticated */}
+          <section className="space-y-2">
+            {liveOverview ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-mono text-sage">
+                  LIVE POSTGRESQL LEDGER ({liveOverview.provenance.period_start} →{" "}
+                  {liveOverview.provenance.period_end})
+                </span>
+                <Link
+                  href="/analytics"
+                  className={buttonVariants({ variant: "secondary", size: "sm" })}
+                >
+                  <BarChart3 className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
+                  <span>Full BI & Reports</span>
+                </Link>
+              </div>
+            ) : null}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {kpiKeys.map((key) => {
+                const isEstimated = key === "margin";
+                const currency = liveOverview?.provenance.currency ?? org?.currency ?? "MAD";
+                let displayValue = t(`kpis.${key}.value`);
+                let displayDelta = t(`kpis.${key}.delta`);
+                if (liveOverview) {
+                  if (key === "revenue") {
+                    displayValue = `${liveOverview.total_revenue} ${currency}`;
+                    displayDelta = `${liveOverview.qr_orders_count} QR`;
+                  } else if (key === "orders") {
+                    displayValue = String(liveOverview.orders_count);
+                    displayDelta = `${liveOverview.completed_orders_count} done`;
+                  } else if (key === "basket") {
+                    displayValue = `${liveOverview.average_basket} ${currency}`;
+                    displayDelta = `${liveOverview.low_stock_count} low stk`;
+                  } else if (key === "margin") {
+                    displayValue =
+                      liveFinancial?.estimated_operating_margin_percent !== null &&
+                      liveFinancial?.estimated_operating_margin_percent !== undefined
+                        ? `${liveFinancial.estimated_operating_margin_percent}%`
+                        : "N/A";
+                    displayDelta = liveFinancial
+                      ? `${liveFinancial.estimated_operating_margin_amount} ${currency}`
+                      : "Restricted";
+                  }
+                }
+                return (
+                  <Card key={key} className="hover:border-brass/45">
+                    <CardHeader className="pb-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <CardDescription className="text-xs font-medium uppercase tracking-wider">
+                          {t(`kpis.${key}.label`)}
+                        </CardDescription>
+                        <Badge variant={isEstimated ? "brass" : "sage"}>
+                          {liveOverview ? (isEstimated ? "EST." : "LIVE") : t(`kpis.${key}.badge`)}
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="flex items-baseline justify-between gap-2 pt-1">
+                      <span className="font-mono text-2xl font-semibold tabular-nums-clean text-foreground">
+                        {displayValue}
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-sage">
+                        {displayDelta}
+                      </span>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
           </section>
 
           {/* Bento Analytics + Governance Row */}
