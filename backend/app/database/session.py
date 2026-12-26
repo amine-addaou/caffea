@@ -50,6 +50,9 @@ def normalize_asyncpg_url(raw_url: str) -> tuple[str, dict[str, Any]]:
             continue
         filtered_query.append((key, val))
 
+    if "-pooler." in parts.netloc or os.environ.get("VERCEL") == "1":
+        connect_args["statement_cache_size"] = 0
+
     normalized = urlunsplit(
         (parts.scheme, parts.netloc, parts.path, urlencode(filtered_query), parts.fragment)
     )
@@ -58,7 +61,8 @@ def normalize_asyncpg_url(raw_url: str) -> tuple[str, dict[str, Any]]:
 
 def build_async_engine(settings: Settings) -> AsyncEngine:
     """Create an asyncpg-backed SQLAlchemy engine configured for safe pooling."""
-    db_url, connect_args = normalize_asyncpg_url(settings.database_url)
+    effective_url = settings.app_runtime_database_url or settings.database_url
+    db_url, connect_args = normalize_asyncpg_url(effective_url)
     if os.environ.get("VERCEL") == "1":
         return create_async_engine(
             db_url,

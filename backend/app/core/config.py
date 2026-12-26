@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # Database URLs (runtime MUST use non-superuser app_runtime role with NOBYPASSRLS)
     database_url: str = "postgresql+asyncpg://app_runtime:CHANGE_ME_APP_RUNTIME_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
+    app_runtime_database_url: str | None = None
     database_migration_url: str = "postgresql+asyncpg://db_migrator:CHANGE_ME_MIGRATOR_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
     db_pool_size: int = Field(default=10, ge=1, le=100)
     db_max_overflow: int = Field(default=20, ge=0, le=100)
@@ -117,7 +118,8 @@ class Settings(BaseSettings):
                 raise ValueError("SESSION_COOKIE_SECURE must be true in staging/production.")
             if "*" in self.backend_cors_origins:
                 raise ValueError("Wildcard CORS origins are forbidden in staging/production.")
-            if "CHANGE_ME" in self.database_url:
+            effective_db_url = self.app_runtime_database_url or self.database_url
+            if "CHANGE_ME" in effective_db_url:
                 raise ValueError("DATABASE_URL contains placeholder credentials.")
         return self
 
