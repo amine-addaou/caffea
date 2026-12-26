@@ -37,10 +37,12 @@ export interface RegisterPayload {
   email: string;
   phone_number?: string;
   password: string;
+  password_confirm?: string;
   preferred_ui_locale: "fr" | "en" | "ar" | "ary";
   preferred_ai_locale: "fr" | "en" | "ar" | "ary";
   country: string;
   timezone: string;
+  website?: string;
 }
 
 export interface RegisterResponse {
@@ -233,6 +235,15 @@ export const verifyEmailToken = (token: string) =>
     method: "POST",
     body: JSON.stringify({ token }),
   });
+
+export const resendVerificationEmail = (email: string) =>
+  apiRequest<{ message: string; dev_verification_token?: string | null }>(
+    "/auth/verify-email/resend",
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }
+  );
 
 export const loginUser = (payload: {
   email: string;

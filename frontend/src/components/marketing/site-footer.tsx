@@ -2,34 +2,13 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, ArrowUpRight, Calculator, Mail, ShieldCheck } from "lucide-react";
-import { Link } from "@/i18n/navigation";
+import { Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { buttonVariants } from "@/components/ui/button";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
-import { cn } from "@/lib/utils";
+import { Reveal } from "@/components/ui/motion-primitives";
+import { Link } from "@/i18n/navigation";
 
-interface SiteFooterProps {
-  onOpenEstimator?: () => void;
-}
-
-const PLATFORM_ROUTES = [
-  "/operations",
-  "/operations?tab=tablesQr",
-  "/inventory",
-  "/workforce",
-  "/analytics",
-] as const;
-
-const SOLUTION_ROUTES = [
-  "/register",
-  "/dashboard",
-  "/customers",
-  "/supplier-portal",
-  "/billing",
-] as const;
-
-export function SiteFooter({ onOpenEstimator }: SiteFooterProps) {
+export function SiteFooter() {
   const t = useTranslations();
 
   const platformItems = t.raw("footer.columns.platform.items") as string[];
@@ -39,24 +18,26 @@ export function SiteFooter({ onOpenEstimator }: SiteFooterProps) {
   return (
     <footer
       id="contact"
-      className="relative overflow-hidden bg-[#140D0A] text-cream border-t border-brass/25"
+      className="relative overflow-hidden bg-[#120A07] text-cream border-t border-brass/25"
     >
-      {/* Top Burnished Brass Hairline Accent */}
+      {/* Animated Top Burnished Brass Beam */}
       <div
         aria-hidden="true"
-        className="h-px w-full bg-linear-to-r from-transparent via-brass/75 to-transparent"
-      />
+        className="relative h-px w-full overflow-hidden bg-brass/20"
+      >
+        <div className="h-full w-1/2 bg-linear-to-r from-transparent via-brass-soft to-transparent animate-[shimmer-sweep_6s_ease-in-out_infinite]" />
+      </div>
 
-      {/* Subtle Ambient Espresso Glow */}
+      {/* Warm Ambient Radial Glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 start-1/2 h-64 w-[36rem] -translate-x-1/2 rounded-full bg-brass/10 blur-3xl"
+        className="pointer-events-none absolute -top-28 start-1/3 h-72 w-[38rem] -translate-x-1/2 rounded-full bg-brass/10 blur-3xl animate-subtle-float"
       />
 
       <div className="relative z-10 mx-auto max-w-7xl px-5 pt-16 pb-10 sm:px-8">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
-          {/* Column 1 — Brand Signature */}
-          <div className="space-y-5 lg:col-span-4">
+          {/* Column 1 — Brand Signature & Trust */}
+          <Reveal className="space-y-5 lg:col-span-5">
             <Link href="/" className="inline-flex">
               <BrandLogo
                 size="lg"
@@ -66,7 +47,7 @@ export function SiteFooter({ onOpenEstimator }: SiteFooterProps) {
               />
             </Link>
 
-            <p className="max-w-sm text-sm leading-relaxed text-cream/72">
+            <p className="max-w-md text-sm leading-relaxed text-cream/72">
               {t("footer.description")}
             </p>
 
@@ -74,120 +55,92 @@ export function SiteFooter({ onOpenEstimator }: SiteFooterProps) {
               {trustPills.map((pill) => (
                 <span
                   key={pill}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-brass-soft"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/15 bg-white/[0.04] px-3.5 py-1.5 text-[11px] font-medium text-brass-soft transition-colors duration-200 hover:border-brass/45 hover:bg-brass/10"
                 >
                   <ShieldCheck className="h-3 w-3 shrink-0 text-brass" aria-hidden="true" />
                   <span>{pill}</span>
                 </span>
               ))}
             </div>
-          </div>
+          </Reveal>
 
-          {/* Column 2 — Direct Functional Platform Links */}
-          <div className="space-y-4 lg:col-span-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-brass-soft">
-              {t("footer.columns.platform.title")}
-            </h3>
-            <ul className="space-y-2.5 text-sm text-cream/75">
-              {platformItems.map((item, idx) => (
-                <li key={item}>
-                  <Link
-                    href={PLATFORM_ROUTES[idx] ?? "/operations"}
-                    className="group inline-flex items-center gap-1.5 text-start transition-colors hover:text-cream"
+          {/* Column 2 — Clean Non-Clickable Editorial Showcase Columns */}
+          <Reveal delayMs={90} className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:col-span-4">
+            <div className="space-y-4">
+              <h3 className="text-[11px] font-mono font-semibold uppercase tracking-[0.22em] text-brass-soft">
+                {t("footer.columns.platform.title")}
+              </h3>
+              <ul className="space-y-3 text-sm text-cream/78">
+                {platformItems.map((item) => (
+                  <li
+                    key={item}
+                    className="group flex items-center gap-2.5 transition-colors duration-200 hover:text-cream"
                   >
-                    <ArrowRight
-                      className="h-3.5 w-3.5 text-brass/60 transition-transform duration-200 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
+                    <span
                       aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-brass/65 transition-transform duration-200 group-hover:scale-150 group-hover:bg-brass-soft"
                     />
                     <span>{item}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Column 3 — Direct Functional Solution Links */}
-          <div className="space-y-4 lg:col-span-2">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-brass-soft">
-              {t("footer.columns.solutions.title")}
-            </h3>
-            <ul className="space-y-2.5 text-sm text-cream/75">
-              {solutionItems.map((item, idx) => (
-                <li key={item}>
-                  <Link
-                    href={SOLUTION_ROUTES[idx] ?? "/register"}
-                    className="text-start transition-colors hover:text-cream"
-                  >
-                    {item}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Column 4 — Start, Smart Estimator & Contact */}
-          <div className="space-y-4 lg:col-span-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-brass-soft">
-              {t("footer.columns.start.title")}
-            </h3>
-
-            <div className="flex flex-col gap-2.5">
-              <Link
-                href="/register"
-                className={cn(
-                  buttonVariants({ variant: "gold", size: "md" }),
-                  "btn-sheen w-full justify-between"
-                )}
-              >
-                <span>{t("footer.columns.start.register")}</span>
-                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              {onOpenEstimator ? (
-                <button
-                  type="button"
-                  onClick={onOpenEstimator}
-                  className={cn(
-                    buttonVariants({ variant: "editorial", size: "md" }),
-                    "w-full justify-between border-brass/35 text-brass-soft hover:bg-brass/15 cursor-pointer"
-                  )}
-                >
-                  <span>{t("hero.chapter1.secondaryCta")}</span>
-                  <Calculator className="h-4 w-4" aria-hidden="true" />
-                </button>
-              ) : null}
-              <Link
-                href="/login"
-                className={cn(
-                  buttonVariants({ variant: "editorial", size: "md" }),
-                  "w-full justify-between border-cream/25 text-cream hover:bg-cream/10"
-                )}
-              >
-                <span>{t("footer.columns.start.login")}</span>
-                <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-              </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
 
-            <div className="rounded-2xl border border-cream/12 bg-white/[0.03] p-4 space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-brass-soft">
-                {t("footer.columns.start.contactTitle")}
+            <div className="space-y-4">
+              <h3 className="text-[11px] font-mono font-semibold uppercase tracking-[0.22em] text-brass-soft">
+                {t("footer.columns.solutions.title")}
+              </h3>
+              <ul className="space-y-3 text-sm text-cream/78">
+                {solutionItems.map((item) => (
+                  <li
+                    key={item}
+                    className="group flex items-center gap-2.5 transition-colors duration-200 hover:text-cream"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-brass/65 transition-transform duration-200 group-hover:scale-150 group-hover:bg-brass-soft"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Reveal>
+
+          {/* Column 3 — Dedicated Concierge Contact Card */}
+          <Reveal delayMs={160} className="space-y-4 lg:col-span-3">
+            <h3 className="text-[11px] font-mono font-semibold uppercase tracking-[0.22em] text-brass-soft">
+              {t("footer.columns.start.contactTitle")}
+            </h3>
+
+            <div className="group rounded-2xl border border-brass/28 bg-linear-to-br from-white/[0.06] to-white/[0.02] p-5 space-y-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)] backdrop-blur-md transition-all duration-300 hover:border-brass/55">
+              <div className="inline-flex items-center gap-2 rounded-full border border-sage/35 bg-sage/12 px-3 py-1 text-[11px] font-medium text-cream/90">
+                <span className="h-2 w-2 rounded-full bg-sage animate-pulse" />
+                <span>{t("footer.columns.start.availability")}</span>
+              </div>
+
+              <p className="text-xs leading-relaxed text-cream/75">
+                {t("footer.columns.start.contactSubtitle")}
               </p>
+
               <a
                 href={`mailto:${t("footer.columns.start.contactValue")}`}
-                className="inline-flex items-center gap-2 text-xs text-cream/85 hover:text-brass-soft transition-colors"
+                className="inline-flex items-center gap-2 text-xs font-semibold text-brass-soft hover:text-cream transition-colors"
               >
-                <Mail className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
+                <Mail className="h-4 w-4 text-brass" aria-hidden="true" />
                 <span>{t("footer.columns.start.contactValue")}</span>
               </a>
             </div>
-          </div>
+          </Reveal>
         </div>
 
-        {/* Bottom Legal & Language Bar */}
-        <div className="mt-14 flex flex-col items-start justify-between gap-4 border-t border-cream/12 pt-7 text-xs text-cream/65 sm:flex-row sm:items-center">
-          <p>{t("footer.rights")}</p>
-          <div className="flex items-center gap-3">
-            <LocaleSwitcher />
+        {/* Bottom Minimalist Legal & Language Bar */}
+        <div className="mt-14 flex flex-col items-start justify-between gap-4 border-t border-cream/12 pt-7 text-xs text-cream/60 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 text-brass/75" aria-hidden="true" />
+            <p>{t("footer.rights")}</p>
           </div>
+          <LocaleSwitcher />
         </div>
       </div>
     </footer>

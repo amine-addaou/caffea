@@ -3,7 +3,7 @@
     "name": "AI CAFÉ INTELLIGENCE",
     "shortName": "Café Intelligence",
     "tagline": "L'art de piloter votre café avec élégance, clarté et rentabilité",
-    "author": "Conçu par Amine ADDAOU"
+    "author": "Plateforme professionnelle d'exploitation pour cafés"
   },
   "nav": {
     "platform": "La Maison",
@@ -32,7 +32,7 @@
       "headlineLine1": "CHAQUE TASSE,",
       "headlineLine2": "CHAQUE DIRHAM CLAIR.",
       "description": "Suivez vos ventes réelles à la minute, identifiez vos recettes les plus rentables, évitez les ruptures de stock et validez chaque commande fournisseur en un seul geste. Vous gardez 100 % le contrôle de votre maison.",
-      "cta": "Démarrer avec mon café",
+      "cta": "Simuler mes marges",
       "highlights": [
         {
           "title": "Marges en temps réel",
@@ -57,7 +57,7 @@
       "headlineLine1": "CONÇUE POUR",
       "headlineLine2": "GRANDIR AVEC VOUS.",
       "description": "Activez uniquement les outils dont votre café a besoin aujourd'hui, puis ajoutez la gestion multi-établissements, l'espace fournisseurs ou le suivi d'affluence optionnel au rythme de votre développement.",
-      "cta": "Créer mon espace propriétaire",
+      "cta": "Calculer le potentiel de ce profil",
       "profiles": {
         "solo": {
           "label": "Café Indépendant",
@@ -96,31 +96,39 @@
     }
   },
   "pillars": {
-    "eyebrow": "L'EXCELLENCE AU SERVICE DE VOTRE MAISON",
-    "titleLine1": "Pensé pour les maisons",
-    "titleLine2": "qui visent l'excellence.",
-    "title": "Pensé pour les maisons qui visent l'excellence.",
-    "subtitle": "Alliez l'élégance d'un grand service de salle à la précision d'une gestion moderne — en français, anglais, arabe et darija marocaine.",
+    "eyebrow": "UNE JOURNÉE FLUIDE DANS VOTRE CAFÉ",
+    "titleLine1": "De l'ouverture",
+    "titleLine2": "jusqu'à la clôture.",
+    "title": "De l'ouverture jusqu'à la clôture.",
+    "subtitle": "Découvrez comment chaque moment de votre service devient plus serein, plus rapide et plus rentable — sans changer vos habitudes.",
     "items": [
       {
-        "tag": "01 · SERVICE EN SALLE",
-        "title": "Des clients servis sans attente",
-        "body": "Carte QR raffinée, commandes transmises instantanément au bar, plan de salle limpide et réservations confirmées en un clic."
+        "time": "07h30",
+        "tag": "OUVERTURE",
+        "title": "Vos stocks et votre équipe prêts avant le premier café",
+        "body": "Consultez en un coup d'œil vos alertes de stock bas, les présences du matin et les consignes de passation — zéro surprise au démarrage.",
+        "outcome": "Zéro rupture"
       },
       {
-        "tag": "02 · RENTABILITÉ",
-        "title": "Zéro gaspillage, marges visibles",
-        "body": "Alertes avant rupture de stock, suivi des pertes, fournisseurs centralisés et validation propriétaire avant chaque bon de commande."
+        "time": "10h00",
+        "tag": "COUP DE FEU",
+        "title": "Service fluide en salle grâce au Menu QR",
+        "body": "Vos clients parcourent la carte multilingue depuis leur table, les commandes arrivent directement au comptoir et chaque table reste claire.",
+        "outcome": "Service 2× plus fluide"
       },
       {
-        "tag": "03 · ÉQUIPE & LANGUES",
-        "title": "Naturel pour chaque collaborateur",
-        "body": "Plannings clairs, passations de service et interface fluide en français, anglais, arabe et darija marocaine dès le premier jour."
+        "time": "15h00",
+        "tag": "APPROVISIONNEMENT",
+        "title": "Fournisseurs synchronisés sous votre contrôle",
+        "body": "Validez vos bons de commande en un clic, suivez les livraisons attendues et archivez vos factures dans un espace strictement privé.",
+        "outcome": "100 % validé par vous"
       },
       {
-        "tag": "04 · CONFIDENTIALITÉ",
-        "title": "Un espace privé, sans matériel imposé",
-        "body": "Vos chiffres et recettes restent strictement les vôtres, accessibles depuis smartphone, tablette ou ordinateur."
+        "time": "22h00",
+        "tag": "CLÔTURE",
+        "title": "Vos chiffres et marges limpides chaque soir",
+        "body": "Ventes du jour, panier moyen, produits phares et comparaison de vos établissements calculés automatiquement sur vos vraies données.",
+        "outcome": "Marges exactes"
       }
     ]
   },
@@ -128,8 +136,8 @@
     "eyebrow": "PRÊT À TRANSFORMER VOTRE QUOTIDIEN ?",
     "title": "Offrez à votre café un pilotage à la hauteur de votre savoir-faire.",
     "subtitle": "Créez votre compte propriétaire en quelques instants, configurez votre carte et prenez les commandes de votre activité dès aujourd'hui.",
-    "primaryCta": "Créer mon café",
-    "secondaryCta": "Se connecter"
+    "primaryCta": "Ouvrir mon espace café",
+    "secondaryCta": "J'ai déjà un compte"
   },
   "assistantPreview": {
     "buttonLabel": "Conseiller de Gestion",
@@ -226,10 +234,12 @@
         ]
       },
       "start": {
-        "title": "Démarrer",
+        "title": "Accompagnement",
         "register": "Créer mon café",
         "login": "Connexion espace gérant",
         "contactTitle": "Accompagnement dédié",
+        "availability": "Équipe disponible 7j/7",
+        "contactSubtitle": "Un conseiller dédié vous accompagne pour la mise en place de votre carte, de votre équipe et de vos établissements.",
         "contactValue": "contact@aicafe-intelligence.ma"
       }
     },
@@ -238,7 +248,7 @@
       "Zéro matériel imposé",
       "FR · EN · العربية · الدارجة"
     ],
-    "rights": "© 2026 AI CAFÉ INTELLIGENCE — Conçu par Amine ADDAOU. Tous droits réservés."
+    "rights": "© 2026 AI CAFÉ INTELLIGENCE. Tous droits réservés."
   },
   "auth": {
     "loginLink": "Connexion",
@@ -253,16 +263,46 @@
       "email": "Adresse e-mail professionnelle",
       "phone": "Téléphone (optionnel)",
       "password": "Mot de passe",
+      "confirmPassword": "Confirmer le mot de passe",
       "passwordHint": "Min. 10 caractères avec majuscule, minuscule, chiffre et caractère spécial.",
+      "passwordMismatchError": "Les deux mots de passe ne correspondent pas.",
+      "passwordsMatchLabel": "Les mots de passe correspondent",
+      "strengthLabel": "Sécurité du mot de passe",
+      "strength": {
+        "weak": "Faible",
+        "fair": "Moyen",
+        "good": "Fort",
+        "strong": "Excellent"
+      },
+      "rules": {
+        "length": "10+ car.",
+        "upper": "Majuscule",
+        "lower": "Minuscule",
+        "digit": "Chiffre",
+        "special": "Symbole"
+      },
+      "steps": {
+        "account": "Création du compte propriétaire",
+        "verify": "Vérification de l'adresse e-mail",
+        "ready": "Espace prêt & sécurisé"
+      },
+      "securityFooter": "Chiffrement renforcé · Protection anti-intrusion · Confidentialité garantie",
+      "termsLabel": "J'accepte les conditions d'utilisation et la politique de confidentialité de la plateforme.",
+      "termsRequiredError": "Veuillez accepter les conditions d'utilisation pour créer votre compte.",
       "country": "Pays",
       "timezone": "Fuseau horaire",
       "submit": "Créer mon compte café",
       "haveAccount": "Déjà inscrit ?",
       "verifyTitle": "Vérifiez votre adresse e-mail",
-      "verifyBody": "Entrez le code de confirmation à usage unique pour activer votre compte.",
-      "verifyTokenLabel": "Code de vérification",
+      "verifyBody": "Un code de vérification unique a été préparé pour confirmer votre adresse.",
+      "verifyHint": "Code valable 60 minutes · usage unique",
+      "verifyTokenLabel": "Code de vérification e-mail",
       "verifySubmit": "Confirmer mon e-mail",
-      "verifiedContinue": "E-mail vérifié — Se connecter et configurer mon café"
+      "resendCode": "Renvoyer un nouveau code",
+      "codeResentSuccess": "Un nouveau code de vérification a été généré.",
+      "verifiedTitle": "Votre compte est activé !",
+      "verifiedSubtitle": "Connectez-vous maintenant pour configurer votre établissement en 3 minutes.",
+      "verifiedContinue": "E-mail vérifié avec succès"
     },
     "login": {
       "eyebrow": "ACCÈS PRIVÉ GÉRANT",
@@ -501,46 +541,50 @@
     "startCheckout": "Préparer le règlement"
   },
   "estimator": {
-    "badge": "SIMULATEUR PERSONNALISÉ",
-    "title": "Estimez l'impact sur votre café",
-    "subtitle": "Ajustez vos propres chiffres pour voir la formule adaptée et les modules recommandés.",
-    "branchesLabel": "Nombre d'établissements",
-    "ordersLabel": "Commandes par jour",
-    "priorityLabel": "Votre priorité numéro 1",
-    "priorities": {
-      "service": "Service rapide & Menu QR",
-      "stock": "Maîtriser les stocks & pertes",
+    "badge": "SIMULATEUR FINANCIER & OPÉRATIONNEL",
+    "title": "Estimez le potentiel réel de votre café",
+    "subtitle": "Saisissez vos chiffres d'activité pour calculer votre gain mensuel estimé en MAD et votre feuille de route 30 jours.",
+    "branchesLabel": "Établissements",
+    "ordersLabel": "Commandes / jour",
+    "ticketLabel": "Panier moyen",
+    "staffLabel": "Collaborateurs",
+    "challengesLabel": "Vos défis actuels (choisissez un ou plusieurs)",
+    "challenges": {
+      "waste": "Pertes & ruptures de stock",
+      "rush": "Attente aux heures de pointe",
       "loyalty": "Fidéliser mes clients",
-      "multi": "Piloter plusieurs cafés"
+      "margins": "Visibilité marges & multi-sites"
     },
-    "recommendedPlanLabel": "Configuration recommandée",
+    "roadmapTitle": "Votre plan d'action concret (30 premiers jours)",
+    "roadmap": {
+      "qrService": "Semaine 1 : Déploiement du Menu QR & suivi tables pour absorber le coup de feu.",
+      "menuSetup": "Semaine 1 : Publication de votre carte digitale et organisation des catégories.",
+      "stockControl": "Semaine 2 : Mise en place des seuils d'alerte café/lait et suivi des pertes.",
+      "supplierPortal": "Semaine 2 : Centralisation de vos fournisseurs et validation rapide des commandes.",
+      "loyaltyLaunch": "Semaine 3 : Activation des points fidélité et collecte d'avis clients.",
+      "marginReview": "Semaine 3 : Premier bilan complet ventes, panier moyen et marge nette par produit."
+    },
+    "resultsEyebrow": "PROJECTION PERSONNALISÉE",
     "tiers": {
       "solo": "Café Indépendant",
       "pro": "Établissement Avancé",
       "multi": "Réseau Multi-Cafés"
     },
-    "timeSavedLabel": "Temps gestion libéré (estimé)",
-    "weekUnit": "sem.",
-    "wasteImpactLabel": "Réduction pertes stock (cible)",
-    "modulesLabel": "Modules activés dès le 1er jour",
-    "modules": {
-      "qrMenu": "Menu Digital & QR",
-      "tables": "Plan de Salle & Tables",
-      "liveOrders": "Commandes en direct",
-      "teamShifts": "Équipe & Plannings",
-      "stockAlerts": "Alertes Stock Bas",
-      "suppliers": "Espace Fournisseurs",
-      "purchaseOrders": "Validation Achats",
-      "marginReports": "Suivi des Marges",
-      "loyaltyPoints": "Points Fidélité",
-      "guestReviews": "Avis Clients",
-      "offers": "Offres Ciblées",
-      "branchCompare": "Comparaison Cafés",
-      "stockTransfers": "Transferts Inter-Sites",
-      "advisor": "Conseiller de Gestion"
-    },
-    "disclaimer": "Estimation indicative calculée uniquement selon vos paramètres ci-dessus — zéro matériel imposé pour démarrer.",
+    "monthlyImpactLabel": "Valeur supplémentaire estimée / mois",
+    "annualImpactLabel": "Projection annuelle",
+    "monthlyRevenueLabel": "CA mensuel estimé",
+    "leverWaste": "Économies pertes & achats stock",
+    "leverWasteSub": "Réduction ciblée sur base 32 % coût matières",
+    "leverBasket": "Hausse panier moyen (Menu QR)",
+    "leverBasketSub": "Options, tailles & suggestions en salle",
+    "leverHours": "Temps de gestion libéré",
+    "leverHoursSub": "Inventaires, plannings & clôtures simplifiés",
+    "monthUnit": "mois",
+    "yearUnit": "an",
+    "copySummary": "Copier mon bilan",
+    "copied": "Bilan copié",
+    "disclaimer": "Projection indicative calculée en direct à partir de vos propres paramètres ci-contre. Résultats variables selon votre exploitation ; zéro matériel requis.",
     "close": "Fermer",
-    "ctaStart": "Créer mon café avec cette configuration"
+    "ctaStart": "Ouvrir mon compte"
   }
 }

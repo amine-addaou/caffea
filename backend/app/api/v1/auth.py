@@ -24,6 +24,8 @@ from app.schemas.phase2 import (
     PasswordResetRequestResponse,
     RegisterRequest,
     RegisterResponse,
+    ResendVerificationRequest,
+    ResendVerificationResponse,
     StepUpRequest,
     StepUpResponse,
     SwitchOrganizationRequest,
@@ -95,8 +97,48 @@ async def register(
 @router.post("/verify-email", status_code=status.HTTP_200_OK)
 async def verify_email(payload: VerifyEmailRequest, request: Request) -> dict[str, str]:
     ip, ua = extract_client_meta(request)
+    allowed, _ = await get_rate_limiter().check_and_increment(
+        key=f"verify-email:{ip or 'unknown'}",
+        limit=15,
+        window_seconds=300,
+    )
+    if not allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            title="Too Many Attempts",
+            detail="Too many verification attempts. Please wait a few minutes.",
+            status_code=429,
+        )
     await auth_service.verify_email_token(payload.token, ip_address=ip, user_agent=ua)
     return {"status": "verified"}
+
+
+@router.post(
+    "/verify-email/resend",
+    response_model=ResendVerificationResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def resend_verification_email(
+    payload: ResendVerificationRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> ResendVerificationResponse:
+    ip, ua = extract_client_meta(request)
+    allowed, _ = await get_rate_limiter().check_and_increment(
+        key=f"verify-resend:{ip or 'unknown'}:{str(payload.email).lower()}",
+        limit=5,
+        window_seconds=300,
+    )
+    if not allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            title="Too Many Requests",
+            detail="Please wait before requesting another verification code.",
+            status_code=429,
+        )
+    return await auth_service.resend_verification_email(
+        str(payload.email), settings=settings, ip_address=ip, user_agent=ua
+    )
 
 
 @router.post("/login", response_model=LoginResponse)

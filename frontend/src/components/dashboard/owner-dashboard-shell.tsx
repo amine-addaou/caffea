@@ -401,7 +401,7 @@ export function OwnerDashboardShell() {
                 {backendOnline ? t("backendOnline") : t("backendOffline")}
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground">{tBrand("author")}</p>
+            <p className="text-[11px] text-muted-foreground">{tBrand("shortName")}</p>
           </div>
         </div>
       </aside>

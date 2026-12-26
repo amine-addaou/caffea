@@ -24,6 +24,7 @@ from app.schemas.phase2 import (
     PasswordResetRequestResponse,
     RegisterRequest,
     RegisterResponse,
+    ResendVerificationResponse,
     StepUpRequest,
     StepUpResponse,
     UserProfileResponse,
@@ -164,6 +165,62 @@ async def verify_email_token(
             ip_address=ip_address,
             user_agent=user_agent,
         )
+
+
+async def resend_verification_email(
+    email: str,
+    *,
+    settings: Settings,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> ResendVerificationResponse:
+    """Re-issue a single-use email verification token without leaking account existence."""
+    normalized_email = _normalize_email(email)
+    now = datetime.now(UTC)
+    dev_token: str | None = None
+
+    async with db_session() as db:
+        user = (
+            await db.execute(select(User).where(User.email == normalized_email))
+        ).scalar_one_or_none()
+        if user is not None and user.is_active and user.email_verified_at is None:
+            await db.execute(
+                update(AuthToken)
+                .where(
+                    AuthToken.user_id == user.id,
+                    AuthToken.purpose == "email_verification",
+                    AuthToken.used_at.is_(None),
+                )
+                .values(used_at=now)
+            )
+            raw_token = generate_opaque_token(32)
+            db.add(
+                AuthToken(
+                    user_id=user.id,
+                    purpose="email_verification",
+                    token_hash=hash_token(raw_token),
+                    expires_at=now + timedelta(minutes=60),
+                )
+            )
+            await record_audit_event(
+                db,
+                action="auth.verification_resent",
+                resource_type="user",
+                resource_id=str(user.id),
+                actor_user_id=user.id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            if settings.app_env in ("development", "test"):
+                dev_token = raw_token
+
+    return ResendVerificationResponse(
+        message=(
+            "If an unverified account matches this email, "
+            "a fresh verification code has been issued."
+        ),
+        dev_verification_token=dev_token,
+    )
 
 
 async def login_user(

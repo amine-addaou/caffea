@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.core.config import SupportedLocale
 
@@ -21,10 +21,12 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     phone_number: str | None = Field(default=None, max_length=40)
     password: str = Field(min_length=10, max_length=128)
+    password_confirm: str | None = Field(default=None, max_length=128)
     preferred_ui_locale: SupportedLocale = "fr"
     preferred_ai_locale: SupportedLocale = "fr"
     country: str = Field(default="MA", min_length=2, max_length=2)
     timezone: str = Field(default="Africa/Casablanca", min_length=2, max_length=64)
+    website: str | None = Field(default=None, max_length=128)
 
     @field_validator("full_name")
     @classmethod
@@ -38,6 +40,23 @@ class RegisterRequest(BaseModel):
     @classmethod
     def _upper_country(cls, v: str) -> str:
         return v.upper()
+
+    @model_validator(mode="after")
+    def _validate_security_checks(self) -> RegisterRequest:
+        if self.website and self.website.strip():
+            raise ValueError("Automated registration rejected.")
+        if self.password_confirm is not None and self.password != self.password_confirm:
+            raise ValueError("Passwords do not match.")
+        return self
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class ResendVerificationResponse(BaseModel):
+    message: str
+    dev_verification_token: str | None = None
 
 
 class RegisterResponse(BaseModel):

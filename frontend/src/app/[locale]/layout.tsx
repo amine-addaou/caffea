@@ -46,7 +46,7 @@ export const metadata: Metadata = {
     template: "%s | AI CAFÉ INTELLIGENCE",
   },
   description:
-    "Intelligent, modular, multi-tenant SaaS operating platform for cafés and hospitality businesses. Official project author: Amine ADDAOU.",
+    "Plateforme tout-en-un de gestion, pilotage, menus QR, stocks et fidélisation pour cafés et maisons d'hospitalité.",
   authors: [{ name: "Amine ADDAOU" }],
   creator: "Amine ADDAOU",
 };

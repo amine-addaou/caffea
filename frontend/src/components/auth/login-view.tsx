@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/ui/brand-logo";
@@ -27,6 +27,7 @@ export function LoginView() {
   const [mode, setMode] = React.useState<"login" | "reset">("login");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
   const [mfaRequired, setMfaRequired] = React.useState(false);
   const [mfaCode, setMfaCode] = React.useState("");
 
@@ -117,9 +118,9 @@ export function LoginView() {
           fill
           priority
           sizes="45vw"
-          className="object-cover object-center opacity-75 rtl:-scale-x-100"
+          className="animate-ken-burns object-cover object-center opacity-80 rtl:-scale-x-100"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-olive-deep/95 via-olive/55 to-olive-deep/70" />
+        <div className="absolute inset-0 bg-linear-to-t from-olive-deep/96 via-olive/60 to-olive-deep/75" />
 
         <div className="relative z-10">
           <Link href="/">
@@ -136,8 +137,8 @@ export function LoginView() {
           </h2>
           <p className="text-sm leading-relaxed text-cream/80">{t("subtitle")}</p>
           <div className="flex items-center gap-2 text-xs text-cream/70 pt-2">
-            <ShieldCheck className="h-4 w-4 text-brass-soft" aria-hidden="true" />
-            <span>{tBrand("author")}</span>
+            <Lock className="h-3.5 w-3.5 text-brass-soft" aria-hidden="true" />
+            <span>{tBrand("tagline")}</span>
           </div>
         </div>
       </div>
@@ -193,14 +194,29 @@ export function LoginView() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="owner@cafe.ma"
               />
-              <Input
-                label={t("password")}
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  label={t("password")}
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="pe-11"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute end-3 top-[34px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
               {mfaRequired ? (
                 <Input
                   label={t("mfaLabel")}
@@ -288,7 +304,7 @@ export function LoginView() {
         </div>
 
         <div className="text-center text-xs text-muted-foreground">
-          {tBrand("author")}
+          © 2026 {tBrand("name")}
         </div>
       </div>
     </div>

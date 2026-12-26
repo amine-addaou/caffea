@@ -195,3 +195,86 @@ async def test_repeated_failed_logins_trigger_lockout(api_client: AsyncClient) -
     )
     assert locked.status_code == 429
     assert locked.json()["code"] == "account_temporarily_locked"
+
+
+@requires_live_pg
+async def test_registration_security_guards_and_resend_verification(
+    api_client: AsyncClient,
+) -> None:
+    email = _unique_email("resend")
+    password = "CafeOwner!Secure2026"
+
+    # 1. Password confirmation mismatch rejected
+    mismatch = await api_client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Karim Owner",
+            "email": email,
+            "password": password,
+            "password_confirm": "DifferentPass!2026",
+        },
+    )
+    assert mismatch.status_code == 422
+
+    # 2. Anti-bot honeypot filled rejected
+    bot = await api_client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Bot Account",
+            "email": email,
+            "password": password,
+            "password_confirm": password,
+            "website": "https://spam.example",
+        },
+    )
+    assert bot.status_code == 422
+
+    # 3. Valid registration with matching confirmation
+    reg = await api_client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Karim Owner",
+            "email": email,
+            "password": password,
+            "password_confirm": password,
+            "preferred_ui_locale": "fr",
+            "country": "MA",
+            "timezone": "Africa/Casablanca",
+        },
+    )
+    assert reg.status_code == 201
+    token_1 = reg.json()["dev_verification_token"]
+    assert token_1
+
+    # 4. Resend invalidates previous unused token and mints a fresh one
+    resend = await api_client.post(
+        "/api/v1/auth/verify-email/resend",
+        json={"email": email},
+    )
+    assert resend.status_code == 200
+    token_2 = resend.json()["dev_verification_token"]
+    assert token_2
+    assert token_2 != token_1
+
+    # Prior token must be rejected now
+    old_verify = await api_client.post("/api/v1/auth/verify-email", json={"token": token_1})
+    assert old_verify.status_code == 400
+
+    # Fresh token succeeds
+    new_verify = await api_client.post("/api/v1/auth/verify-email", json={"token": token_2})
+    assert new_verify.status_code == 200
+
+    # 5. Resending for already-verified or unknown email leaks nothing (zero enumeration)
+    resend_verified = await api_client.post(
+        "/api/v1/auth/verify-email/resend",
+        json={"email": email},
+    )
+    assert resend_verified.status_code == 200
+    assert resend_verified.json()["dev_verification_token"] is None
+
+    resend_unknown = await api_client.post(
+        "/api/v1/auth/verify-email/resend",
+        json={"email": "unknown-owner@cafe-test.ma"},
+    )
+    assert resend_unknown.status_code == 200
+    assert resend_unknown.json()["dev_verification_token"] is None

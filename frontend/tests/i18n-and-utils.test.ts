@@ -34,10 +34,11 @@ describe("Multilingual routing & RTL rules", () => {
     );
   });
 
-  it("attributes official project author Amine ADDAOU across all locales", () => {
+  it("keeps commercial footer branding clean across all locales without exposing creator name publicly", () => {
     for (const dict of [fr, en, ar, ary]) {
-      expect(dict.brand.author).toContain("Amine ADDAOU");
-      expect(dict.footer.rights).toContain("Amine ADDAOU");
+      expect(dict.footer.rights).toContain("AI CAFÉ INTELLIGENCE");
+      expect(dict.footer.rights).not.toContain("Amine ADDAOU");
+      expect(dict.brand.author).not.toContain("Amine ADDAOU");
     }
   });
 

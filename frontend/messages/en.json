@@ -3,7 +3,7 @@
     "name": "AI CAFÉ INTELLIGENCE",
     "shortName": "Café Intelligence",
     "tagline": "The refined operating platform for effortless, profitable cafés",
-    "author": "Authored by Amine ADDAOU"
+    "author": "Modern hospitality management platform"
   },
   "nav": {
     "platform": "Home",
@@ -32,7 +32,7 @@
       "headlineLine1": "EVERY CUP,",
       "headlineLine2": "EVERY MARGIN CLEAR.",
       "description": "Track real-time sales, spot your best-performing drinks, prevent stockouts before rush hour, and approve supplier orders in a single tap. You stay 100% in command of every decision.",
-      "cta": "Get Started Today",
+      "cta": "Simulate My Margins",
       "highlights": [
         {
           "title": "Live margins & sales",
@@ -57,7 +57,7 @@
       "headlineLine1": "DESIGNED TO",
       "headlineLine2": "GROW WITH YOU.",
       "description": "Activate only what your café needs today, then unlock multi-branch management, dedicated supplier access, or optional footfall insights as your brand expands.",
-      "cta": "Create Owner Account",
+      "cta": "Estimate this setup's impact",
       "profiles": {
         "solo": {
           "label": "Independent Café",
@@ -96,31 +96,39 @@
     }
   },
   "pillars": {
-    "eyebrow": "BUILT FOR STANDOUT HOSPITALITY",
-    "titleLine1": "Crafted for cafés",
-    "titleLine2": "that refuse ordinary.",
-    "title": "Crafted for cafés that refuse ordinary.",
-    "subtitle": "Pair the warmth of five-star table service with calm financial clarity — in French, English, Arabic, and Moroccan Darija.",
+    "eyebrow": "A CALM DAY IN YOUR CAFÉ",
+    "titleLine1": "From morning open",
+    "titleLine2": "to evening close.",
+    "title": "From morning open to evening close.",
+    "subtitle": "See how every moment of service becomes smoother, faster, and more profitable — without disrupting how your team works.",
     "items": [
       {
-        "tag": "01 · GUEST SERVICE",
-        "title": "Effortless service, zero friction",
-        "body": "Refined QR menus, instant bar order tickets, clear floor plans, and one-tap reservation confirmations."
+        "time": "07:30",
+        "tag": "OPENING",
+        "title": "Stock & team ready before the first espresso",
+        "body": "Review low-stock alerts, morning shift check-ins, and opening handover notes at a glance — zero surprises before doors open.",
+        "outcome": "Zero stockouts"
       },
       {
-        "tag": "02 · PROFITABILITY",
-        "title": "Less waste, crystal-clear margins",
-        "body": "Early low-stock alerts, waste tracking, centralized suppliers, and mandatory owner approval on every order."
+        "time": "10:00",
+        "tag": "MORNING RUSH",
+        "title": "Effortless table flow with QR ordering",
+        "body": "Guests browse your multilingual menu from their table, orders arrive instantly at the bar, and every table status stays crystal clear.",
+        "outcome": "2× smoother service"
       },
       {
-        "tag": "03 · TEAM & LANGUAGES",
-        "title": "Natural for every team member",
-        "body": "Organized shifts, smooth handovers, and native fluency in French, English, Arabic, and Moroccan Darija."
+        "time": "15:00",
+        "tag": "PROCUREMENT",
+        "title": "Suppliers aligned under your control",
+        "body": "Approve purchase orders with one tap, track incoming deliveries, and archive invoices inside your strictly private space.",
+        "outcome": "100% owner-approved"
       },
       {
-        "tag": "04 · PRIVACY & FREEDOM",
-        "title": "Strictly private, zero forced gear",
-        "body": "Your café records stay exclusively yours, accessible on any phone, tablet, or laptop from day one."
+        "time": "22:00",
+        "tag": "CLOSING",
+        "title": "Exact sales & margins every single night",
+        "body": "Daily revenue, average basket, top drinks, and multi-branch performance computed automatically from your real café records.",
+        "outcome": "Clear margins"
       }
     ]
   },
@@ -128,8 +136,8 @@
     "eyebrow": "READY TO ELEVATE YOUR CAFÉ?",
     "title": "Give your hospitality business the command center it deserves.",
     "subtitle": "Open your private owner account in minutes, publish your digital menu, and take calm control of daily operations.",
-    "primaryCta": "Create My Café",
-    "secondaryCta": "Sign In"
+    "primaryCta": "Open My Café Space",
+    "secondaryCta": "I Already Have an Account"
   },
   "assistantPreview": {
     "buttonLabel": "Management Advisor",
@@ -226,10 +234,12 @@
         ]
       },
       "start": {
-        "title": "Get Started",
+        "title": "Support",
         "register": "Create My Café",
         "login": "Owner Sign In",
-        "contactTitle": "Dedicated Support",
+        "contactTitle": "Dedicated Concierge",
+        "availability": "Available 7 days a week",
+        "contactSubtitle": "Our hospitality onboarding team helps you set up your menu, staff roles, and multi-branch workspace.",
         "contactValue": "contact@aicafe-intelligence.ma"
       }
     },
@@ -238,7 +248,7 @@
       "Zero forced hardware",
       "FR · EN · العربية · الدارجة"
     ],
-    "rights": "© 2026 AI CAFÉ INTELLIGENCE — Authored by Amine ADDAOU. All rights reserved."
+    "rights": "© 2026 AI CAFÉ INTELLIGENCE. All rights reserved."
   },
   "auth": {
     "loginLink": "Sign In",
@@ -253,16 +263,46 @@
       "email": "Work email",
       "phone": "Phone number (optional)",
       "password": "Password",
+      "confirmPassword": "Confirm password",
       "passwordHint": "Min. 10 characters with uppercase, lowercase, digit, and special character.",
+      "passwordMismatchError": "Passwords do not match.",
+      "passwordsMatchLabel": "Passwords match",
+      "strengthLabel": "Password strength",
+      "strength": {
+        "weak": "Weak",
+        "fair": "Fair",
+        "good": "Strong",
+        "strong": "Excellent"
+      },
+      "rules": {
+        "length": "10+ chars",
+        "upper": "Uppercase",
+        "lower": "Lowercase",
+        "digit": "Number",
+        "special": "Symbol"
+      },
+      "steps": {
+        "account": "Create owner account",
+        "verify": "Verify email address",
+        "ready": "Protected space ready"
+      },
+      "securityFooter": "Strong encryption · Anti-intrusion protection · Strict privacy",
+      "termsLabel": "I agree to the Terms of Service and Privacy Policy.",
+      "termsRequiredError": "Please accept the Terms of Service to create your account.",
       "country": "Country",
       "timezone": "Time zone",
       "submit": "Create my café account",
       "haveAccount": "Already have an account?",
       "verifyTitle": "Verify your email address",
-      "verifyBody": "Enter your single-use confirmation code to activate your account.",
-      "verifyTokenLabel": "Verification code",
+      "verifyBody": "A single-use verification code has been prepared to confirm your address.",
+      "verifyHint": "Valid for 60 minutes · single use",
+      "verifyTokenLabel": "Email verification code",
       "verifySubmit": "Verify email",
-      "verifiedContinue": "Email verified — Sign in and launch setup"
+      "resendCode": "Send a new code",
+      "codeResentSuccess": "A fresh verification code has been issued.",
+      "verifiedTitle": "Your account is active!",
+      "verifiedSubtitle": "Sign in now to finish setting up your café in 3 minutes.",
+      "verifiedContinue": "Email verified successfully"
     },
     "login": {
       "eyebrow": "PRIVATE OWNER ACCESS",
@@ -501,46 +541,50 @@
     "startCheckout": "Prepare Payment"
   },
   "estimator": {
-    "badge": "PERSONALIZED ESTIMATOR",
-    "title": "Estimate the impact on your café",
-    "subtitle": "Adjust your own numbers to discover the ideal setup and active modules for your business.",
-    "branchesLabel": "Number of locations",
-    "ordersLabel": "Orders per day",
-    "priorityLabel": "Your #1 priority",
-    "priorities": {
-      "service": "Faster service & QR Menu",
-      "stock": "Control stock & cut waste",
-      "loyalty": "Grow repeat regulars",
-      "multi": "Oversee multiple cafés"
+    "badge": "FINANCIAL & OPERATIONAL SIMULATOR",
+    "title": "Estimate your café's real potential",
+    "subtitle": "Adjust your real numbers to calculate estimated monthly MAD gains and a tailored 30-day launch plan.",
+    "branchesLabel": "Locations",
+    "ordersLabel": "Orders / day",
+    "ticketLabel": "Average basket",
+    "staffLabel": "Team members",
+    "challengesLabel": "Your main challenges (select one or more)",
+    "challenges": {
+      "waste": "Stock waste & shortages",
+      "rush": "Rush-hour wait times",
+      "loyalty": "Bringing guests back",
+      "margins": "Margin & multi-site clarity"
     },
-    "recommendedPlanLabel": "Recommended setup",
+    "roadmapTitle": "Your tailored 30-day action plan",
+    "roadmap": {
+      "qrService": "Week 1: Launch QR Menu & live floor tables to smooth peak service.",
+      "menuSetup": "Week 1: Publish your multilingual digital menu and organized categories.",
+      "stockControl": "Week 2: Configure coffee/milk stock alerts and daily waste tracking.",
+      "supplierPortal": "Week 2: Centralize suppliers and one-tap purchase order approvals.",
+      "loyaltyLaunch": "Week 3: Turn on loyalty points and guest review collection.",
+      "marginReview": "Week 3: First full breakdown of revenue, basket size, and net margin."
+    },
+    "resultsEyebrow": "TAILORED PROJECTION",
     "tiers": {
       "solo": "Independent Café",
       "pro": "Growing Café",
       "multi": "Multi-Branch Group"
     },
-    "timeSavedLabel": "Admin time saved (est.)",
-    "weekUnit": "wk",
-    "wasteImpactLabel": "Stock waste reduction (goal)",
-    "modulesLabel": "Key modules ready on day one",
-    "modules": {
-      "qrMenu": "Digital Menu & QR",
-      "tables": "Floor Plan & Tables",
-      "liveOrders": "Live Order Queue",
-      "teamShifts": "Team & Shifts",
-      "stockAlerts": "Low-Stock Alerts",
-      "suppliers": "Supplier Space",
-      "purchaseOrders": "Purchase Approvals",
-      "marginReports": "Margin Tracking",
-      "loyaltyPoints": "Loyalty Points",
-      "guestReviews": "Guest Feedback",
-      "offers": "Opt-In Offers",
-      "branchCompare": "Branch Comparison",
-      "stockTransfers": "Inter-Branch Transfers",
-      "advisor": "Management Advisor"
-    },
-    "disclaimer": "Indicative estimate computed purely from your inputs above — zero hardware required to launch.",
+    "monthlyImpactLabel": "Estimated monthly value upside",
+    "annualImpactLabel": "Annual projection",
+    "monthlyRevenueLabel": "Est. monthly revenue",
+    "leverWaste": "Waste & purchasing savings",
+    "leverWasteSub": "Targeted reduction on 32% ingredient cost base",
+    "leverBasket": "Higher basket size (QR Menu)",
+    "leverBasketSub": "Options, sizes & table-side suggestions",
+    "leverHours": "Management hours freed",
+    "leverHoursSub": "Streamlined inventory, shifts & daily close",
+    "monthUnit": "mo",
+    "yearUnit": "yr",
+    "copySummary": "Copy my report",
+    "copied": "Report copied",
+    "disclaimer": "Indicative projection calculated live strictly from your inputs above. Actual results vary by venue; zero hardware required.",
     "close": "Close",
-    "ctaStart": "Create my café with this setup"
+    "ctaStart": "Open My Account"
   }
 }
