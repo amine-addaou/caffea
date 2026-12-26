@@ -17,7 +17,7 @@ jobs:
     name: Quality & Security Gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Block any committed .env or private key files
         run: |
@@ -66,7 +66,7 @@ jobs:
     needs: quality-gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check DATABASE_MIGRATION_URL secret
         id: check_db
@@ -101,7 +101,7 @@ jobs:
     needs: [quality-gate, migrate-neon]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check VERCEL_TOKEN secret
         id: check_vercel
