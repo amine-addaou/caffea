@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
+import Image from "next/image";
+import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowRight,
   BarChart3,
@@ -10,16 +11,20 @@ import {
   Building2,
   CalendarClock,
   Camera,
+  Check,
+  CheckCircle2,
   Clock,
   CreditCard,
   HeartHandshake,
-  KeyRound,
   LogOut,
   Menu,
   MessageSquareText,
   Plus,
   QrCode,
+  Search,
   ShieldCheck,
+  Sparkles,
+  UserCircle2,
   Users,
   Workflow,
   Wrench,
@@ -41,7 +46,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
   ApiClientError,
-  confirmMfa,
   createBranch,
   fetchAnalyticsOverview,
   fetchAuditLogs,
@@ -51,14 +55,12 @@ import {
   fetchCurrentOrganization,
   fetchFinancialSummary,
   logoutUser,
-  setupMfa,
   switchOrganization,
   type AnalyticsOverviewData,
   type AuditLogEntry,
   type AuthMeResponse,
   type BranchData,
   type FinancialSummaryData,
-  type MfaSetupData,
   type OrganizationData,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -71,16 +73,61 @@ const RevenueChart = dynamic(
   }
 );
 
+function getInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const first = parts[0] ?? "";
+  const last = parts[parts.length - 1] ?? "";
+  if (!first) return "AC";
+  if (parts.length === 1) return first.slice(0, 2).toUpperCase();
+  return `${first[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
+}
+
+type DashboardNavKey =
+  | "overview"
+  | "analytics"
+  | "advisor"
+  | "menu"
+  | "tables"
+  | "customers"
+  | "inventory"
+  | "employees"
+  | "workforce"
+  | "equipment"
+  | "automation"
+  | "vision"
+  | "billing"
+  | "profile";
+
+interface DashboardNavItem {
+  key: DashboardNavKey;
+  icon: typeof BarChart3;
+  href: string;
+  active: boolean;
+  badge: string | null;
+}
+
+interface DashboardNavGroup {
+  groupKey: "pilotage" | "service" | "operations" | "account";
+  items: DashboardNavItem[];
+}
+
 export function OwnerDashboardShell() {
   const t = useTranslations("dashboard");
   const tAuth = useTranslations("auth");
   const tBrand = useTranslations("brand");
+  const locale = useLocale();
   const router = useRouter();
 
   const [authChecked, setAuthChecked] = React.useState(false);
   const [branch, setBranch] = React.useState<string>("all");
   const [backendOnline, setBackendOnline] = React.useState<boolean | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
+  const [commandOpen, setCommandOpen] = React.useState(false);
+  const [commandQuery, setCommandQuery] = React.useState("");
+  const [checklistHidden, setChecklistHidden] = React.useState(false);
 
   const [authMe, setAuthMe] = React.useState<AuthMeResponse | null>(null);
   const [org, setOrg] = React.useState<OrganizationData | null>(null);
@@ -94,13 +141,25 @@ export function OwnerDashboardShell() {
   const [newBranchCode, setNewBranchCode] = React.useState("");
   const [newBranchCity, setNewBranchCity] = React.useState("");
 
-  const [mfaSetup, setMfaSetup] = React.useState<MfaSetupData | null>(null);
-  const [mfaCode, setMfaCode] = React.useState("");
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   const [refreshTick, setRefreshTick] = React.useState(0);
   const triggerRefresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K for Quick-Command Launcher
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setCommandOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -164,7 +223,6 @@ export function OwnerDashboardShell() {
         }
       } catch {
         if (!active) return;
-        // Strict authentication gate: never show fake demo data to unauthenticated visitors
         setAuthMe(null);
         router.replace("/login");
       }
@@ -219,31 +277,6 @@ export function OwnerDashboardShell() {
     }
   };
 
-  const handleStartMfa = async () => {
-    setActionError(null);
-    try {
-      const data = await setupMfa();
-      setMfaSetup(data);
-    } catch (err) {
-      setActionError(err instanceof ApiClientError ? err.detail : "Unable to start MFA setup.");
-    }
-  };
-
-  const handleConfirmMfa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setActionError(null);
-    try {
-      await confirmMfa(mfaCode);
-      setMfaSetup(null);
-      setMfaCode("");
-      setActionMessage("Double protection activée sur votre compte.");
-      triggerRefresh();
-    } catch (err) {
-      setActionError(err instanceof ApiClientError ? err.detail : "Invalid verification code.");
-    }
-  };
-
-  // Show clean branded loading state while verifying session (zero demo flash!)
   if (!authChecked || !authMe) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-6">
@@ -254,33 +287,99 @@ export function OwnerDashboardShell() {
     );
   }
 
-  const navLinks = [
-    { key: "overview", icon: BarChart3, href: "/dashboard" as const, active: true, badge: null },
-    { key: "menu", icon: QrCode, href: "/operations" as const, active: false, badge: null },
+  // Categorized, Crystal-Clear Hospitality Navigation Groups
+  const navGroups: DashboardNavGroup[] = [
     {
-      key: "tables",
-      icon: CalendarClock,
-      href: "/operations?tab=tablesQr" as const,
-      active: false,
-      badge: null,
+      groupKey: "pilotage",
+      items: [
+        { key: "overview", icon: BarChart3, href: "/dashboard", active: true, badge: null },
+        { key: "analytics", icon: BarChart3, href: "/analytics", active: false, badge: null },
+        { key: "advisor", icon: MessageSquareText, href: "/assistant", active: false, badge: null },
+      ],
     },
-    { key: "inventory", icon: Boxes, href: "/inventory" as const, active: false, badge: null },
-    { key: "employees", icon: Users, href: "/employees" as const, active: false, badge: null },
-    { key: "workforce", icon: Clock, href: "/workforce" as const, active: false, badge: null },
-    { key: "equipment", icon: Wrench, href: "/equipment" as const, active: false, badge: null },
-    { key: "analytics", icon: BarChart3, href: "/analytics" as const, active: false, badge: null },
-    { key: "advisor", icon: MessageSquareText, href: "/assistant" as const, active: false, badge: null },
-    { key: "automation", icon: Workflow, href: "/automations" as const, active: false, badge: null },
-    { key: "customers", icon: HeartHandshake, href: "/customers" as const, active: false, badge: null },
     {
-      key: "vision",
-      icon: Camera,
-      href: "/vision" as const,
-      active: false,
-      badge: t("nav.visionOptional"),
+      groupKey: "service",
+      items: [
+        { key: "menu", icon: QrCode, href: "/operations", active: false, badge: null },
+        {
+          key: "tables",
+          icon: CalendarClock,
+          href: "/operations?tab=tablesQr",
+          active: false,
+          badge: null,
+        },
+        { key: "customers", icon: HeartHandshake, href: "/customers", active: false, badge: null },
+      ],
     },
-    { key: "billing", icon: CreditCard, href: "/billing" as const, active: false, badge: null },
-  ] as const;
+    {
+      groupKey: "operations",
+      items: [
+        { key: "inventory", icon: Boxes, href: "/inventory", active: false, badge: null },
+        { key: "employees", icon: Users, href: "/employees", active: false, badge: null },
+        { key: "workforce", icon: Clock, href: "/workforce", active: false, badge: null },
+        { key: "equipment", icon: Wrench, href: "/equipment", active: false, badge: null },
+      ],
+    },
+    {
+      groupKey: "account",
+      items: [
+        { key: "automation", icon: Workflow, href: "/automations", active: false, badge: null },
+        {
+          key: "vision",
+          icon: Camera,
+          href: "/vision",
+          active: false,
+          badge: t("nav.visionOptional"),
+        },
+        { key: "billing", icon: CreditCard, href: "/billing", active: false, badge: null },
+        { key: "profile", icon: UserCircle2, href: "/profile", active: false, badge: null },
+      ],
+    },
+  ];
+
+  const allNavItems = navGroups.flatMap((g) => g.items);
+  const filteredCommands = allNavItems.filter((item) =>
+    t(`nav.${item.key}`).toLowerCase().includes(commandQuery.trim().toLowerCase())
+  );
+
+  // Dynamic Greeting & Today's Date
+  const hour = new Date().getHours();
+  const greetingKey = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+  const firstName = authMe.user.full_name.trim().split(/\s+/)[0] || authMe.user.full_name;
+  const formattedDate = new Intl.DateTimeFormat(
+    locale === "en" ? "en-US" : locale === "ar" || locale === "ary" ? "ar-MA" : "fr-FR",
+    { weekday: "long", day: "numeric", month: "long" }
+  ).format(new Date());
+
+  // Guided 4-Step Launch Checklist (live backend state)
+  const setupSteps = [
+    {
+      id: "verified",
+      done: authMe.user.email_verified,
+      label: t("checklist.stepVerified"),
+      href: "/profile" as const,
+    },
+    {
+      id: "cafe",
+      done: org !== null && branches.length > 0,
+      label: t("checklist.stepCafe"),
+      href: "/onboarding" as const,
+    },
+    {
+      id: "menu",
+      done: (liveOverview?.orders_count ?? 0) > 0,
+      label: t("checklist.stepMenu"),
+      href: "/operations" as const,
+    },
+    {
+      id: "mfa",
+      done: authMe.user.mfa_enabled,
+      label: t("checklist.stepMfa"),
+      href: "/profile" as const,
+    },
+  ];
+  const completedStepsCount = setupSteps.filter((s) => s.done).length;
+  const setupProgressPct = Math.round((completedStepsCount / setupSteps.length) * 100);
 
   const currency = liveOverview?.provenance.currency ?? org?.currency ?? "MAD";
   const kpiCards = [
@@ -289,18 +388,21 @@ export function OwnerDashboardShell() {
       value: `${liveOverview?.total_revenue ?? "0.00"} ${currency}`,
       sub: `${liveOverview?.qr_orders_count ?? 0} QR`,
       badgeVariant: "sage" as const,
+      delayClass: "animate-hero-enter",
     },
     {
       key: "orders" as const,
       value: String(liveOverview?.orders_count ?? 0),
       sub: `${liveOverview?.completed_orders_count ?? 0} ✓`,
       badgeVariant: "sage" as const,
+      delayClass: "animate-hero-enter-delay-1",
     },
     {
       key: "basket" as const,
       value: `${liveOverview?.average_basket ?? "0.00"} ${currency}`,
       sub: `${branches.length} ${branches.length > 1 ? "sites" : "site"}`,
       badgeVariant: "sage" as const,
+      delayClass: "animate-hero-enter-delay-2",
     },
     {
       key: "margin" as const,
@@ -313,50 +415,60 @@ export function OwnerDashboardShell() {
         ? `${liveFinancial.estimated_operating_margin_amount} ${currency}`
         : "—",
       badgeVariant: "brass" as const,
+      delayClass: "animate-hero-enter-delay-3",
     },
   ];
 
+  const initials = getInitials(authMe.user.full_name);
+
   const renderSidebarNav = () => (
-    <nav aria-label="Navigation principale" className="space-y-1">
-      {navLinks.map((item) => {
-        const Icon = item.icon;
-        return (
-          <Link
-            key={item.key}
-            href={item.href}
-            onClick={() => setMobileNavOpen(false)}
-            className={cn(
-              "group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-all duration-200",
-              item.active
-                ? "bg-espresso text-cream font-semibold shadow-sm"
-                : "text-foreground/85 hover:bg-muted/80 hover:text-foreground hover:translate-x-0.5 rtl:hover:-translate-x-0.5"
-            )}
-          >
-            <span className="flex items-center gap-2.5">
-              <Icon
+    <nav aria-label="Navigation principale" className="space-y-5">
+      {navGroups.map((group) => (
+        <div key={group.groupKey} className="space-y-1">
+          <p className="px-3 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-primary/75">
+            {t(`navGroups.${group.groupKey}`)}
+          </p>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.key}
+                href={item.href}
+                onClick={() => setMobileNavOpen(false)}
                 className={cn(
-                  "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110",
-                  item.active ? "text-brass-soft" : "text-primary/80"
+                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2 text-sm transition-all duration-200",
+                  item.active
+                    ? "bg-linear-to-r from-espresso to-[#5C2111] text-cream font-semibold shadow-sm"
+                    : "text-foreground/85 hover:bg-muted/80 hover:text-foreground hover:translate-x-0.5 rtl:hover:-translate-x-0.5"
                 )}
-                aria-hidden="true"
-              />
-              <span>{t(`nav.${item.key}`)}</span>
-            </span>
-            {item.badge ? (
-              <Badge variant="outline" className="text-[10px]">
-                {item.badge}
-              </Badge>
-            ) : null}
-          </Link>
-        );
-      })}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={cn(
+                      "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110",
+                      item.active ? "text-brass-soft" : "text-primary/80"
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{t(`nav.${item.key}`)}</span>
+                </span>
+                {item.badge ? (
+                  <Badge variant="outline" className="text-[10px] shrink-0">
+                    {item.badge}
+                  </Badge>
+                ) : null}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop Sidebar — RTL-safe logical border-e */}
-      <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-border bg-card p-5">
+      {/* Desktop Categorized Luxury Sidebar */}
+      <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-border bg-card/95 p-5 overflow-y-auto">
         <div className="space-y-6">
           <Link href="/" className="block">
             <BrandLogo
@@ -368,7 +480,7 @@ export function OwnerDashboardShell() {
           {renderSidebarNav()}
         </div>
 
-        <div className="space-y-3 pt-4">
+        <div className="space-y-3 pt-5 border-t border-border mt-6">
           <Button
             variant="secondary"
             size="sm"
@@ -408,7 +520,7 @@ export function OwnerDashboardShell() {
 
       {/* Mobile Navigation Drawer */}
       {mobileNavOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/55 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/60 backdrop-blur-xs">
           <div className="flex h-full w-72 flex-col justify-between bg-card p-5 shadow-2xl overflow-y-auto">
             <div className="space-y-5">
               <div className="flex items-center justify-between">
@@ -438,9 +550,69 @@ export function OwnerDashboardShell() {
         </div>
       ) : null}
 
+      {/* Quick-Command Launcher Modal (Ctrl+K) */}
+      {commandOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-obsidian/65 p-4 pt-20 backdrop-blur-sm animate-hero-enter"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("quickSearchPlaceholder")}
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-brass/45 bg-card shadow-2xl">
+            <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
+              <Search className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+              <input
+                type="text"
+                autoFocus
+                value={commandQuery}
+                onChange={(e) => setCommandQuery(e.target.value)}
+                placeholder={t("quickSearchPlaceholder")}
+                className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setCommandOpen(false)}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto p-2 space-y-1">
+              {filteredCommands.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    onClick={() => {
+                      setCommandOpen(false);
+                      setCommandQuery("");
+                    }}
+                    className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
+                      <span className="font-medium">{t(`nav.${item.key}`)}</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-muted-foreground rtl:rotate-180" />
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Close search"
+            onClick={() => setCommandOpen(false)}
+            className="fixed inset-0 -z-10 cursor-pointer"
+          />
+        </div>
+      ) : null}
+
       {/* Main Content */}
       <div className="flex flex-1 flex-col min-w-0">
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/90 px-5 py-3.5 backdrop-blur-md sm:px-8">
+        {/* Sticky Top Command Header */}
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/90 px-5 py-3 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -450,17 +622,21 @@ export function OwnerDashboardShell() {
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
-            <div>
-              <p className="text-[11px] font-mono tracking-[0.18em] uppercase text-primary">
-                {org ? org.name : t("eyebrow")}
-              </p>
-              <h1 className="font-editorial text-2xl sm:text-3xl font-semibold leading-tight">
-                {authMe.user.full_name}
-              </h1>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="inline-flex items-center gap-2.5 rounded-full border border-border bg-background px-4 py-2 text-xs text-muted-foreground hover:border-brass/60 hover:text-foreground transition-all cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              <span className="hidden sm:inline">{t("quickSearchBtn")}</span>
+              <kbd className="hidden md:inline rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                Ctrl K
+              </kbd>
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {authMe.memberships.length > 1 ? (
               <select
                 aria-label="Active organization"
@@ -494,50 +670,174 @@ export function OwnerDashboardShell() {
 
             <LocaleSwitcher />
             <ThemeToggle />
+
+            {/* Clickable Owner Profile Pill */}
+            <Link
+              href="/profile"
+              className="group inline-flex items-center gap-2 rounded-full border border-brass/35 bg-background ps-1.5 pe-3 py-1 text-xs font-semibold text-foreground hover:border-brass hover:bg-muted/50 transition-all"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-linear-to-br from-brass-soft to-espresso font-editorial text-xs font-bold text-cream">
+                {initials}
+              </span>
+              <span className="hidden sm:inline max-w-[120px] truncate">{firstName}</span>
+            </Link>
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-5 sm:p-8">
-          {!org ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-brass/40 bg-brass/10 px-6 py-5">
-              <div className="space-y-1">
-                <p className="text-base font-semibold text-foreground">
-                  Finalisez la configuration de votre café pour démarrer.
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Quelques instants suffisent — aucun matériel requis.
+          {/* ============================================================
+              PERSONALIZED ANIMATED MAHOGANY WELCOME COMMAND BANNER
+          ============================================================ */}
+          <section className="relative overflow-hidden rounded-[24px] border border-brass/40 bg-[#1A0A05] text-cream shadow-[0_20px_55px_rgba(26,10,5,0.22)] animate-hero-enter">
+            <Image
+              src="/images/hero/chapter-4-lounge.jpg"
+              alt=""
+              fill
+              sizes="1200px"
+              aria-hidden="true"
+              className="object-cover object-center opacity-20 animate-ken-burns"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-linear-to-r from-[#170803]/97 via-[#291108]/90 to-[#140703]/94"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 end-8 h-56 w-56 rounded-full bg-brass/25 blur-3xl animate-ambient-orb"
+            />
+            <div
+              aria-hidden="true"
+              className="relative z-10 h-[2px] w-full bg-linear-to-r from-espresso via-brass-soft to-espresso animate-gold-beam"
+            />
+
+            <div className="relative z-10 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-brass-soft">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{org ? org.name : t("eyebrow")}</span>
+                  <span className="text-cream/35">·</span>
+                  <span className="capitalize text-cream/75">{formattedDate}</span>
+                </div>
+                <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-cream">
+                  {t(`welcome.${greetingKey}`, { name: firstName })}
+                </h1>
+                <p className="text-xs sm:text-sm text-cream/75 max-w-xl">
+                  {org ? t("welcome.subtitleReady") : t("welcome.subtitleSetup")}
                 </p>
               </div>
-              <Link
-                href="/onboarding"
-                className={cn(buttonVariants({ variant: "gold", size: "md" }), "btn-sheen")}
-              >
-                <span>Configurer mon café</span>
-                <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-              </Link>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <Link
+                  href={org ? "/operations" : "/onboarding"}
+                  className={cn(
+                    buttonVariants({ variant: "gold", size: "md" }),
+                    "btn-sheen shadow-[0_8px_24px_rgba(200,146,76,0.35)]"
+                  )}
+                >
+                  <span>{org ? t("welcome.primaryAction") : t("welcome.setupAction")}</span>
+                  <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/profile"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-cream hover:bg-white/14 transition-colors"
+                >
+                  <UserCircle2 className="h-4 w-4 text-brass-soft" aria-hidden="true" />
+                  <span>{t("nav.profile")}</span>
+                </Link>
+              </div>
             </div>
+          </section>
+
+          {/* SMART GUIDED 4-STEP LAUNCH CHECKLIST (AUTO-TRACKED) */}
+          {!checklistHidden && completedStepsCount < setupSteps.length ? (
+            <section className="rounded-2xl border border-brass/35 bg-card p-5 shadow-xs animate-hero-enter-delay-1 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-foreground">{t("checklist.title")}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t("checklist.subtitle", {
+                      done: completedStepsCount,
+                      total: setupSteps.length,
+                    })}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-linear-to-r from-brass to-sage transition-all duration-500"
+                        style={{ width: `${setupProgressPct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-primary">
+                      {setupProgressPct}%
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChecklistHidden(true)}
+                    aria-label={t("checklist.hide")}
+                    className="rounded-lg p-1 text-muted-foreground hover:bg-muted cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {setupSteps.map((step) => (
+                  <Link
+                    key={step.id}
+                    href={step.href}
+                    className={cn(
+                      "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-xs font-semibold transition-all duration-200",
+                      step.done
+                        ? "border-sage/35 bg-sage/8 text-sage"
+                        : "border-border bg-background text-foreground hover:border-brass/60 hover:-translate-y-0.5"
+                    )}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      {step.done ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-sage" aria-hidden="true" />
+                      ) : (
+                        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-brass/60 text-[10px]">
+                          <Check className="h-2.5 w-2.5 opacity-0" />
+                        </span>
+                      )}
+                      <span className="truncate">{step.label}</span>
+                    </span>
+                    {!step.done ? (
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-primary rtl:rotate-180" />
+                    ) : null}
+                  </Link>
+                ))}
+              </div>
+            </section>
           ) : null}
 
           {actionMessage ? (
-            <div className="rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
+            <div className="animate-pop-spring rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
               {actionMessage}
             </div>
           ) : null}
           {actionError ? (
             <div
               role="alert"
-              className="rounded-xl border border-terracotta/40 bg-terracotta/10 px-4 py-3 text-sm text-terracotta"
+              className="animate-pop-spring rounded-xl border border-terracotta/40 bg-terracotta/10 px-4 py-3 text-sm text-terracotta"
             >
               {actionError}
             </div>
           ) : null}
 
-          {/* 4 Live Verified KPI Cards */}
+          {/* 4 Live Verified KPI Cards with Staggered Motion */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {kpiCards.map((card) => (
               <Card
                 key={card.key}
-                className="transition-all duration-300 hover:-translate-y-0.5 hover:border-brass/55 hover:shadow-md"
+                className={cn(
+                  card.delayClass,
+                  "transition-all duration-300 hover:-translate-y-1 hover:border-brass/60 hover:shadow-[0_14px_34px_rgba(74,25,12,0.08)]"
+                )}
               >
                 <CardHeader className="pb-2">
                   <div className="flex items-center justify-between gap-2">
@@ -559,7 +859,7 @@ export function OwnerDashboardShell() {
 
           {/* Live Sales Curve + Operational Priorities */}
           <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-            <Card className="xl:col-span-7">
+            <Card className="xl:col-span-7 animate-hero-enter-delay-1">
               <CardHeader className="flex-row items-center justify-between gap-2">
                 <div>
                   <CardTitle>{t("chart.title")}</CardTitle>
@@ -580,14 +880,14 @@ export function OwnerDashboardShell() {
               </CardContent>
             </Card>
 
-            <Card className="xl:col-span-5">
+            <Card className="xl:col-span-5 animate-hero-enter-delay-2">
               <CardHeader>
                 <CardTitle>{t("quickActions.title")}</CardTitle>
                 <CardDescription>{t("quickActions.subtitle")}</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-3 gap-2.5 text-center">
-                  <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <div className="rounded-xl border border-border bg-muted/35 p-3 hover:border-brass/45 transition-colors">
                     <p className="font-mono text-xl font-semibold text-foreground">
                       {liveOverview?.low_stock_count ?? 0}
                     </p>
@@ -595,7 +895,7 @@ export function OwnerDashboardShell() {
                       {t("quickActions.lowStock")}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <div className="rounded-xl border border-border bg-muted/35 p-3 hover:border-brass/45 transition-colors">
                     <p className="font-mono text-xl font-semibold text-foreground">
                       {liveOverview?.open_maintenance_incidents_count ?? 0}
                     </p>
@@ -603,7 +903,7 @@ export function OwnerDashboardShell() {
                       {t("quickActions.openMaintenance")}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-border bg-muted/35 p-3">
+                  <div className="rounded-xl border border-border bg-muted/35 p-3 hover:border-brass/45 transition-colors">
                     <p className="font-mono text-xl font-semibold text-foreground">
                       {liveOverview?.reservations_count ?? 0}
                     </p>
@@ -648,7 +948,7 @@ export function OwnerDashboardShell() {
                     href="/assistant"
                     className={cn(
                       buttonVariants({ variant: "primary", size: "sm" }),
-                      "justify-between"
+                      "justify-between btn-sheen"
                     )}
                   >
                     <span>{t("quickActions.openAdvisor")}</span>
@@ -659,19 +959,17 @@ export function OwnerDashboardShell() {
             </Card>
           </section>
 
-          {/* Branches, Account Security & Activity History */}
+          {/* Branches & Recent Activity History */}
           {org ? (
             <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
               <Card className="xl:col-span-5">
                 <CardHeader className="flex-row items-center justify-between gap-2">
-                  <div>
-                    <CardTitle className="flex items-center gap-2">
-                      <Building2 className="h-4 w-4 text-primary" aria-hidden="true" />
-                      <span>
-                        {t("branches.all")} ({branches.length})
-                      </span>
-                    </CardTitle>
-                  </div>
+                  <CardTitle className="flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <span>
+                      {t("branches.all")} ({branches.length})
+                    </span>
+                  </CardTitle>
                   {authMe.permissions.includes("branches.manage") ? (
                     <Button
                       size="sm"
@@ -687,7 +985,7 @@ export function OwnerDashboardShell() {
                   {showAddBranch ? (
                     <form
                       onSubmit={handleCreateBranch}
-                      className="rounded-xl border border-brass/35 bg-muted/40 p-3.5 space-y-3"
+                      className="animate-hero-enter rounded-xl border border-brass/35 bg-muted/40 p-3.5 space-y-3"
                     >
                       <Input
                         label="Nom de l'établissement"
@@ -720,7 +1018,7 @@ export function OwnerDashboardShell() {
                   {branches.map((b) => (
                     <div
                       key={b.id}
-                      className="flex items-center justify-between rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm"
+                      className="flex items-center justify-between rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm hover:border-brass/45 transition-colors"
                     >
                       <div>
                         <p className="font-semibold text-foreground">{b.name}</p>
@@ -734,60 +1032,17 @@ export function OwnerDashboardShell() {
                     </div>
                   ))}
 
-                  {/* Account Protection Box */}
-                  <div className="mt-4 rounded-xl border border-border bg-muted/35 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-xs font-semibold">
-                        <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-                        {tAuth("mfa.title")}
-                      </span>
-                      <Badge variant={authMe.user.mfa_enabled ? "sage" : "brass"}>
-                        {authMe.user.mfa_enabled ? tAuth("mfa.enabled") : tAuth("mfa.disabled")}
-                      </Badge>
-                    </div>
-                    {!authMe.user.mfa_enabled && !mfaSetup ? (
-                      <Button size="sm" variant="secondary" onClick={handleStartMfa}>
-                        {tAuth("mfa.setupBtn")}
-                      </Button>
-                    ) : null}
-                    {mfaSetup ? (
-                      <form onSubmit={handleConfirmMfa} className="space-y-3 text-xs">
-                        <div>
-                          <p className="font-medium text-muted-foreground">
-                            {tAuth("mfa.secretLabel")}
-                          </p>
-                          <p className="mt-1 rounded-lg bg-background p-2 font-mono select-all border border-border">
-                            {mfaSetup.secret}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="font-medium text-muted-foreground">
-                            {tAuth("mfa.recoveryLabel")}
-                          </p>
-                          <div className="mt-1 grid grid-cols-2 gap-1 font-mono text-[11px]">
-                            {mfaSetup.recovery_codes.map((code) => (
-                              <span
-                                key={code}
-                                className="rounded bg-background px-2 py-1 border border-border"
-                              >
-                                {code}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        <Input
-                          label={tAuth("mfa.codeLabel")}
-                          required
-                          value={mfaCode}
-                          onChange={(e) => setMfaCode(e.target.value)}
-                          placeholder="123456"
-                        />
-                        <Button type="submit" size="sm" variant="gold" className="w-full">
-                          {tAuth("mfa.confirmBtn")}
-                        </Button>
-                      </form>
-                    ) : null}
-                  </div>
+                  {/* Clean Bridge to Dedicated Profile & Security Center */}
+                  <Link
+                    href="/profile"
+                    className="mt-2 flex items-center justify-between rounded-xl border border-brass/35 bg-brass/8 px-4 py-3 text-xs font-semibold text-foreground hover:bg-brass/15 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                      <span>{t("securityShortcut")}</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-primary rtl:rotate-180" />
+                  </Link>
                 </CardContent>
               </Card>
 

@@ -142,8 +142,76 @@ html[dir="rtl"] .font-editorial {
   }
 }
 
+@keyframes ambient-orb-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(26px, -18px, 0) scale(1.09);
+    opacity: 0.72;
+  }
+}
+
+@keyframes ambient-orb-drift-reverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(-24px, 20px, 0) scale(1.08);
+    opacity: 0.65;
+  }
+}
+
+@keyframes pop-spring {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gold-beam-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
 .animate-subtle-float {
   animation: subtle-float 7s ease-in-out infinite;
+}
+
+.animate-ambient-orb {
+  animation: ambient-orb-drift 13s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ambient-orb-reverse {
+  animation: ambient-orb-drift-reverse 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-pop-spring {
+  animation: pop-spring 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-gold-beam {
+  background-size: 220% 220%;
+  animation: gold-beam-flow 8s ease infinite;
 }
 
 .animate-ken-burns {
@@ -193,4 +261,43 @@ html[dir="rtl"] .font-editorial {
 
 .btn-sheen:hover::after {
   animation: shimmer-sweep 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Custom sculpted brass slider for the financial simulator */
+.range-luxury {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(200, 146, 76, 0.35), rgba(140, 74, 31, 0.22));
+  outline: none;
+  cursor: pointer;
+}
+
+.range-luxury::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #f5d8a8, #c8924c 65%, #7c4916 100%);
+  border: 2px solid #fffaf2;
+  box-shadow: 0 2px 8px rgba(74, 25, 12, 0.35);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease;
+}
+
+.range-luxury::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+  box-shadow: 0 4px 12px rgba(200, 146, 76, 0.55);
+}
+
+.range-luxury::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #f5d8a8, #c8924c 65%, #7c4916 100%);
+  border: 2px solid #fffaf2;
+  box-shadow: 0 2px 8px rgba(74, 25, 12, 0.35);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }

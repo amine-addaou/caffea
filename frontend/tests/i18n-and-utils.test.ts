@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isRTL, LOCALE_META, routing } from "@/i18n/routing";
+import {
+  buildInputFromProfile,
+  calculateCafeSimulation,
+  formatSimulatorMoney,
+} from "@/lib/cafe-simulator";
 import { cn, formatCurrency } from "@/lib/utils";
 import fr from "../messages/fr.json";
 import en from "../messages/en.json";
@@ -20,11 +25,25 @@ describe("Multilingual routing & RTL rules", () => {
     expect(LOCALE_META.ary.dir).toBe("rtl");
   });
 
-  it("keeps top-level message keys aligned across all 4 dictionaries", () => {
+  it("keeps top-level and critical nested message keys aligned across all 4 dictionaries", () => {
     const baseKeys = Object.keys(fr).sort();
     expect(Object.keys(en).sort()).toEqual(baseKeys);
     expect(Object.keys(ar).sort()).toEqual(baseKeys);
     expect(Object.keys(ary).sort()).toEqual(baseKeys);
+
+    const collectPaths = (obj: unknown, prefix = ""): string[] => {
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) return [prefix];
+      return Object.entries(obj as Record<string, unknown>).flatMap(([k, v]) =>
+        collectPaths(v, prefix ? `${prefix}.${k}` : k)
+      );
+    };
+
+    for (const section of ["estimator", "auth", "dashboard", "profile"] as const) {
+      const expected = collectPaths(fr[section]).sort();
+      expect(collectPaths(en[section]).sort()).toEqual(expected);
+      expect(collectPaths(ar[section]).sort()).toEqual(expected);
+      expect(collectPaths(ary[section]).sort()).toEqual(expected);
+    }
   });
 
   it("keeps Moroccan Darija distinct from Modern Standard Arabic", () => {
@@ -106,5 +125,27 @@ describe("Utility helpers", () => {
   it("formats MAD currency safely across locales", () => {
     const formatted = formatCurrency(14820.5, "fr", "MAD");
     expect(formatted).toContain("MAD");
+  });
+
+  it("computes consistent café P&L, break-even, Prime Cost, and ordered scenarios", () => {
+    const conservative = calculateCafeSimulation(
+      buildInputFromProfile("specialty", "MAD", "conservative")
+    );
+    const realistic = calculateCafeSimulation(
+      buildInputFromProfile("specialty", "MAD", "realistic")
+    );
+    const ambitious = calculateCafeSimulation(
+      buildInputFromProfile("specialty", "MAD", "ambitious")
+    );
+
+    expect(realistic.monthlyRevenue).toBeGreaterThan(0);
+    expect(realistic.primeCostPct).toBeGreaterThan(0);
+    expect(realistic.breakEvenDayOfMonth).toBeGreaterThanOrEqual(1);
+    expect(realistic.optimizedNetProfit).toBeGreaterThan(realistic.currentNetProfit);
+    expect(conservative.totalMonthlyNetGain).toBeLessThan(realistic.totalMonthlyNetGain);
+    expect(realistic.totalMonthlyNetGain).toBeLessThan(ambitious.totalMonthlyNetGain);
+    expect(realistic.projection12m).toHaveLength(12);
+    expect(formatSimulatorMoney(12500, "EUR", "fr")).toContain("€");
+    expect(formatSimulatorMoney(12500, "USD", "en")).toContain("$");
   });
 });

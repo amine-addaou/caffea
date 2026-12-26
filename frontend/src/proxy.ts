@@ -6,6 +6,7 @@ const handleI18nRouting = createMiddleware(routing);
 
 const PROTECTED_SEGMENTS: ReadonlySet<string> = new Set([
   "dashboard",
+  "profile",
   "onboarding",
   "employees",
   "operations",
