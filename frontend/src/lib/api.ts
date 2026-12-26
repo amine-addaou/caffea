@@ -1912,3 +1912,147 @@ export const askAIAssistant = (payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+// ---------------------------------------------------------------------------
+// Phase 9 — Controlled Idempotent Automations & Multi-Channel Notifications
+// ---------------------------------------------------------------------------
+
+export interface WorkflowData {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  name: string;
+  description: string | null;
+  trigger_type: string;
+  conditions: Record<string, unknown>;
+  action_type: string;
+  action_config: Record<string, unknown>;
+  requires_approval: boolean;
+  max_retries: number;
+  status: string;
+  last_triggered_at: string | null;
+  created_at: string;
+}
+
+export interface WorkflowExecutionData {
+  id: string;
+  workflow_id: string;
+  idempotency_key: string;
+  mode: string;
+  status: string;
+  conditions_matched: boolean;
+  action_result: Record<string, unknown>;
+  attempt_count: number;
+  error_message: string | null;
+  approved_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  deduplicated: boolean;
+}
+
+export interface NotificationPreferenceData {
+  id: string;
+  language: "fr" | "en" | "ar" | "ary";
+  channels: Record<string, boolean>;
+  frequency: "realtime" | "hourly_digest" | "daily_digest";
+  min_severity: "info" | "warning" | "critical";
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  categories: string[];
+  opted_out: boolean;
+}
+
+export interface NotificationData {
+  id: string;
+  category: string;
+  severity: string;
+  channel: string;
+  delivery_status: string;
+  title: string;
+  body: string;
+  locale: string;
+  is_confidential: boolean;
+  resource_route: string | null;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export const fetchWorkflows = (signal?: AbortSignal) =>
+  apiRequest<WorkflowData[]>("/automations/workflows", { signal });
+
+export const createWorkflow = (payload: {
+  branch_id?: string | null;
+  name: string;
+  description?: string;
+  trigger_type: string;
+  conditions?: Record<string, unknown>;
+  action_type: string;
+  action_config?: Record<string, unknown>;
+  requires_approval?: boolean;
+}) =>
+  apiRequest<WorkflowData>("/automations/workflows", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateWorkflowStatus = (
+  workflowId: string,
+  status: "active" | "paused" | "disabled"
+) =>
+  apiRequest<WorkflowData>(`/automations/workflows/${workflowId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+
+export const triggerWorkflow = (
+  workflowId: string,
+  payload: {
+    idempotency_key: string;
+    mode: "live" | "dry_run";
+    trigger_payload?: Record<string, unknown>;
+  }
+) =>
+  apiRequest<WorkflowExecutionData>(`/automations/workflows/${workflowId}/trigger`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchWorkflowExecutions = (signal?: AbortSignal) =>
+  apiRequest<WorkflowExecutionData[]>("/automations/executions", { signal });
+
+export const decideWorkflowExecution = (
+  executionId: string,
+  decision: "approve" | "reject"
+) =>
+  apiRequest<WorkflowExecutionData>(`/automations/executions/${executionId}/decision`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });
+
+export const fetchNotificationPreferences = (signal?: AbortSignal) =>
+  apiRequest<NotificationPreferenceData>("/notifications/preferences", { signal });
+
+export const updateNotificationPreferences = (
+  payload: Partial<{
+    language: "fr" | "en" | "ar" | "ary";
+    channels: Record<string, boolean>;
+    frequency: "realtime" | "hourly_digest" | "daily_digest";
+    min_severity: "info" | "warning" | "critical";
+    quiet_hours_start: string | null;
+    quiet_hours_end: string | null;
+    opted_out: boolean;
+  }>
+) =>
+  apiRequest<NotificationPreferenceData>("/notifications/preferences", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchNotifications = (signal?: AbortSignal) =>
+  apiRequest<NotificationData[]>("/notifications", { signal });
+
+export const markNotificationRead = (notificationId: string) =>
+  apiRequest<NotificationData>(`/notifications/${notificationId}/read`, {
+    method: "POST",
+  });

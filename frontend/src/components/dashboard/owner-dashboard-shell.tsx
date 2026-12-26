@@ -262,7 +262,7 @@ export function OwnerDashboardShell() {
     { key: "tables", icon: CalendarClock, active: false, href: "/operations" as const },
     { key: "inventory", icon: Boxes, active: false, href: "/inventory" as const },
     { key: "equipment", icon: Wrench, active: false, href: "/equipment" as const },
-    { key: "automation", icon: Workflow, active: false, phase: "P9" },
+    { key: "automation", icon: Workflow, active: false, href: "/automations" as const },
   ];
 
   const kpiKeys = ["revenue", "orders", "basket", "margin"] as const;
@@ -289,38 +289,22 @@ export function OwnerDashboardShell() {
           <nav aria-label="Workspace navigation" className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
-              if (item.href) {
-                return (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    className={cn(
-                      "flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-colors",
-                      item.active
-                        ? "bg-primary/10 font-semibold text-primary"
-                        : "text-foreground hover:bg-muted/70"
-                    )}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                      {t(`nav.${item.key}`)}
-                    </span>
-                  </Link>
-                );
-              }
               return (
-                <div
+                <Link
                   key={item.key}
-                  className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm text-muted-foreground/80"
+                  href={item.href}
+                  className={cn(
+                    "flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-colors",
+                    item.active
+                      ? "bg-primary/10 font-semibold text-primary"
+                      : "text-foreground hover:bg-muted/70"
+                  )}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 opacity-70" aria-hidden="true" />
+                    <Icon className="h-4 w-4" aria-hidden="true" />
                     {t(`nav.${item.key}`)}
                   </span>
-                  <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                    {item.phase}
-                  </span>
-                </div>
+                </Link>
               );
             })}
 

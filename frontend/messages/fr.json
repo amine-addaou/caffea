@@ -407,5 +407,19 @@
     "send": "Interroger",
     "newChat": "Nouvelle discussion",
     "approvalGate": "Approbation humaine requise"
+  },
+  "automations": {
+    "eyebrow": "MOTEUR D'AUTOMATISATION & NOTIFICATIONS",
+    "title": "Workflows Contrôlés & Centre de Notifications",
+    "subtitle": "Configurez des règles idempotentes avec mode test, validation propriétaire, historique d'exécution et préférences de notifications (heures calmes, sévérité, canaux).",
+    "tabs": {
+      "workflows": "Workflows & Règles",
+      "executions": "Historique & Approbations",
+      "notifications": "Boîte de réception & Préférences"
+    },
+    "dryRun": "Tester (Dry-Run)",
+    "runLive": "Exécuter",
+    "approve": "Approuver",
+    "reject": "Rejeter"
   }
 }

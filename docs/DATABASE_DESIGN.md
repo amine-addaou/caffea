@@ -4,7 +4,7 @@
 **Database Engine:** PostgreSQL 18  
 **Migration Tool:** Alembic (`backend/migrations/`, async driver via `db_migrator` role)
 
-## Implemented Schema & Migrations (Phases 1–8 — 43 Tables Live on PostgreSQL 18)
+## Implemented Schema & Migrations (Phases 1–9 — 47 Tables Live on PostgreSQL 18)
 - **Least-Privilege Roles (`infrastructure/docker/postgres/01_init_roles.sh`):**
   - `db_migrator`: owns tables and runs Alembic migrations (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`).
   - `app_runtime`: application runtime user (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`), granted DML only on application tables (and strictly `SELECT, INSERT` on append-only tables `audit_logs`, `employee_removal_records`, `stock_movements`) so PostgreSQL RLS is never bypassed.
@@ -21,9 +21,10 @@
 - **Migration `20261225_0005` (Phase 6 — 6 tables):** `workforce_shifts`, `attendance_records`, `workforce_tasks`, `shift_handovers`, `equipment_assets`, `maintenance_records` (all with `FORCE ROW LEVEL SECURITY`).
 - **Migration `20261225_0006` (Phase 7 — 1 table):** `business_reports` (append-only `SELECT, INSERT` historical BI/financial snapshots with `FORCE ROW LEVEL SECURITY`).
 - **Migration `20261225_0007` (Phase 8 — 4 tables):** `ai_conversations`, `ai_messages`, `ai_tool_executions` (append-only immutable via `trg_ai_tool_executions_immutable`), `ai_usage_ledger` (all with `FORCE ROW LEVEL SECURITY`).
+- **Migration `20261225_0008` (Phase 9 — 4 tables):** `automation_workflows`, `automation_executions` (unique `(organization_id, idempotency_key)`), `notification_preferences`, `notifications` (all with `FORCE ROW LEVEL SECURITY`).
 
-## Planned Domain Migrations (Phases 9–12)
-- **Phase 9–10:** `automation_workflows`, `automation_executions`, `notifications`, `integrations`, `customer_feedback`, `campaigns`.
+## Planned Domain Migrations (Phases 10–12)
+- **Phase 10:** `customers`, `customer_feedback`, `loyalty_ledger`, `marketing_campaigns`.
 - **Phase 11–12:** `camera_devices`, `vision_events`, `subscriptions`, `subscription_entitlements`, `billing_events`.
 
 ## Data Integrity Standards

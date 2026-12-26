@@ -116,5 +116,13 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/ai/conversations` & `GET /api/v1/ai/conversations/{conversation_id}` (`ai.assistant.use` — strictly user- and tenant-scoped).
 - `GET /api/v1/ai/usage` (`ai.assistant.use`) — Monthly organization quota, token & cost metering, active/fallback provider status, and recent append-only tool execution audit trail.
 
-## Planned Endpoint Groups (Phases 9–12)
-- `/api/v1/automations/*`, `/api/v1/notifications/*` (Phase 9)
+## Implemented Endpoints (Phase 9 — Controlled Idempotent Automations & Owner Notifications)
+- `GET/POST /api/v1/automations/workflows`, `PATCH /api/v1/automations/workflows/{workflow_id}` (`automation.manage` — active/paused/disabled lifecycle).
+- `POST /api/v1/automations/workflows/{workflow_id}/trigger` (`automation.manage` — supports `dry_run` test mode, condition matching, unique `idempotency_key` deduplication, and approval gates).
+- `GET /api/v1/automations/executions` & `POST /api/v1/automations/executions/{execution_id}/decision` (`automation.manage` — approve/reject gated executions).
+- `GET/PUT /api/v1/notifications/preferences` (`org.read`), `GET /api/v1/notifications` (`org.read`), `POST /api/v1/notifications/{notification_id}/read` (`org.read`), and `POST /api/v1/notifications/dispatch` (`automation.manage` — strictly enforces authorized recipients on confidential alerts).
+
+## Planned Endpoint Groups (Phases 10–12)
+- `/api/v1/customers/*`, `/api/v1/marketing/*` (Phase 10)
+- `/api/v1/vision/*` (Phase 11 — optional edge module)
+- `/api/v1/subscriptions/*`, `/api/v1/billing/*` (Phase 12)

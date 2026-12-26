@@ -407,5 +407,19 @@
     "send": "Ask Assistant",
     "newChat": "New Conversation",
     "approvalGate": "Human approval required"
+  },
+  "automations": {
+    "eyebrow": "AUTOMATION ENGINE & OWNER NOTIFICATIONS",
+    "title": "Controlled Workflows & Notification Center",
+    "subtitle": "Configure idempotent workflows with dry-run test mode, owner approval gates, execution history, and notification preferences (quiet hours, severity, channels).",
+    "tabs": {
+      "workflows": "Workflows & Rules",
+      "executions": "Executions & Approvals",
+      "notifications": "Inbox & Preferences"
+    },
+    "dryRun": "Test (Dry-Run)",
+    "runLive": "Run Live",
+    "approve": "Approve",
+    "reject": "Reject"
   }
 }

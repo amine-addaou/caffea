@@ -3,6 +3,12 @@
 from app.models.ai import AIConversation, AIMessage, AIToolExecution, AIUsageLedger
 from app.models.analytics import BusinessReport
 from app.models.audit import AuditLog
+from app.models.automation import (
+    AutomationExecution,
+    AutomationWorkflow,
+    Notification,
+    NotificationPreference,
+)
 from app.models.employees import (
     EmployeeInvitation,
     EmployeeProfile,
@@ -57,6 +63,8 @@ __all__ = [
     "AttendanceRecord",
     "AuditLog",
     "AuthToken",
+    "AutomationExecution",
+    "AutomationWorkflow",
     "Branch",
     "BusinessReport",
     "CafeTable",
@@ -69,6 +77,8 @@ __all__ = [
     "InventoryItem",
     "MaintenanceRecord",
     "MembershipBranch",
+    "Notification",
+    "NotificationPreference",
     "Order",
     "OrderItem",
     "Organization",
