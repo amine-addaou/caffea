@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from email.message import EmailMessage
+
 import pytest
 from pydantic import SecretStr
 
@@ -14,10 +16,11 @@ from app.services.email_service import (
 
 
 def test_resolve_email_provider_auto_modes() -> None:
-    disabled_settings = Settings(app_env="preview", email_provider="auto")
+    disabled_settings = Settings(_env_file=None, app_env="preview", email_provider="auto")
     assert resolve_email_provider(disabled_settings) == "disabled"
 
     resend_settings = Settings(
+        _env_file=None,
         app_env="preview",
         email_provider="auto",
         resend_api_key=SecretStr("re_test_key"),
@@ -25,11 +28,88 @@ def test_resolve_email_provider_auto_modes() -> None:
     assert resolve_email_provider(resend_settings) == "resend"
 
     smtp_settings = Settings(
+        _env_file=None,
         app_env="preview",
         email_provider="auto",
         smtp_host="smtp.example.com",
     )
     assert resolve_email_provider(smtp_settings) == "smtp"
+
+
+def test_mail_env_aliases_resolve_smtp_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAIL_SERVER", "smtp.gmail.com")
+    monkeypatch.setenv("MAIL_PORT", "587")
+    monkeypatch.setenv("MAIL_USE_TLS", "True")
+    monkeypatch.setenv("MAIL_USERNAME", "sender@example.com")
+    monkeypatch.setenv("MAIL_PASSWORD", "app-password-placeholder")
+    monkeypatch.setenv("MAIL_DEFAULT_SENDER", "Caffea <sender@example.com>")
+
+    settings = Settings(_env_file=None, app_env="preview")
+
+    assert resolve_email_provider(settings) == "smtp"
+    assert settings.smtp_host == "smtp.gmail.com"
+    assert settings.smtp_port == 587
+    assert settings.smtp_use_tls is True
+    assert settings.smtp_username == "sender@example.com"
+    assert settings.smtp_password is not None
+    assert settings.smtp_password.get_secret_value() == "app-password-placeholder"
+    assert settings.email_from == "Caffea <sender@example.com>"
+
+
+@pytest.mark.asyncio
+async def test_smtp_dispatch_uses_starttls_and_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: float | None = None) -> None:
+            captured["connection"] = (host, port, timeout)
+
+        def __enter__(self) -> FakeSMTP:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def starttls(self) -> None:
+            captured["starttls"] = True
+
+        def login(self, username: str, password: str) -> None:
+            captured["login"] = (username, password)
+
+        def send_message(self, message: EmailMessage) -> None:
+            captured["message"] = message
+
+    monkeypatch.setattr("app.services.email_service.smtplib.SMTP", FakeSMTP)
+    settings = Settings(
+        _env_file=None,
+        app_env="preview",
+        smtp_host="smtp.gmail.com",
+        smtp_port=587,
+        smtp_username="sender@example.com",
+        smtp_password=SecretStr("app-password-placeholder"),
+        smtp_use_tls=True,
+        email_from="Caffea <sender@example.com>",
+    )
+
+    status = await send_verification_email(
+        settings=settings,
+        to_email="owner@example.com",
+        full_name="Test Owner",
+        token="123456",
+        locale="fr",
+    )
+
+    assert status == "sent"
+    assert captured["connection"] == ("smtp.gmail.com", 587, 10.0)
+    assert captured["starttls"] is True
+    assert captured["login"] == ("sender@example.com", "app-password-placeholder")
+    message = captured["message"]
+    assert isinstance(message, EmailMessage)
+    assert "CAFFÉA" in str(message["Subject"])
+    assert message["Message-ID"] is not None and "@example.com" in str(message["Message-ID"])
+    assert message["Reply-To"] == "Caffea <sender@example.com>"
+    assert message["Date"] is not None
+    assert message["Auto-Submitted"] == "auto-generated"
 
 
 def test_render_branded_html_escapes_untrusted_name() -> None:
@@ -51,7 +131,7 @@ def test_render_branded_html_escapes_untrusted_name() -> None:
 @pytest.mark.asyncio
 async def test_send_verification_email_unconfigured_modes() -> None:
     dev_status = await send_verification_email(
-        settings=Settings(app_env="test", email_provider="auto"),
+        settings=Settings(_env_file=None, app_env="test", email_provider="auto"),
         to_email="owner@example.com",
         full_name="Karim Mansouri",
         token="tok_1234567890abcdef",
@@ -60,7 +140,7 @@ async def test_send_verification_email_unconfigured_modes() -> None:
     assert dev_status == "dev_bypass"
 
     preview_status = await send_verification_email(
-        settings=Settings(app_env="preview", email_provider="auto"),
+        settings=Settings(_env_file=None, app_env="preview", email_provider="auto"),
         to_email="owner@example.com",
         full_name="Karim Mansouri",
         token="tok_1234567890abcdef",

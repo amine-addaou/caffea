@@ -160,3 +160,5 @@ All technical documents are maintained in [`docs/`](./docs/):
 - [API_DOCUMENTATION.md](./docs/API_DOCUMENTATION.md) · [AI_MODELS.md](./docs/AI_MODELS.md) · [AI_AGENT_DESIGN.md](./docs/AI_AGENT_DESIGN.md) · [COMPUTER_VISION.md](./docs/COMPUTER_VISION.md)
 - [DEPLOYMENT.md](./docs/DEPLOYMENT.md) · [BACKUP_AND_RECOVERY.md](./docs/BACKUP_AND_RECOVERY.md) · [TESTING_STRATEGY.md](./docs/TESTING_STRATEGY.md)
 - [DEVELOPMENT_ROADMAP.md](./docs/DEVELOPMENT_ROADMAP.md) · [PROGRESS.md](./docs/PROGRESS.md) · [DECISIONS.md](./docs/DECISIONS.md) · [KNOWN_LIMITATIONS.md](./docs/KNOWN_LIMITATIONS.md) · [COST_ESTIMATION.md](./docs/COST_ESTIMATION.md)
+- [YOUSSEF_ALAOUI_HICHAMI_TASKS.md](./docs/YOUSSEF_ALAOUI_HICHAMI_TASKS.md) — Pilotage Cloud, Sécurité & Commercialisation (tâches complètes, P0/P2)
+- [EMAIL_DELIVERABILITY.md](./docs/EMAIL_DELIVERABILITY.md) — SPF/DKIM/DMARC, volume limits, inbox-not-spam playbook

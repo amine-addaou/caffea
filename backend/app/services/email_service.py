@@ -11,6 +11,7 @@ import html
 import logging
 import smtplib
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 from typing import Literal
 
 import httpx
@@ -208,6 +209,7 @@ async def _send_via_resend(
                 json={
                     "from": settings.email_from,
                     "to": [to_email],
+                    "reply_to": settings.email_reply_to or settings.email_from,
                     "subject": subject,
                     "html": html_body,
                     "text": text_body,
@@ -239,6 +241,12 @@ def _send_via_smtp_sync(
     msg["From"] = settings.email_from
     msg["To"] = to_email
     msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=True)
+    sender_domain = parseaddr(settings.email_from)[1].rpartition("@")[2] or "caffea.local"
+    msg["Message-ID"] = make_msgid(domain=sender_domain)
+    msg["Reply-To"] = settings.email_reply_to or settings.email_from
+    msg["Auto-Submitted"] = "auto-generated"
+    msg["X-Auto-Response-Suppress"] = "All"
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnvironment = Literal["development", "test", "preview", "staging", "production"]
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        populate_by_name=True,
     )
 
     app_env: AppEnvironment = "development"
@@ -67,17 +68,44 @@ class Settings(BaseSettings):
     default_currency: str = Field(default="MAD", min_length=3, max_length=3)
     default_timezone: str = "Africa/Casablanca"
 
-    # Transactional email delivery (optional — supports Resend HTTPS API or standard SMTP)
+    # Transactional email delivery (optional — supports Resend HTTPS API or standard SMTP).
+    # SMTP_* variables are the canonical names; Flask-Mail style MAIL_* names are accepted
+    # as aliases (MAIL_SERVER, MAIL_PORT, MAIL_USE_TLS, MAIL_USERNAME, MAIL_PASSWORD,
+    # MAIL_DEFAULT_SENDER) so existing provider credentials work without renaming.
     public_app_url: str = "https://caffea-ma.vercel.app"
     email_provider: Literal["auto", "disabled", "resend", "smtp"] = "auto"
-    email_from: str = "CAFFÉA <onboarding@resend.dev>"
+    email_from: str = Field(
+        default="CAFFÉA <onboarding@resend.dev>",
+        validation_alias=AliasChoices("EMAIL_FROM", "MAIL_DEFAULT_SENDER"),
+    )
     resend_api_key: SecretStr | None = None
-    smtp_host: str | None = None
-    smtp_port: int = Field(default=587, ge=1, le=65535)
-    smtp_username: str | None = None
-    smtp_password: SecretStr | None = None
-    smtp_use_tls: bool = True
+    smtp_host: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SMTP_HOST", "MAIL_SERVER"),
+    )
+    smtp_port: int = Field(
+        default=587,
+        ge=1,
+        le=65535,
+        validation_alias=AliasChoices("SMTP_PORT", "MAIL_PORT"),
+    )
+    smtp_username: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SMTP_USERNAME", "MAIL_USERNAME"),
+    )
+    smtp_password: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SMTP_PASSWORD", "MAIL_PASSWORD"),
+    )
+    smtp_use_tls: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("SMTP_USE_TLS", "MAIL_USE_TLS"),
+    )
     email_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+    email_reply_to: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("EMAIL_REPLY_TO", "MAIL_REPLY_TO"),
+    )
 
     # Provider-independent AI Gateway (zero external keys required in deterministic_local mode)
     ai_gateway_provider: Literal["deterministic_local", "openai_compatible", "gemini"] = (
@@ -85,7 +113,10 @@ class Settings(BaseSettings):
     )
     ai_gateway_model: str = "aci-grounded-v1"
     ai_gateway_complex_model: str | None = None
-    ai_gateway_api_key: SecretStr | None = None
+    ai_gateway_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"),
+    )
     gemini_api_key: SecretStr | None = None
     ai_gateway_base_url: str | None = None
     ai_monthly_org_quota: int = Field(default=500, ge=1, le=100000)
