@@ -13,6 +13,8 @@ from app.schemas.phase11 import (
     CameraResponse,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    EdgeHeartbeatAckResponse,
+    EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
     VisionAlertReviewResponse,
@@ -91,6 +93,17 @@ async def ingest_edge_vision_event(
     x_vision_edge_token: str | None = Header(default=None, alias="X-Vision-Edge-Token"),
 ) -> EdgeVisionIngestAckResponse:
     return await svc.ingest_edge_event(payload, raw_edge_token=x_vision_edge_token)
+
+
+@router.post(
+    "/edge/heartbeat",
+    response_model=EdgeHeartbeatAckResponse,
+)
+async def ingest_edge_heartbeat(
+    payload: EdgeHeartbeatRequest,
+    x_vision_edge_token: str | None = Header(default=None, alias="X-Vision-Edge-Token"),
+) -> EdgeHeartbeatAckResponse:
+    return await svc.record_edge_heartbeat(payload, raw_edge_token=x_vision_edge_token)
 
 
 @router.get("/events", response_model=list[VisionEventResponse])

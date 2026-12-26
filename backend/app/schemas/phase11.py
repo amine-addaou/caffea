@@ -188,6 +188,20 @@ class EdgeVisionIngestAckResponse(BaseModel):
     review_alert_created: bool
 
 
+class EdgeHeartbeatRequest(BaseModel):
+    edge_node_id: str = Field(min_length=2, max_length=80)
+    edge_software_version: str = Field(default="edge-worker-1.0.0", max_length=64)
+    frames_processed: int = Field(default=0, ge=0)
+    pending_offline_events: int = Field(default=0, ge=0)
+    zero_disk_retention_verified: bool = True
+
+
+class EdgeHeartbeatAckResponse(BaseModel):
+    status: Literal["ok"]
+    camera_status: str
+    server_time: datetime
+
+
 class VisionEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

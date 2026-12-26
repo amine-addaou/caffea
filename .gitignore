@@ -31,12 +31,18 @@ frontend/AGENTS.md
 backend/.env
 frontend/.env
 frontend/.env.local
+edge/.env.edge
+edge/config.json
 *.pem
 *.key
 *.crt
 *.p12
 
-# Local Data & Logs
+# Local Data, Edge Models, Datasets & Logs
+edge/models/*.onnx
+edge/models/*.pt
+edge/datasets/
+*.sqlite3
 logs/
 *.log
 npm-debug.log*
