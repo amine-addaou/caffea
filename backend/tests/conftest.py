@@ -26,6 +26,7 @@ def test_settings() -> Settings:
         "postgresql+asyncpg://db_migrator:CHANGE_ME_MIGRATOR_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence",
     )
     return Settings(
+        _env_file=None,
         app_env="test",
         secret_key=SecretStr("test-only-non-production-secret-key-at-least-40-chars"),
         session_cookie_secure=False,

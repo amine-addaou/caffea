@@ -102,6 +102,10 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SMTP_USE_TLS", "MAIL_USE_TLS"),
     )
     email_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+    email_reply_to: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("EMAIL_REPLY_TO", "MAIL_REPLY_TO"),
+    )
 
     # Provider-independent AI Gateway (zero external keys required in deterministic_local mode)
     ai_gateway_provider: Literal["deterministic_local", "openai_compatible", "gemini"] = (
@@ -109,7 +113,10 @@ class Settings(BaseSettings):
     )
     ai_gateway_model: str = "aci-grounded-v1"
     ai_gateway_complex_model: str | None = None
-    ai_gateway_api_key: SecretStr | None = None
+    ai_gateway_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"),
+    )
     gemini_api_key: SecretStr | None = None
     ai_gateway_base_url: str | None = None
     ai_monthly_org_quota: int = Field(default=500, ge=1, le=100000)
