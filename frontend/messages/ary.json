@@ -321,5 +321,28 @@
       "security_concern": "سبب أمني",
       "other": "سبب آخر (مع توضيح مكتوب)"
     }
+  },
+  "operations": {
+    "eyebrow": "تسيير القهوة المباشر",
+    "title": "المنيو، طلبيات QR، الطوابل والحجوزات",
+    "subtitle": "تسيير المنتوجات، استيراد CSV، تتبع الطلبيات، خريطة الطوابل، كود QR ولائحة الانتظار.",
+    "tabs": {
+      "catalogue": "المنيو و CSV",
+      "orders": "الطلبيات الحية",
+      "tablesQr": "الطوابل و QR",
+      "reservations": "الحجوزات والانتظار"
+    },
+    "openPublicMenu": "فتح المنيو الرقمي",
+    "importCsv": "استيراد CSV",
+    "publicMenu": {
+      "allCategories": "المنيو كامل",
+      "addToOrder": "زيد",
+      "cartTitle": "الطلبية ديالك",
+      "emptyCart": "ختار القهوة ولا الحلوى اللي بغيتي.",
+      "payAtCounter": "الخلاص ف الكونطوار",
+      "submitOrder": "صيفط الطلبية",
+      "trackingTitle": "تتبع الطلبية مباشر",
+      "bookTable": "احجز طابلة"
+    }
   }
 }

@@ -41,16 +41,22 @@ describe("Multilingual routing & RTL rules", () => {
     }
   });
 
-  it("includes Phase 2 auth and zero-hardware onboarding keys across all locales", () => {
+  it("includes Phase 2, 3, and 4 auth, employee removal, and operations keys across all locales", () => {
     for (const dict of [fr, en, ar, ary]) {
       expect(dict.auth.register.submit.length).toBeGreaterThan(3);
       expect(dict.auth.login.submit.length).toBeGreaterThan(2);
       expect(dict.onboarding.equipmentNone.length).toBeGreaterThan(5);
       expect(dict.employees.removeAction.length).toBeGreaterThan(3);
       expect(dict.employees.removeModal.justificationLabel.length).toBeGreaterThan(5);
+      expect(dict.operations.title.length).toBeGreaterThan(3);
+      expect(dict.operations.publicMenu.submitOrder.length).toBeGreaterThan(3);
     }
     expect(ary.onboarding.equipmentNone).not.toBe(ar.onboarding.equipmentNone);
     expect(ary.employees.removeAction).not.toBe(ar.employees.removeAction);
+    expect(ary.operations.title).not.toBe(ar.operations.title);
+    expect(ary.operations.publicMenu.submitOrder).not.toBe(
+      ar.operations.publicMenu.submitOrder
+    );
   });
 });
 

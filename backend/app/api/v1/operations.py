@@ -1,0 +1,296 @@
+"""Cafe operations routes: products, CSV import, tables, QR codes, orders, bookings, public menu."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+
+from app.api.dependencies import (
+    AuthPrincipal,
+    extract_client_meta,
+    get_rate_limiter,
+    require_permission,
+)
+from app.core.errors import AppError
+from app.schemas.phase4 import (
+    CategoryCreateRequest,
+    CategoryResponse,
+    CategoryUpdateRequest,
+    CsvProductImportResponse,
+    OrderResponse,
+    OrderStatusUpdateRequest,
+    ProductCreateRequest,
+    ProductResponse,
+    ProductUpdateRequest,
+    PublicMenuResponse,
+    PublicOrderCreatedResponse,
+    PublicOrderCreateRequest,
+    PublicOrderTrackingResponse,
+    PublicReservationConfirmedResponse,
+    PublicReservationCreateRequest,
+    QRCodeCreateRequest,
+    QRCodeResponse,
+    QRCodeUpdateRequest,
+    ReservationCreateRequest,
+    ReservationResponse,
+    ReservationUpdateRequest,
+    StaffOrderCreateRequest,
+    TableCreateRequest,
+    TableResponse,
+    TableUpdateRequest,
+)
+from app.services import operations_service
+
+router = APIRouter(tags=["cafe_operations"])
+
+
+# --- Categories & Products ---
+
+
+@router.get("/categories", response_model=list[CategoryResponse])
+async def list_categories(
+    principal: AuthPrincipal = Depends(require_permission("products.read")),
+) -> list[CategoryResponse]:
+    return await operations_service.list_categories(principal)
+
+
+@router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
+async def create_category(
+    payload: CategoryCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> CategoryResponse:
+    return await operations_service.create_category(payload, principal=principal)
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryResponse)
+async def update_category(
+    category_id: uuid.UUID,
+    payload: CategoryUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> CategoryResponse:
+    return await operations_service.update_category(category_id, payload, principal=principal)
+
+
+@router.get("/products", response_model=list[ProductResponse])
+async def list_products(
+    principal: AuthPrincipal = Depends(require_permission("products.read")),
+) -> list[ProductResponse]:
+    return await operations_service.list_products(principal)
+
+
+@router.post("/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
+async def create_product(
+    payload: ProductCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> ProductResponse:
+    return await operations_service.create_product(payload, principal=principal)
+
+
+@router.patch("/products/{product_id}", response_model=ProductResponse)
+async def update_product(
+    product_id: uuid.UUID,
+    payload: ProductUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> ProductResponse:
+    return await operations_service.update_product(product_id, payload, principal=principal)
+
+
+@router.post("/products/import-csv", response_model=CsvProductImportResponse)
+async def import_products_csv(
+    file: UploadFile = File(...),
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> CsvProductImportResponse:
+    data = await file.read()
+    if len(data) > 2 * 1024 * 1024:
+        raise AppError(
+            code="file_too_large",
+            title="CSV File Too Large",
+            detail="CSV upload must not exceed 2 MB.",
+            status_code=413,
+        )
+    return await operations_service.import_products_csv(data, principal=principal)
+
+
+# --- Tables & QR Codes ---
+
+
+@router.get("/tables", response_model=list[TableResponse])
+async def list_tables(
+    branch_id: uuid.UUID | None = Query(default=None),
+    principal: AuthPrincipal = Depends(require_permission("tables.manage")),
+) -> list[TableResponse]:
+    return await operations_service.list_tables(principal, branch_id=branch_id)
+
+
+@router.post("/tables", response_model=TableResponse, status_code=status.HTTP_201_CREATED)
+async def create_table(
+    payload: TableCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("tables.manage")),
+) -> TableResponse:
+    return await operations_service.create_table(payload, principal=principal)
+
+
+@router.patch("/tables/{table_id}", response_model=TableResponse)
+async def update_table(
+    table_id: uuid.UUID,
+    payload: TableUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("tables.manage")),
+) -> TableResponse:
+    return await operations_service.update_table(table_id, payload, principal=principal)
+
+
+@router.get("/qr-codes", response_model=list[QRCodeResponse])
+async def list_qr_codes(
+    principal: AuthPrincipal = Depends(require_permission("menus.manage")),
+) -> list[QRCodeResponse]:
+    return await operations_service.list_qr_codes(principal)
+
+
+@router.post("/qr-codes", response_model=QRCodeResponse, status_code=status.HTTP_201_CREATED)
+async def create_qr_code(
+    payload: QRCodeCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("menus.manage")),
+) -> QRCodeResponse:
+    return await operations_service.create_qr_code(payload, principal=principal)
+
+
+@router.patch("/qr-codes/{qr_id}", response_model=QRCodeResponse)
+async def update_qr_code(
+    qr_id: uuid.UUID,
+    payload: QRCodeUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("menus.manage")),
+) -> QRCodeResponse:
+    return await operations_service.update_qr_code(qr_id, payload, principal=principal)
+
+
+# --- Staff Orders ---
+
+
+@router.get("/orders", response_model=list[OrderResponse])
+async def list_orders(
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=100),
+    principal: AuthPrincipal = Depends(require_permission("orders.read")),
+) -> list[OrderResponse]:
+    return await operations_service.list_orders(
+        principal, status_filter=status_filter, limit=limit
+    )
+
+
+@router.post("/orders", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
+async def create_staff_order(
+    payload: StaffOrderCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("orders.create")),
+) -> OrderResponse:
+    return await operations_service.create_staff_order(payload, principal=principal)
+
+
+@router.patch("/orders/{order_id}/status", response_model=OrderResponse)
+async def update_order_status(
+    order_id: uuid.UUID,
+    payload: OrderStatusUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("orders.update")),
+) -> OrderResponse:
+    return await operations_service.update_order_status(order_id, payload, principal=principal)
+
+
+# --- Reservations & Waitlist ---
+
+
+@router.get("/reservations", response_model=list[ReservationResponse])
+async def list_reservations(
+    waitlist_only: bool = Query(default=False),
+    principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
+) -> list[ReservationResponse]:
+    return await operations_service.list_reservations(principal, waitlist_only=waitlist_only)
+
+
+@router.post(
+    "/reservations", response_model=ReservationResponse, status_code=status.HTTP_201_CREATED
+)
+async def create_reservation(
+    payload: ReservationCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
+) -> ReservationResponse:
+    return await operations_service.create_reservation(payload, principal=principal)
+
+
+@router.patch("/reservations/{reservation_id}", response_model=ReservationResponse)
+async def update_reservation(
+    reservation_id: uuid.UUID,
+    payload: ReservationUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
+) -> ReservationResponse:
+    return await operations_service.update_reservation(
+        reservation_id, payload, principal=principal
+    )
+
+
+# --- Public Customer Digital Menu, QR Ordering & Reservations ---
+
+
+@router.get("/public/menu/{org_slug}", response_model=PublicMenuResponse)
+async def get_public_menu(
+    org_slug: str,
+    qr_code: str | None = Query(default=None),
+) -> PublicMenuResponse:
+    return await operations_service.get_public_menu(org_slug, qr_code=qr_code)
+
+
+@router.post(
+    "/public/orders",
+    response_model=PublicOrderCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def place_public_qr_order(
+    payload: PublicOrderCreateRequest,
+    request: Request,
+) -> PublicOrderCreatedResponse:
+    ip, ua = extract_client_meta(request)
+    allowed, _ = await get_rate_limiter().check_and_increment(
+        key=f"qr_order:{ip or 'unknown'}:{payload.qr_code[:12]}",
+        limit=15,
+        window_seconds=300,
+    )
+    if not allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            title="Too Many Orders",
+            detail="Order rate limit reached. Please wait a moment before ordering again.",
+            status_code=429,
+        )
+    return await operations_service.place_public_qr_order(
+        payload, ip_address=ip, user_agent=ua
+    )
+
+
+@router.get("/public/orders/{tracking_token}", response_model=PublicOrderTrackingResponse)
+async def track_public_order(tracking_token: str) -> PublicOrderTrackingResponse:
+    return await operations_service.track_public_order(tracking_token)
+
+
+@router.post(
+    "/public/reservations/{org_slug}",
+    response_model=PublicReservationConfirmedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_public_reservation(
+    org_slug: str,
+    payload: PublicReservationCreateRequest,
+    request: Request,
+) -> PublicReservationConfirmedResponse:
+    ip, _ = extract_client_meta(request)
+    allowed, _ = await get_rate_limiter().check_and_increment(
+        key=f"pub_res:{ip or 'unknown'}:{org_slug.lower()}",
+        limit=10,
+        window_seconds=300,
+    )
+    if not allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            title="Too Many Reservation Requests",
+            detail="Please wait before submitting another reservation.",
+            status_code=429,
+        )
+    return await operations_service.create_public_reservation(org_slug, payload)

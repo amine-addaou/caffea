@@ -51,8 +51,26 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/employees/removal-history` (`employees.removal_audit.read` — confidential append-only removal justification history).
 - `GET /api/v1/invitations`, `POST /api/v1/invitations`, `DELETE /api/v1/invitations/{invitation_id}` (`employees.invite`) & `POST /api/v1/invitations/accept` (single-use signed token acceptance).
 
-## Planned Endpoint Groups (Phases 4–12)
-- `/api/v1/products/*`, `/api/v1/menus/*`, `/api/v1/orders/*`, `/api/v1/tables/*`, `/api/v1/reservations/*` (Phase 4)
+## Implemented Endpoints (Phase 4 — Café Operations, Public Digital Menu, QR Ordering, Floor Plan & Reservations)
+
+### Catalogue & CSV Import
+- `GET /api/v1/categories` (`products.read`), `POST /api/v1/categories` & `PATCH /api/v1/categories/{category_id}` (`products.manage`).
+- `GET /api/v1/products` (`products.read`), `POST /api/v1/products` & `PATCH /api/v1/products/{product_id}` (`products.manage`).
+- `POST /api/v1/products/import-csv` (`products.manage` — UTF-8 CSV bulk create/update with row-by-row validation error report).
+
+### Interactive Tables, Signed QR Codes, Orders & Reservations (Authenticated Tenant Scope)
+- `GET /api/v1/tables` (`tables.read`), `POST /api/v1/tables` & `PATCH /api/v1/tables/{table_id}` (`tables.manage`).
+- `GET /api/v1/qr-codes` (`tables.read`), `POST /api/v1/qr-codes` & `PATCH /api/v1/qr-codes/{qr_id}` (`tables.manage`).
+- `GET /api/v1/orders` (`orders.read`), `POST /api/v1/orders` (`orders.create`), `PATCH /api/v1/orders/{order_id}/status` (`orders.update`).
+- `GET /api/v1/reservations` (`reservations.read`), `POST /api/v1/reservations` & `PATCH /api/v1/reservations/{reservation_id}` (`reservations.manage` — includes walk-in waitlist and table assignment).
+
+### Public Customer Endpoints (Unauthenticated, Strictly Scoped via PostgreSQL RLS GUCs)
+- `GET /api/v1/public/menu/{org_slug}?qr_code=...` — Active public digital menu and optional table/mode resolution; increments QR scan counter with zero private tenant exposure.
+- `POST /api/v1/public/orders` — Submit QR order with deterministic server-side pricing from PostgreSQL products/variants/options + organization tax rate; returns opaque `tracking_token`.
+- `GET /api/v1/public/orders/{tracking_token}` — Track live order status via SHA-256 hashed opaque token (zero PII or internal IDs exposed).
+- `POST /api/v1/public/reservations/{org_slug}` — Submit customer table reservation returning a confirmation code (`RES-*`).
+
+## Planned Endpoint Groups (Phases 5–12)
 - `/api/v1/inventory/*`, `/api/v1/suppliers/*`, `/api/v1/purchase-orders/*` (Phase 5)
 - `/api/v1/workforce/*`, `/api/v1/equipment/*` (Phase 6)
 - `/api/v1/analytics/*`, `/api/v1/reports/*` (Phase 7)

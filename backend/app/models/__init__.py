@@ -8,6 +8,15 @@ from app.models.employees import (
     FileMetadata,
 )
 from app.models.identity import AuthToken, Session, User
+from app.models.operations import (
+    CafeTable,
+    Order,
+    OrderItem,
+    Product,
+    ProductCategory,
+    QRCode,
+    Reservation,
+)
 from app.models.tenant import (
     Branch,
     MembershipBranch,
@@ -22,14 +31,21 @@ __all__ = [
     "AuditLog",
     "AuthToken",
     "Branch",
+    "CafeTable",
     "EmployeeInvitation",
     "EmployeeProfile",
     "EmployeeRemovalRecord",
     "FileMetadata",
     "MembershipBranch",
+    "Order",
+    "OrderItem",
     "Organization",
     "OrganizationMembership",
     "Permission",
+    "Product",
+    "ProductCategory",
+    "QRCode",
+    "Reservation",
     "Role",
     "RolePermission",
     "Session",

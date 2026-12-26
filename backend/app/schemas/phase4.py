@@ -1,0 +1,360 @@
+"""Pydantic v2 schemas for Phase 4 cafe operations (menu, products, QR orders, tables, bookings)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+TableStatus = Literal["available", "occupied", "reserved", "needs_cleaning", "out_of_service"]
+OrderMode = Literal["dine_in", "takeaway", "delivery"]
+OrderStatus = Literal[
+    "pending", "confirmed", "preparing", "ready", "served", "completed", "cancelled"
+]
+PaymentMethod = Literal["pay_at_counter", "card_terminal", "online_pending"]
+PaymentStatus = Literal["unpaid", "paid", "refunded"]
+ReservationStatus = Literal[
+    "pending", "confirmed", "seated", "completed", "cancelled", "no_show", "waitlist"
+]
+
+
+class PriceModifier(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    price_delta: Decimal = Field(default=Decimal("0.00"), ge=Decimal("-500"), le=Decimal("5000"))
+
+
+class CategoryCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=400)
+    display_order: int = Field(default=0, ge=0, le=9999)
+
+
+class CategoryUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=400)
+    display_order: int | None = Field(default=None, ge=0, le=9999)
+    is_active: bool | None = None
+
+
+class CategoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    name: str
+    slug: str
+    description: str | None
+    display_order: int
+    is_active: bool
+
+
+class ProductCreateRequest(BaseModel):
+    sku: str = Field(min_length=2, max_length=48, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=2, max_length=160)
+    category_id: uuid.UUID | None = None
+    description: str | None = Field(default=None, max_length=1000)
+    price: Decimal = Field(ge=Decimal("0.00"), le=Decimal("100000.00"))
+    currency: str = Field(default="MAD", min_length=3, max_length=3)
+    image_url: str | None = Field(default=None, max_length=512)
+    ingredients: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
+    variants: list[PriceModifier] = Field(default_factory=list)
+    options: list[PriceModifier] = Field(default_factory=list)
+    preparation_notes: str | None = Field(default=None, max_length=400)
+    promotion_label: str | None = Field(default=None, max_length=80)
+    promotion_price: Decimal | None = Field(default=None, ge=Decimal("0.00"))
+    is_available: bool = True
+    branch_availability: dict[str, bool] = Field(default_factory=dict)
+    display_order: int = Field(default=0, ge=0, le=9999)
+
+
+class ProductUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    category_id: uuid.UUID | None = None
+    description: str | None = Field(default=None, max_length=1000)
+    price: Decimal | None = Field(default=None, ge=Decimal("0.00"), le=Decimal("100000.00"))
+    image_url: str | None = Field(default=None, max_length=512)
+    ingredients: list[str] | None = None
+    allergens: list[str] | None = None
+    variants: list[PriceModifier] | None = None
+    options: list[PriceModifier] | None = None
+    preparation_notes: str | None = Field(default=None, max_length=400)
+    promotion_label: str | None = Field(default=None, max_length=80)
+    promotion_price: Decimal | None = Field(default=None, ge=Decimal("0.00"))
+    is_available: bool | None = None
+    branch_availability: dict[str, bool] | None = None
+    display_order: int | None = Field(default=None, ge=0, le=9999)
+
+
+class ProductResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    category_id: uuid.UUID | None
+    sku: str
+    name: str
+    description: str | None
+    price: Decimal
+    currency: str
+    image_url: str | None
+    ingredients: list[str]
+    allergens: list[str]
+    variants: list[dict[str, object]]
+    options: list[dict[str, object]]
+    preparation_notes: str | None
+    promotion_label: str | None
+    promotion_price: Decimal | None
+    is_available: bool
+    branch_availability: dict[str, bool]
+    display_order: int
+
+
+class CsvImportErrorRow(BaseModel):
+    row_number: int
+    sku: str | None = None
+    error: str
+
+
+class CsvProductImportResponse(BaseModel):
+    created_count: int
+    updated_count: int
+    error_count: int
+    errors: list[CsvImportErrorRow]
+
+
+class TableCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    table_number: str = Field(min_length=1, max_length=32)
+    capacity: int = Field(default=2, ge=1, le=50)
+    zone: str = Field(default="Main Hall", min_length=1, max_length=64)
+    pos_x: int = Field(default=0, ge=0, le=2000)
+    pos_y: int = Field(default=0, ge=0, le=2000)
+    notes: str | None = Field(default=None, max_length=400)
+
+
+class TableUpdateRequest(BaseModel):
+    capacity: int | None = Field(default=None, ge=1, le=50)
+    zone: str | None = Field(default=None, min_length=1, max_length=64)
+    status: TableStatus | None = None
+    pos_x: int | None = Field(default=None, ge=0, le=2000)
+    pos_y: int | None = Field(default=None, ge=0, le=2000)
+    notes: str | None = Field(default=None, max_length=400)
+    is_active: bool | None = None
+
+
+class TableResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    table_number: str
+    capacity: int
+    zone: str
+    status: str
+    pos_x: int
+    pos_y: int
+    notes: str | None
+    is_active: bool
+
+
+class QRCodeCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    table_id: uuid.UUID | None = None
+    label: str = Field(min_length=2, max_length=120)
+    order_mode: OrderMode = "dine_in"
+
+
+class QRCodeUpdateRequest(BaseModel):
+    label: str | None = Field(default=None, min_length=2, max_length=120)
+    is_active: bool | None = None
+
+
+class QRCodeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    table_id: uuid.UUID | None
+    label: str
+    order_mode: str
+    public_code: str
+    is_active: bool
+    scan_count: int
+    created_at: datetime
+
+
+class OrderItemInput(BaseModel):
+    product_id: uuid.UUID
+    quantity: int = Field(ge=1, le=50)
+    selected_variant: str | None = Field(default=None, max_length=80)
+    selected_options: list[str] = Field(default_factory=list, max_length=10)
+    item_notes: str | None = Field(default=None, max_length=300)
+
+
+class StaffOrderCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    table_id: uuid.UUID | None = None
+    order_mode: OrderMode = "dine_in"
+    payment_method: PaymentMethod = "pay_at_counter"
+    customer_name: str | None = Field(default=None, max_length=120)
+    customer_notes: str | None = Field(default=None, max_length=500)
+    items: list[OrderItemInput] = Field(min_length=1, max_length=50)
+
+
+class PublicOrderCreateRequest(BaseModel):
+    qr_code: str = Field(min_length=12, max_length=128)
+    payment_method: PaymentMethod = "pay_at_counter"
+    customer_name: str | None = Field(default=None, max_length=120)
+    customer_notes: str | None = Field(default=None, max_length=500)
+    items: list[OrderItemInput] = Field(min_length=1, max_length=30)
+
+
+class OrderStatusUpdateRequest(BaseModel):
+    status: OrderStatus
+    payment_status: PaymentStatus | None = None
+
+
+class OrderItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    product_id: uuid.UUID | None
+    product_name_snapshot: str
+    unit_price: Decimal
+    quantity: int
+    selected_variant: str | None
+    selected_options: list[str]
+    item_notes: str | None
+    line_total: Decimal
+
+
+class OrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    table_id: uuid.UUID | None
+    order_number: str
+    order_mode: str
+    source: str
+    status: str
+    payment_method: str
+    payment_status: str
+    customer_name: str | None
+    customer_notes: str | None
+    subtotal_amount: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    currency: str
+    items: list[OrderItemResponse]
+    created_at: datetime
+    updated_at: datetime
+
+
+class PublicOrderCreatedResponse(BaseModel):
+    order_number: str
+    status: str
+    order_mode: str
+    subtotal_amount: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    currency: str
+    tracking_token: str
+    items: list[OrderItemResponse]
+    created_at: datetime
+
+
+class PublicOrderTrackingResponse(BaseModel):
+    """Strictly minimal status view (zero PII or internal IDs exposed)."""
+
+    order_number: str
+    status: str
+    order_mode: str
+    payment_status: str
+    subtotal_amount: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    currency: str
+    items: list[OrderItemResponse]
+    created_at: datetime
+    updated_at: datetime
+
+
+class PublicCafeInfo(BaseModel):
+    name: str
+    slug: str
+    description: str | None
+    city: str | None
+    currency: str
+    opening_hours: dict[str, object]
+    qr_label: str | None = None
+    order_mode: str | None = None
+    table_number: str | None = None
+
+
+class PublicMenuResponse(BaseModel):
+    cafe: PublicCafeInfo
+    categories: list[CategoryResponse]
+    products: list[ProductResponse]
+
+
+class ReservationCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    table_id: uuid.UUID | None = None
+    customer_name: str = Field(min_length=2, max_length=160)
+    customer_phone: str | None = Field(default=None, max_length=40)
+    customer_email: EmailStr | None = None
+    party_size: int = Field(ge=1, le=50)
+    reserved_for: datetime
+    is_waitlist: bool = False
+    special_requests: str | None = Field(default=None, max_length=500)
+
+
+class PublicReservationCreateRequest(BaseModel):
+    customer_name: str = Field(min_length=2, max_length=160)
+    customer_phone: str | None = Field(default=None, max_length=40)
+    customer_email: EmailStr | None = None
+    party_size: int = Field(ge=1, le=20)
+    reserved_for: datetime
+    special_requests: str | None = Field(default=None, max_length=500)
+
+
+class ReservationUpdateRequest(BaseModel):
+    table_id: uuid.UUID | None = None
+    status: ReservationStatus | None = None
+    party_size: int | None = Field(default=None, ge=1, le=50)
+    reserved_for: datetime | None = None
+    special_requests: str | None = Field(default=None, max_length=500)
+
+
+class ReservationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    table_id: uuid.UUID | None
+    customer_name: str
+    customer_phone: str | None
+    customer_email: str | None
+    party_size: int
+    reserved_for: datetime
+    status: str
+    is_waitlist: bool
+    special_requests: str | None
+    confirmation_code: str
+    created_at: datetime
+
+
+class PublicReservationConfirmedResponse(BaseModel):
+    confirmation_code: str
+    status: str
+    party_size: int
+    reserved_for: datetime

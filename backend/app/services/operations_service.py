@@ -1,0 +1,1213 @@
+"""Cafe operations domain service: catalogue, CSV import, tables, QR codes, orders, bookings."""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+import secrets
+import uuid
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.dependencies import AuthPrincipal
+from app.core.errors import AppError, ForbiddenError
+from app.database.session import apply_rls_context, db_session, tenant_scoped_session
+from app.models.operations import (
+    CafeTable,
+    Order,
+    OrderItem,
+    Product,
+    ProductCategory,
+    QRCode,
+    Reservation,
+)
+from app.models.tenant import Branch, Organization
+from app.schemas.phase4 import (
+    CategoryCreateRequest,
+    CategoryResponse,
+    CategoryUpdateRequest,
+    CsvImportErrorRow,
+    CsvProductImportResponse,
+    OrderItemInput,
+    OrderItemResponse,
+    OrderResponse,
+    OrderStatusUpdateRequest,
+    ProductCreateRequest,
+    ProductResponse,
+    ProductUpdateRequest,
+    PublicCafeInfo,
+    PublicMenuResponse,
+    PublicOrderCreatedResponse,
+    PublicOrderCreateRequest,
+    PublicOrderTrackingResponse,
+    PublicReservationConfirmedResponse,
+    PublicReservationCreateRequest,
+    QRCodeCreateRequest,
+    QRCodeResponse,
+    QRCodeUpdateRequest,
+    ReservationCreateRequest,
+    ReservationResponse,
+    ReservationUpdateRequest,
+    StaffOrderCreateRequest,
+    TableCreateRequest,
+    TableResponse,
+    TableUpdateRequest,
+)
+from app.security.tokens import generate_opaque_token, hash_token
+from app.services.audit_service import record_audit_event
+
+TWO_DP = Decimal("0.01")
+
+
+def _slugify(value: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")[:96]
+    return cleaned or f"cat-{secrets.token_hex(3)}"
+
+
+def _ensure_branch_scope(principal: AuthPrincipal, branch_id: uuid.UUID) -> None:
+    if principal.all_branches:
+        return
+    if branch_id not in principal.allowed_branch_ids:
+        raise ForbiddenError("You do not have access to this branch.")
+
+
+def _quantize(val: Decimal) -> Decimal:
+    return val.quantize(TWO_DP, rounding=ROUND_HALF_UP)
+
+
+def _generate_order_number() -> str:
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
+    return f"ORD-{stamp}-{secrets.token_hex(3).upper()}"
+
+
+def _to_order_response(order: Order) -> OrderResponse:
+    return OrderResponse(
+        id=order.id,
+        organization_id=order.organization_id,
+        branch_id=order.branch_id,
+        table_id=order.table_id,
+        order_number=order.order_number,
+        order_mode=order.order_mode,
+        source=order.source,
+        status=order.status,
+        payment_method=order.payment_method,
+        payment_status=order.payment_status,
+        customer_name=order.customer_name,
+        customer_notes=order.customer_notes,
+        subtotal_amount=order.subtotal_amount,
+        tax_amount=order.tax_amount,
+        total_amount=order.total_amount,
+        currency=order.currency,
+        items=[OrderItemResponse.model_validate(it) for it in order.items],
+        created_at=order.created_at,
+        updated_at=order.updated_at,
+    )
+
+
+async def _build_verified_order_items(
+    db: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    item_inputs: list[OrderItemInput],
+    tax_rate_percent: Decimal,
+) -> tuple[list[OrderItem], Decimal, Decimal, Decimal]:
+    """Deterministically price every order line strictly from stored PostgreSQL products."""
+    product_ids = list({i.product_id for i in item_inputs})
+    rows = (
+        await db.execute(select(Product).where(Product.id.in_(product_ids)))
+    ).scalars().all()
+    product_map = {p.id: p for p in rows}
+
+    built_items: list[OrderItem] = []
+    subtotal = Decimal("0.00")
+
+    for req_item in item_inputs:
+        prod = product_map.get(req_item.product_id)
+        if prod is None:
+            raise AppError(
+                code="product_not_found",
+                title="Product Not Found",
+                detail=f"Product {req_item.product_id} does not exist in this menu.",
+                status_code=404,
+            )
+        branch_flag = prod.branch_availability.get(str(branch_id), True)
+        if not prod.is_available or not branch_flag:
+            raise AppError(
+                code="product_unavailable",
+                title="Product Unavailable",
+                detail=f"Product '{prod.name}' is currently unavailable.",
+                status_code=422,
+            )
+
+        base_price = (
+            prod.promotion_price
+            if prod.promotion_price is not None and prod.promotion_price < prod.price
+            else prod.price
+        )
+        unit_price = Decimal(base_price)
+
+        if req_item.selected_variant:
+            variant_map = {
+                str(v.get("name")): Decimal(str(v.get("price_delta", "0")))
+                for v in prod.variants
+            }
+            if req_item.selected_variant not in variant_map:
+                raise AppError(
+                    code="invalid_variant",
+                    title="Invalid Product Variant",
+                    detail=(
+                        f"Variant '{req_item.selected_variant}' is not valid for '{prod.name}'."
+                    ),
+                    status_code=422,
+                )
+            unit_price += variant_map[req_item.selected_variant]
+
+        option_map = {
+            str(o.get("name")): Decimal(str(o.get("price_delta", "0")))
+            for o in prod.options
+        }
+        chosen_options: list[str] = []
+        for opt_name in req_item.selected_options:
+            if opt_name not in option_map:
+                raise AppError(
+                    code="invalid_option",
+                    title="Invalid Product Option",
+                    detail=f"Option '{opt_name}' is not valid for '{prod.name}'.",
+                    status_code=422,
+                )
+            unit_price += option_map[opt_name]
+            chosen_options.append(opt_name)
+
+        unit_price = max(Decimal("0.00"), _quantize(unit_price))
+        line_total = _quantize(unit_price * req_item.quantity)
+        subtotal += line_total
+
+        built_items.append(
+            OrderItem(
+                organization_id=organization_id,
+                product_id=prod.id,
+                product_name_snapshot=prod.name,
+                unit_price=unit_price,
+                quantity=req_item.quantity,
+                selected_variant=req_item.selected_variant,
+                selected_options=chosen_options,
+                item_notes=req_item.item_notes,
+                line_total=line_total,
+            )
+        )
+
+    subtotal = _quantize(subtotal)
+    tax_amount = _quantize(subtotal * (tax_rate_percent / Decimal("100")))
+    total_amount = _quantize(subtotal + tax_amount)
+    return built_items, subtotal, tax_amount, total_amount
+
+
+# ---------------------------------------------------------------------------
+# Categories & Products
+# ---------------------------------------------------------------------------
+
+
+async def list_categories(principal: AuthPrincipal) -> list[CategoryResponse]:
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        rows = (
+            await db.execute(
+                select(ProductCategory).order_by(
+                    ProductCategory.display_order.asc(), ProductCategory.name.asc()
+                )
+            )
+        ).scalars().all()
+        return [CategoryResponse.model_validate(r) for r in rows]
+
+
+async def create_category(
+    payload: CategoryCreateRequest, *, principal: AuthPrincipal
+) -> CategoryResponse:
+    assert principal.organization_id is not None
+    slug = _slugify(payload.name)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        dup = (
+            await db.execute(select(ProductCategory).where(ProductCategory.slug == slug))
+        ).scalar_one_or_none()
+        if dup is not None:
+            slug = f"{slug}-{secrets.token_hex(2)}"
+        cat = ProductCategory(
+            organization_id=principal.organization_id,
+            name=payload.name.strip(),
+            slug=slug,
+            description=payload.description,
+            display_order=payload.display_order,
+        )
+        db.add(cat)
+        await db.flush()
+        return CategoryResponse.model_validate(cat)
+
+
+async def update_category(
+    category_id: uuid.UUID,
+    payload: CategoryUpdateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> CategoryResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        cat = (
+            await db.execute(select(ProductCategory).where(ProductCategory.id == category_id))
+        ).scalar_one_or_none()
+        if cat is None:
+            raise AppError(
+                code="category_not_found",
+                title="Category Not Found",
+                detail="Product category not found in your organization.",
+                status_code=404,
+            )
+        for k, v in updates.items():
+            setattr(cat, k, v)
+        await db.flush()
+        return CategoryResponse.model_validate(cat)
+
+
+async def list_products(principal: AuthPrincipal) -> list[ProductResponse]:
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        rows = (
+            await db.execute(
+                select(Product).order_by(Product.display_order.asc(), Product.name.asc())
+            )
+        ).scalars().all()
+        return [ProductResponse.model_validate(r) for r in rows]
+
+
+async def create_product(
+    payload: ProductCreateRequest, *, principal: AuthPrincipal
+) -> ProductResponse:
+    assert principal.organization_id is not None
+    sku = payload.sku.upper()
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        dup = (
+            await db.execute(select(Product).where(Product.sku == sku))
+        ).scalar_one_or_none()
+        if dup is not None:
+            raise AppError(
+                code="product_sku_exists",
+                title="Duplicate SKU",
+                detail=f"A product with SKU '{sku}' already exists.",
+                status_code=409,
+            )
+        prod = Product(
+            organization_id=principal.organization_id,
+            category_id=payload.category_id,
+            sku=sku,
+            name=payload.name.strip(),
+            description=payload.description,
+            price=_quantize(payload.price),
+            currency=payload.currency.upper(),
+            image_url=payload.image_url,
+            ingredients=payload.ingredients,
+            allergens=payload.allergens,
+            variants=[
+                {"name": v.name, "price_delta": str(_quantize(v.price_delta))}
+                for v in payload.variants
+            ],
+            options=[
+                {"name": o.name, "price_delta": str(_quantize(o.price_delta))}
+                for o in payload.options
+            ],
+            preparation_notes=payload.preparation_notes,
+            promotion_label=payload.promotion_label,
+            promotion_price=(
+                _quantize(payload.promotion_price)
+                if payload.promotion_price is not None
+                else None
+            ),
+            is_available=payload.is_available,
+            branch_availability=payload.branch_availability,
+            display_order=payload.display_order,
+        )
+        db.add(prod)
+        await db.flush()
+        await record_audit_event(
+            db,
+            action="product.created",
+            resource_type="product",
+            resource_id=str(prod.id),
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={"sku": prod.sku, "price": str(prod.price)},
+        )
+        return ProductResponse.model_validate(prod)
+
+
+async def update_product(
+    product_id: uuid.UUID,
+    payload: ProductUpdateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> ProductResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        prod = (
+            await db.execute(select(Product).where(Product.id == product_id))
+        ).scalar_one_or_none()
+        if prod is None:
+            raise AppError(
+                code="product_not_found",
+                title="Product Not Found",
+                detail="Product does not exist in your organization.",
+                status_code=404,
+            )
+        for k, v in updates.items():
+            if k in ("variants", "options") and v is not None:
+                v = [
+                    {
+                        "name": m["name"],
+                        "price_delta": str(_quantize(Decimal(str(m["price_delta"])))),
+                    }
+                    for m in v
+                ]
+            elif k in ("price", "promotion_price") and v is not None:
+                v = _quantize(Decimal(str(v)))
+            setattr(prod, k, v)
+        await db.flush()
+        return ProductResponse.model_validate(prod)
+
+
+async def import_products_csv(
+    csv_bytes: bytes, *, principal: AuthPrincipal
+) -> CsvProductImportResponse:
+    """Bulk import products from UTF-8 CSV with clear row-by-row validation errors."""
+    assert principal.organization_id is not None
+    try:
+        text_content = csv_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise AppError(
+            code="invalid_csv_encoding",
+            title="Invalid CSV Encoding",
+            detail="CSV file must be UTF-8 encoded.",
+            status_code=422,
+        ) from exc
+
+    reader = csv.DictReader(io.StringIO(text_content))
+    if not reader.fieldnames:
+        raise AppError(
+            code="empty_csv",
+            title="Empty CSV",
+            detail="CSV file must include a header row (sku,name,price,category,allergens).",
+            status_code=422,
+        )
+
+    created = 0
+    updated = 0
+    errors: list[CsvImportErrorRow] = []
+
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+        cats = {
+            c.slug: c
+            for c in (await db.execute(select(ProductCategory))).scalars().all()
+        }
+        prods = {
+            p.sku: p for p in (await db.execute(select(Product))).scalars().all()
+        }
+
+        for idx, raw_row in enumerate(reader, start=2):
+            row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw_row.items()}
+            sku = row.get("sku", "").upper()
+            name = row.get("name", "")
+            raw_price = row.get("price", "")
+
+            if not sku or not re.match(r"^[A-Za-z0-9_-]{2,48}$", sku):
+                errors.append(
+                    CsvImportErrorRow(
+                        row_number=idx, sku=sku or None, error="Invalid or missing SKU."
+                    )
+                )
+                continue
+            if len(name) < 2:
+                errors.append(
+                    CsvImportErrorRow(row_number=idx, sku=sku, error="Name must be >= 2 chars.")
+                )
+                continue
+            try:
+                price = _quantize(Decimal(raw_price))
+                if price < 0:
+                    raise InvalidOperation()
+            except (InvalidOperation, ValueError):
+                errors.append(
+                    CsvImportErrorRow(
+                        row_number=idx, sku=sku, error=f"Invalid price '{raw_price}'."
+                    )
+                )
+                continue
+
+            cat_id: uuid.UUID | None = None
+            cat_name = row.get("category", "")
+            if cat_name:
+                cat_slug = _slugify(cat_name)
+                if cat_slug not in cats:
+                    new_cat = ProductCategory(
+                        organization_id=principal.organization_id,
+                        name=cat_name[:120],
+                        slug=cat_slug,
+                    )
+                    db.add(new_cat)
+                    await db.flush()
+                    cats[cat_slug] = new_cat
+                cat_id = cats[cat_slug].id
+
+            allergens = [a.strip() for a in row.get("allergens", "").split(";") if a.strip()]
+            ingredients = [
+                i.strip() for i in row.get("ingredients", "").split(";") if i.strip()
+            ]
+            available = row.get("available", "true").lower() not in ("false", "0", "no")
+
+            if sku in prods:
+                existing = prods[sku]
+                existing.name = name
+                existing.price = price
+                existing.category_id = cat_id or existing.category_id
+                existing.description = row.get("description") or existing.description
+                if allergens:
+                    existing.allergens = allergens
+                if ingredients:
+                    existing.ingredients = ingredients
+                existing.is_available = available
+                updated += 1
+            else:
+                new_prod = Product(
+                    organization_id=principal.organization_id,
+                    category_id=cat_id,
+                    sku=sku,
+                    name=name,
+                    description=row.get("description") or None,
+                    price=price,
+                    currency=org.currency,
+                    allergens=allergens,
+                    ingredients=ingredients,
+                    is_available=available,
+                )
+                db.add(new_prod)
+                await db.flush()
+                prods[sku] = new_prod
+                created += 1
+
+        await record_audit_event(
+            db,
+            action="product.csv_imported",
+            resource_type="product",
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={"created": created, "updated": updated, "errors": len(errors)},
+        )
+
+    return CsvProductImportResponse(
+        created_count=created,
+        updated_count=updated,
+        error_count=len(errors),
+        errors=errors,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tables & QR Codes
+# ---------------------------------------------------------------------------
+
+
+async def list_tables(
+    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
+) -> list[TableResponse]:
+    if branch_id is not None:
+        _ensure_branch_scope(principal, branch_id)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        stmt = select(CafeTable).order_by(CafeTable.zone.asc(), CafeTable.table_number.asc())
+        if branch_id is not None:
+            stmt = stmt.where(CafeTable.branch_id == branch_id)
+        elif not principal.all_branches:
+            if not principal.allowed_branch_ids:
+                return []
+            stmt = stmt.where(CafeTable.branch_id.in_(principal.allowed_branch_ids))
+        rows = (await db.execute(stmt)).scalars().all()
+        return [TableResponse.model_validate(r) for r in rows]
+
+
+async def create_table(
+    payload: TableCreateRequest, *, principal: AuthPrincipal
+) -> TableResponse:
+    assert principal.organization_id is not None
+    _ensure_branch_scope(principal, payload.branch_id)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        branch = (
+            await db.execute(select(Branch).where(Branch.id == payload.branch_id))
+        ).scalar_one_or_none()
+        if branch is None:
+            raise AppError(
+                code="branch_not_found",
+                title="Branch Not Found",
+                detail="Branch does not exist in your organization.",
+                status_code=404,
+            )
+        dup = (
+            await db.execute(
+                select(CafeTable).where(
+                    CafeTable.branch_id == payload.branch_id,
+                    CafeTable.table_number == payload.table_number.strip(),
+                )
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            raise AppError(
+                code="table_number_exists",
+                title="Duplicate Table Number",
+                detail=f"Table '{payload.table_number}' already exists in this branch.",
+                status_code=409,
+            )
+        tbl = CafeTable(
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            table_number=payload.table_number.strip(),
+            capacity=payload.capacity,
+            zone=payload.zone.strip(),
+            pos_x=payload.pos_x,
+            pos_y=payload.pos_y,
+            notes=payload.notes,
+        )
+        db.add(tbl)
+        await db.flush()
+        return TableResponse.model_validate(tbl)
+
+
+async def update_table(
+    table_id: uuid.UUID,
+    payload: TableUpdateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> TableResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        tbl = (
+            await db.execute(select(CafeTable).where(CafeTable.id == table_id))
+        ).scalar_one_or_none()
+        if tbl is None:
+            raise AppError(
+                code="table_not_found",
+                title="Table Not Found",
+                detail="Table does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, tbl.branch_id)
+        for k, v in updates.items():
+            setattr(tbl, k, v)
+        await db.flush()
+        return TableResponse.model_validate(tbl)
+
+
+async def list_qr_codes(principal: AuthPrincipal) -> list[QRCodeResponse]:
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        stmt = select(QRCode).order_by(QRCode.created_at.desc())
+        if not principal.all_branches:
+            if not principal.allowed_branch_ids:
+                return []
+            stmt = stmt.where(QRCode.branch_id.in_(principal.allowed_branch_ids))
+        rows = (await db.execute(stmt)).scalars().all()
+        return [QRCodeResponse.model_validate(r) for r in rows]
+
+
+async def create_qr_code(
+    payload: QRCodeCreateRequest, *, principal: AuthPrincipal
+) -> QRCodeResponse:
+    assert principal.organization_id is not None
+    _ensure_branch_scope(principal, payload.branch_id)
+    public_code = generate_opaque_token(18)
+
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        branch = (
+            await db.execute(select(Branch).where(Branch.id == payload.branch_id))
+        ).scalar_one_or_none()
+        if branch is None:
+            raise AppError(
+                code="branch_not_found",
+                title="Branch Not Found",
+                detail="Branch does not exist in your organization.",
+                status_code=404,
+            )
+        if payload.table_id is not None:
+            tbl = (
+                await db.execute(
+                    select(CafeTable).where(
+                        CafeTable.id == payload.table_id,
+                        CafeTable.branch_id == payload.branch_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if tbl is None:
+                raise AppError(
+                    code="table_not_found",
+                    title="Table Not Found",
+                    detail="Table does not belong to the specified branch.",
+                    status_code=404,
+                )
+
+        qr = QRCode(
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            table_id=payload.table_id,
+            label=payload.label.strip(),
+            order_mode=payload.order_mode,
+            public_code=public_code,
+            token_hash=hash_token(public_code),
+        )
+        db.add(qr)
+        await db.flush()
+        return QRCodeResponse.model_validate(qr)
+
+
+async def update_qr_code(
+    qr_id: uuid.UUID, payload: QRCodeUpdateRequest, *, principal: AuthPrincipal
+) -> QRCodeResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        qr = (await db.execute(select(QRCode).where(QRCode.id == qr_id))).scalar_one_or_none()
+        if qr is None:
+            raise AppError(
+                code="qr_not_found",
+                title="QR Code Not Found",
+                detail="QR code does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, qr.branch_id)
+        for k, v in updates.items():
+            setattr(qr, k, v)
+        await db.flush()
+        return QRCodeResponse.model_validate(qr)
+
+
+# ---------------------------------------------------------------------------
+# Staff Orders & Reservations
+# ---------------------------------------------------------------------------
+
+
+async def list_orders(
+    principal: AuthPrincipal,
+    *,
+    status_filter: str | None = None,
+    limit: int = 50,
+) -> list[OrderResponse]:
+    safe_limit = min(max(limit, 1), 100)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        stmt = (
+            select(Order)
+            .options(selectinload(Order.items))
+            .order_by(Order.created_at.desc())
+            .limit(safe_limit)
+        )
+        if status_filter:
+            stmt = stmt.where(Order.status == status_filter)
+        if not principal.all_branches:
+            if not principal.allowed_branch_ids:
+                return []
+            stmt = stmt.where(Order.branch_id.in_(principal.allowed_branch_ids))
+        rows = (await db.execute(stmt)).scalars().all()
+        return [_to_order_response(o) for o in rows]
+
+
+async def create_staff_order(
+    payload: StaffOrderCreateRequest, *, principal: AuthPrincipal
+) -> OrderResponse:
+    assert principal.organization_id is not None
+    _ensure_branch_scope(principal, payload.branch_id)
+    tracking_token = generate_opaque_token(24)
+
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+        items, subtotal, tax_amount, total_amount = await _build_verified_order_items(
+            db,
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            item_inputs=payload.items,
+            tax_rate_percent=org.tax_rate_percent,
+        )
+        order = Order(
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            table_id=payload.table_id,
+            created_by_user_id=principal.user_id,
+            order_number=_generate_order_number(),
+            order_mode=payload.order_mode,
+            source="staff_pos",
+            status="confirmed",
+            payment_method=payload.payment_method,
+            payment_status="unpaid",
+            customer_name=payload.customer_name,
+            customer_notes=payload.customer_notes,
+            subtotal_amount=subtotal,
+            tax_amount=tax_amount,
+            total_amount=total_amount,
+            currency=org.currency,
+            tracking_token_hash=hash_token(tracking_token),
+            items=items,
+        )
+        db.add(order)
+        if payload.table_id is not None and payload.order_mode == "dine_in":
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == payload.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None:
+                tbl.status = "occupied"
+        await db.flush()
+        return _to_order_response(order)
+
+
+async def update_order_status(
+    order_id: uuid.UUID,
+    payload: OrderStatusUpdateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> OrderResponse:
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        order = (
+            await db.execute(
+                select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+            )
+        ).scalar_one_or_none()
+        if order is None:
+            raise AppError(
+                code="order_not_found",
+                title="Order Not Found",
+                detail="Order does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, order.branch_id)
+        order.status = payload.status
+        if payload.payment_status is not None:
+            order.payment_status = payload.payment_status
+        await db.flush()
+        return _to_order_response(order)
+
+
+async def list_reservations(
+    principal: AuthPrincipal, *, waitlist_only: bool = False
+) -> list[ReservationResponse]:
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        stmt = select(Reservation).order_by(Reservation.reserved_for.asc())
+        if waitlist_only:
+            stmt = stmt.where(Reservation.is_waitlist.is_(True))
+        if not principal.all_branches:
+            if not principal.allowed_branch_ids:
+                return []
+            stmt = stmt.where(Reservation.branch_id.in_(principal.allowed_branch_ids))
+        rows = (await db.execute(stmt)).scalars().all()
+        return [ReservationResponse.model_validate(r) for r in rows]
+
+
+async def create_reservation(
+    payload: ReservationCreateRequest, *, principal: AuthPrincipal
+) -> ReservationResponse:
+    assert principal.organization_id is not None
+    _ensure_branch_scope(principal, payload.branch_id)
+    code = f"RES-{secrets.token_hex(3).upper()}"
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        res = Reservation(
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            table_id=payload.table_id,
+            customer_name=payload.customer_name.strip(),
+            customer_phone=payload.customer_phone,
+            customer_email=str(payload.customer_email).lower()
+            if payload.customer_email
+            else None,
+            party_size=payload.party_size,
+            reserved_for=payload.reserved_for,
+            status="waitlist" if payload.is_waitlist else "confirmed",
+            is_waitlist=payload.is_waitlist,
+            special_requests=payload.special_requests,
+            confirmation_code=code,
+        )
+        db.add(res)
+        await db.flush()
+        return ReservationResponse.model_validate(res)
+
+
+async def update_reservation(
+    reservation_id: uuid.UUID,
+    payload: ReservationUpdateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> ReservationResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    async with tenant_scoped_session(
+        principal.organization_id, user_id=principal.user_id
+    ) as db:
+        res = (
+            await db.execute(select(Reservation).where(Reservation.id == reservation_id))
+        ).scalar_one_or_none()
+        if res is None:
+            raise AppError(
+                code="reservation_not_found",
+                title="Reservation Not Found",
+                detail="Reservation does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, res.branch_id)
+        for k, v in updates.items():
+            setattr(res, k, v)
+        if res.table_id is not None and res.status in ("confirmed", "seated"):
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == res.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None:
+                tbl.status = "occupied" if res.status == "seated" else "reserved"
+        await db.flush()
+        return ReservationResponse.model_validate(res)
+
+
+# ---------------------------------------------------------------------------
+# Public Customer Digital Menu, QR Ordering & Reservations (Unauthenticated)
+# ---------------------------------------------------------------------------
+
+
+async def get_public_menu(
+    org_slug: str, *, qr_code: str | None = None
+) -> PublicMenuResponse:
+    """Resolve an active cafe's public digital menu with zero private tenant exposure."""
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.public_org_slug', :slug, true)"),
+            {"slug": org_slug.strip().lower()},
+        )
+        org = (
+            await db.execute(
+                select(Organization).where(
+                    Organization.slug == org_slug.strip().lower(),
+                    Organization.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="menu_not_found",
+                title="Menu Not Found",
+                detail="No active digital menu was found for this cafe.",
+                status_code=404,
+            )
+
+        await apply_rls_context(db, organization_id=org.id)
+
+        qr_label: str | None = None
+        order_mode: str | None = None
+        table_number: str | None = None
+        filter_branch_id: uuid.UUID | None = None
+
+        if qr_code:
+            qr_digest = hash_token(qr_code.strip())
+            qr_row = (
+                await db.execute(
+                    select(QRCode).where(
+                        QRCode.token_hash == qr_digest,
+                        QRCode.is_active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+            if qr_row is None:
+                raise AppError(
+                    code="invalid_qr_code",
+                    title="Invalid QR Code",
+                    detail="This QR code is inactive or invalid.",
+                    status_code=404,
+                )
+            qr_row.scan_count += 1
+            qr_label = qr_row.label
+            order_mode = qr_row.order_mode
+            filter_branch_id = qr_row.branch_id
+            if qr_row.table_id is not None:
+                tbl = (
+                    await db.execute(select(CafeTable).where(CafeTable.id == qr_row.table_id))
+                ).scalar_one_or_none()
+                if tbl is not None:
+                    table_number = tbl.table_number
+
+        categories = (
+            await db.execute(
+                select(ProductCategory)
+                .where(ProductCategory.is_active.is_(True))
+                .order_by(ProductCategory.display_order.asc(), ProductCategory.name.asc())
+            )
+        ).scalars().all()
+        products = (
+            await db.execute(
+                select(Product)
+                .where(Product.is_available.is_(True))
+                .order_by(Product.display_order.asc(), Product.name.asc())
+            )
+        ).scalars().all()
+
+        if filter_branch_id is not None:
+            b_key = str(filter_branch_id)
+            products = [p for p in products if p.branch_availability.get(b_key, True)]
+
+        return PublicMenuResponse(
+            cafe=PublicCafeInfo(
+                name=org.name,
+                slug=org.slug,
+                description=org.description,
+                city=org.city,
+                currency=org.currency,
+                opening_hours=org.opening_hours,
+                qr_label=qr_label,
+                order_mode=order_mode,
+                table_number=table_number,
+            ),
+            categories=[CategoryResponse.model_validate(c) for c in categories],
+            products=[ProductResponse.model_validate(p) for p in products],
+        )
+
+
+async def place_public_qr_order(
+    payload: PublicOrderCreateRequest,
+    *,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> PublicOrderCreatedResponse:
+    """Create a customer order strictly from an active signed QR token and DB product prices."""
+    qr_digest = hash_token(payload.qr_code.strip())
+    tracking_token = generate_opaque_token(24)
+
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.public_qr_token_hash', :h, true)"),
+            {"h": qr_digest},
+        )
+        qr = (
+            await db.execute(
+                select(QRCode).where(
+                    QRCode.token_hash == qr_digest,
+                    QRCode.is_active.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if qr is None:
+            raise AppError(
+                code="invalid_qr_code",
+                title="Invalid QR Code",
+                detail="This QR ordering code is invalid or deactivated.",
+                status_code=404,
+            )
+
+        await apply_rls_context(db, organization_id=qr.organization_id)
+        org = (
+            await db.execute(select(Organization).where(Organization.id == qr.organization_id))
+        ).scalar_one()
+
+        items, subtotal, tax_amount, total_amount = await _build_verified_order_items(
+            db,
+            organization_id=qr.organization_id,
+            branch_id=qr.branch_id,
+            item_inputs=payload.items,
+            tax_rate_percent=org.tax_rate_percent,
+        )
+
+        order = Order(
+            organization_id=qr.organization_id,
+            branch_id=qr.branch_id,
+            table_id=qr.table_id,
+            qr_code_id=qr.id,
+            order_number=_generate_order_number(),
+            order_mode=qr.order_mode,
+            source="qr_menu",
+            status="pending",
+            payment_method=payload.payment_method,
+            payment_status="unpaid",
+            customer_name=payload.customer_name,
+            customer_notes=payload.customer_notes,
+            subtotal_amount=subtotal,
+            tax_amount=tax_amount,
+            total_amount=total_amount,
+            currency=org.currency,
+            tracking_token_hash=hash_token(tracking_token),
+            items=items,
+        )
+        db.add(order)
+
+        if qr.table_id is not None and qr.order_mode == "dine_in":
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == qr.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None and tbl.status == "available":
+                tbl.status = "occupied"
+
+        await db.flush()
+        await record_audit_event(
+            db,
+            action="order.qr_placed",
+            resource_type="order",
+            resource_id=str(order.id),
+            organization_id=qr.organization_id,
+            branch_id=qr.branch_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            details={"order_number": order.order_number, "total": str(order.total_amount)},
+        )
+
+        return PublicOrderCreatedResponse(
+            order_number=order.order_number,
+            status=order.status,
+            order_mode=order.order_mode,
+            subtotal_amount=order.subtotal_amount,
+            tax_amount=order.tax_amount,
+            total_amount=order.total_amount,
+            currency=order.currency,
+            tracking_token=tracking_token,
+            items=[OrderItemResponse.model_validate(it) for it in order.items],
+            created_at=order.created_at,
+        )
+
+
+async def track_public_order(tracking_token: str) -> PublicOrderTrackingResponse:
+    """Return status of a single order via its opaque tracking token (zero PII exposed)."""
+    digest = hash_token(tracking_token.strip())
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.order_tracking_token_hash', :h, true)"),
+            {"h": digest},
+        )
+        order = (
+            await db.execute(select(Order).where(Order.tracking_token_hash == digest))
+        ).scalar_one_or_none()
+        if order is None:
+            raise AppError(
+                code="order_not_found",
+                title="Order Not Found",
+                detail="No order matches this tracking token.",
+                status_code=404,
+            )
+        await apply_rls_context(db, organization_id=order.organization_id)
+        items = (
+            await db.execute(select(OrderItem).where(OrderItem.order_id == order.id))
+        ).scalars().all()
+        return PublicOrderTrackingResponse(
+            order_number=order.order_number,
+            status=order.status,
+            order_mode=order.order_mode,
+            payment_status=order.payment_status,
+            subtotal_amount=order.subtotal_amount,
+            tax_amount=order.tax_amount,
+            total_amount=order.total_amount,
+            currency=order.currency,
+            items=[OrderItemResponse.model_validate(it) for it in items],
+            created_at=order.created_at,
+            updated_at=order.updated_at,
+        )
+
+
+async def create_public_reservation(
+    org_slug: str,
+    payload: PublicReservationCreateRequest,
+) -> PublicReservationConfirmedResponse:
+    """Submit a customer reservation for an active cafe's primary branch without leaking PII."""
+    code = f"RES-{secrets.token_hex(3).upper()}"
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.public_org_slug', :slug, true)"),
+            {"slug": org_slug.strip().lower()},
+        )
+        org = (
+            await db.execute(
+                select(Organization).where(
+                    Organization.slug == org_slug.strip().lower(),
+                    Organization.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="cafe_not_found",
+                title="Cafe Not Found",
+                detail="No active cafe matches this URL.",
+                status_code=404,
+            )
+        await apply_rls_context(db, organization_id=org.id)
+        primary_branch = (
+            await db.execute(
+                select(Branch)
+                .where(Branch.is_active.is_(True))
+                .order_by(Branch.is_primary.desc(), Branch.created_at.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if primary_branch is None:
+            raise AppError(
+                code="no_active_branch",
+                title="Reservations Unavailable",
+                detail="This cafe has no active branch accepting reservations.",
+                status_code=400,
+            )
+        res = Reservation(
+            organization_id=org.id,
+            branch_id=primary_branch.id,
+            customer_name=payload.customer_name.strip(),
+            customer_phone=payload.customer_phone,
+            customer_email=str(payload.customer_email).lower()
+            if payload.customer_email
+            else None,
+            party_size=payload.party_size,
+            reserved_for=payload.reserved_for,
+            status="pending",
+            is_waitlist=False,
+            special_requests=payload.special_requests,
+            confirmation_code=code,
+        )
+        db.add(res)
+        await db.flush()
+        return PublicReservationConfirmedResponse(
+            confirmation_code=res.confirmation_code,
+            status=res.status,
+            party_size=res.party_size,
+            reserved_for=res.reserved_for,
+        )

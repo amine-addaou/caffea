@@ -321,5 +321,28 @@
       "security_concern": "داعٍ أمني",
       "other": "أخرى (مع شرح كتابي)"
     }
+  },
+  "operations": {
+    "eyebrow": "عمليات المقهى اليومية",
+    "title": "القائمة، طلبات QR، الطاولات والحجوزات",
+    "subtitle": "أدِر المنتجات، استورد ملفات CSV، تابع الطلبات الحية، مخطط الطاولات، رموز QR وقائمة الانتظار.",
+    "tabs": {
+      "catalogue": "القائمة و CSV",
+      "orders": "الطلبات الحية",
+      "tablesQr": "الطاولات و QR",
+      "reservations": "الحجوزات والانتظار"
+    },
+    "openPublicMenu": "فتح القائمة الرقمية",
+    "importCsv": "استيراد CSV",
+    "publicMenu": {
+      "allCategories": "كل الأصناف",
+      "addToOrder": "إضافة",
+      "cartTitle": "طلبك",
+      "emptyCart": "اختر مشروباتك وحلوياتك للبدء.",
+      "payAtCounter": "الدفع عند المنضدة",
+      "submitOrder": "إرسال الطلب",
+      "trackingTitle": "متابعة حالة الطلب",
+      "bookTable": "حجز طاولة"
+    }
   }
 }

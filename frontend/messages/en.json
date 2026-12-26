@@ -321,5 +321,28 @@
       "security_concern": "Security concern",
       "other": "Other (with written explanation)"
     }
+  },
+  "operations": {
+    "eyebrow": "CAFÉ OPERATIONS · LIVE",
+    "title": "Menu, QR Orders, Floor Plan & Reservations",
+    "subtitle": "Manage your product catalogue, bulk CSV imports, interactive table floor plan, signed QR ordering codes, and bookings.",
+    "tabs": {
+      "catalogue": "Catalogue & CSV",
+      "orders": "Live Orders",
+      "tablesQr": "Tables & QR Codes",
+      "reservations": "Reservations & Waitlist"
+    },
+    "openPublicMenu": "Open Digital Menu",
+    "importCsv": "Import CSV",
+    "publicMenu": {
+      "allCategories": "Full Menu",
+      "addToOrder": "Add",
+      "cartTitle": "Your Order",
+      "emptyCart": "Select your drinks and pastries to begin.",
+      "payAtCounter": "Pay at counter",
+      "submitOrder": "Submit order",
+      "trackingTitle": "Live Order Status",
+      "bookTable": "Book a table"
+    }
   }
 }

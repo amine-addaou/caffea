@@ -228,8 +228,8 @@ export function OwnerDashboardShell() {
   const navItems = [
     { key: "overview", icon: BarChart3, active: true, href: "/dashboard" as const },
     { key: "employees", icon: Users, active: false, href: "/employees" as const },
-    { key: "menu", icon: QrCode, active: false, phase: "P4" },
-    { key: "tables", icon: CalendarClock, active: false, phase: "P4" },
+    { key: "menu", icon: QrCode, active: false, href: "/operations" as const },
+    { key: "tables", icon: CalendarClock, active: false, href: "/operations" as const },
     { key: "inventory", icon: Boxes, active: false, phase: "P5" },
     { key: "equipment", icon: Wrench, active: false, phase: "P6" },
     { key: "automation", icon: Workflow, active: false, phase: "P9" },

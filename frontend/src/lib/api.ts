@@ -526,3 +526,373 @@ export async function uploadEmployeePhoto(
   }
   return (await response.json()) as EmployeeData;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4: Cafe Operations & Public Digital Menu / QR Ordering
+// ---------------------------------------------------------------------------
+
+export interface CategoryData {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  display_order: number;
+  is_active: boolean;
+}
+
+export interface ProductData {
+  id: string;
+  organization_id: string;
+  category_id: string | null;
+  sku: string;
+  name: string;
+  description: string | null;
+  price: string;
+  currency: string;
+  image_url: string | null;
+  ingredients: string[];
+  allergens: string[];
+  variants: Array<{ name: string; price_delta: string }>;
+  options: Array<{ name: string; price_delta: string }>;
+  preparation_notes: string | null;
+  promotion_label: string | null;
+  promotion_price: string | null;
+  is_available: boolean;
+  branch_availability: Record<string, boolean>;
+  display_order: number;
+}
+
+export interface CsvImportReport {
+  created_count: number;
+  updated_count: number;
+  error_count: number;
+  errors: Array<{ row_number: number; sku: string | null; error: string }>;
+}
+
+export type TableStatus =
+  | "available"
+  | "occupied"
+  | "reserved"
+  | "needs_cleaning"
+  | "out_of_service";
+
+export interface TableData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  table_number: string;
+  capacity: number;
+  zone: string;
+  status: TableStatus;
+  pos_x: number;
+  pos_y: number;
+  notes: string | null;
+  is_active: boolean;
+}
+
+export interface QRCodeData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  table_id: string | null;
+  label: string;
+  order_mode: "dine_in" | "takeaway" | "delivery";
+  public_code: string;
+  is_active: boolean;
+  scan_count: number;
+  created_at: string;
+}
+
+export interface OrderItemData {
+  id: string;
+  product_id: string | null;
+  product_name_snapshot: string;
+  unit_price: string;
+  quantity: number;
+  selected_variant: string | null;
+  selected_options: string[];
+  item_notes: string | null;
+  line_total: string;
+}
+
+export interface OrderData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  table_id: string | null;
+  order_number: string;
+  order_mode: string;
+  source: string;
+  status: string;
+  payment_method: string;
+  payment_status: string;
+  customer_name: string | null;
+  customer_notes: string | null;
+  subtotal_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  currency: string;
+  items: OrderItemData[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReservationData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  table_id: string | null;
+  customer_name: string;
+  customer_phone: string | null;
+  customer_email: string | null;
+  party_size: number;
+  reserved_for: string;
+  status: string;
+  is_waitlist: boolean;
+  special_requests: string | null;
+  confirmation_code: string;
+  created_at: string;
+}
+
+export interface PublicMenuData {
+  cafe: {
+    name: string;
+    slug: string;
+    description: string | null;
+    city: string | null;
+    currency: string;
+    opening_hours: Record<string, unknown>;
+    qr_label: string | null;
+    order_mode: string | null;
+    table_number: string | null;
+  };
+  categories: CategoryData[];
+  products: ProductData[];
+}
+
+export interface PublicOrderCreatedData {
+  order_number: string;
+  status: string;
+  order_mode: string;
+  subtotal_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  currency: string;
+  tracking_token: string;
+  items: OrderItemData[];
+  created_at: string;
+}
+
+export interface PublicOrderTrackingData {
+  order_number: string;
+  status: string;
+  order_mode: string;
+  payment_status: string;
+  subtotal_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  currency: string;
+  items: OrderItemData[];
+  created_at: string;
+  updated_at: string;
+}
+
+export const fetchCategories = (signal?: AbortSignal) =>
+  apiRequest<CategoryData[]>("/categories", { signal });
+
+export const createCategory = (payload: {
+  name: string;
+  description?: string;
+  display_order?: number;
+}) =>
+  apiRequest<CategoryData>("/categories", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchProducts = (signal?: AbortSignal) =>
+  apiRequest<ProductData[]>("/products", { signal });
+
+export const createProduct = (payload: {
+  sku: string;
+  name: string;
+  category_id?: string | null;
+  description?: string;
+  price: number;
+  currency?: string;
+  allergens?: string[];
+  ingredients?: string[];
+  promotion_label?: string;
+  promotion_price?: number | null;
+}) =>
+  apiRequest<ProductData>("/products", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const toggleProductAvailability = (productId: string, is_available: boolean) =>
+  apiRequest<ProductData>(`/products/${productId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_available }),
+  });
+
+export async function importProductsCsv(file: File): Promise<CsvImportReport> {
+  const form = new FormData();
+  form.append("file", file);
+  const headers = new Headers();
+  const csrf = readCsrfCookie();
+  if (csrf) headers.set("X-CSRF-Token", csrf);
+
+  const response = await fetch(`${API_BASE}/products/import-csv`, {
+    method: "POST",
+    body: form,
+    headers,
+    credentials: "include",
+  });
+  if (!response.ok) {
+    let problem: ApiProblemError | undefined;
+    try {
+      problem = (await response.json()) as ApiProblemError;
+    } catch {
+      problem = undefined;
+    }
+    throw new ApiClientError(response.status, problem);
+  }
+  return (await response.json()) as CsvImportReport;
+}
+
+export const fetchTables = (signal?: AbortSignal) =>
+  apiRequest<TableData[]>("/tables", { signal });
+
+export const createTable = (payload: {
+  branch_id: string;
+  table_number: string;
+  capacity: number;
+  zone: string;
+}) =>
+  apiRequest<TableData>("/tables", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateTableStatus = (tableId: string, status: TableStatus) =>
+  apiRequest<TableData>(`/tables/${tableId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+
+export const fetchQrCodes = (signal?: AbortSignal) =>
+  apiRequest<QRCodeData[]>("/qr-codes", { signal });
+
+export const createQrCode = (payload: {
+  branch_id: string;
+  table_id?: string | null;
+  label: string;
+  order_mode: "dine_in" | "takeaway" | "delivery";
+}) =>
+  apiRequest<QRCodeData>("/qr-codes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const toggleQrCodeActive = (qrId: string, is_active: boolean) =>
+  apiRequest<QRCodeData>(`/qr-codes/${qrId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active }),
+  });
+
+export const fetchOrders = (signal?: AbortSignal) =>
+  apiRequest<OrderData[]>("/orders", { signal });
+
+export const updateOrderStatus = (
+  orderId: string,
+  status: string,
+  payment_status?: string
+) =>
+  apiRequest<OrderData>(`/orders/${orderId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, payment_status }),
+  });
+
+export const fetchReservations = (signal?: AbortSignal) =>
+  apiRequest<ReservationData[]>("/reservations", { signal });
+
+export const createReservation = (payload: {
+  branch_id: string;
+  table_id?: string | null;
+  customer_name: string;
+  customer_phone?: string;
+  party_size: number;
+  reserved_for: string;
+  is_waitlist: boolean;
+  special_requests?: string;
+}) =>
+  apiRequest<ReservationData>("/reservations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateReservationStatus = (
+  reservationId: string,
+  payload: { status?: string; table_id?: string | null }
+) =>
+  apiRequest<ReservationData>(`/reservations/${reservationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchPublicMenu = (
+  slug: string,
+  qrCode?: string | null,
+  signal?: AbortSignal
+) => {
+  const query = qrCode ? `?qr_code=${encodeURIComponent(qrCode)}` : "";
+  return apiRequest<PublicMenuData>(`/public/menu/${encodeURIComponent(slug)}${query}`, {
+    signal,
+  });
+};
+
+export const placePublicQrOrder = (payload: {
+  qr_code: string;
+  payment_method: "pay_at_counter" | "card_terminal" | "online_pending";
+  customer_name?: string;
+  customer_notes?: string;
+  items: Array<{
+    product_id: string;
+    quantity: number;
+    selected_variant?: string;
+    selected_options?: string[];
+    item_notes?: string;
+  }>;
+}) =>
+  apiRequest<PublicOrderCreatedData>("/public/orders", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const trackPublicOrder = (trackingToken: string, signal?: AbortSignal) =>
+  apiRequest<PublicOrderTrackingData>(
+    `/public/orders/${encodeURIComponent(trackingToken)}`,
+    { signal }
+  );
+
+export const createPublicReservation = (
+  slug: string,
+  payload: {
+    customer_name: string;
+    customer_phone?: string;
+    party_size: number;
+    reserved_for: string;
+    special_requests?: string;
+  }
+) =>
+  apiRequest<{
+    confirmation_code: string;
+    status: string;
+    party_size: number;
+    reserved_for: string;
+  }>(`/public/reservations/${encodeURIComponent(slug)}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });

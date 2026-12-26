@@ -321,5 +321,28 @@
       "security_concern": "Raison de sécurité",
       "other": "Autre (explication détaillée)"
     }
+  },
+  "operations": {
+    "eyebrow": "OPÉRATIONS CAFÉ · TEMPS RÉEL",
+    "title": "Catalogue, Commandes QR, Tables & Réservations",
+    "subtitle": "Pilotez votre carte, importez vos produits en CSV, gérez le plan de salle, les QR codes de commande et la file de préparation.",
+    "tabs": {
+      "catalogue": "Catalogue & CSV",
+      "orders": "Commandes",
+      "tablesQr": "Tables & QR Codes",
+      "reservations": "Réservations & File"
+    },
+    "openPublicMenu": "Ouvrir le Menu Digital",
+    "importCsv": "Importer CSV",
+    "publicMenu": {
+      "allCategories": "Toute la carte",
+      "addToOrder": "Ajouter",
+      "cartTitle": "Votre commande",
+      "emptyCart": "Sélectionnez vos boissons et gourmandises.",
+      "payAtCounter": "Paiement au comptoir",
+      "submitOrder": "Envoyer la commande",
+      "trackingTitle": "Suivi en direct",
+      "bookTable": "Réserver une table"
+    }
   }
 }

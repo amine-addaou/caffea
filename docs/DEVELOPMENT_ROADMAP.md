@@ -7,9 +7,9 @@
 | **0** | Discovery, Architecture, Threat Model & Cost Plan | Completed |
 | **1** | Foundation (Monorepo, Docker, PG 18 RLS Bootstrap, Backend Core, Frontend Design System, 4-Locale RTL, CI, Docs) | Completed |
 | **2** | Security, Identity, Auth, MFA, Organizations, Branches, RBAC, PostgreSQL RLS & Onboarding Wizard | Completed |
-| **3** | Employee Management & Mandatory-Justification Employee Removal + Audit History | **Completed (All 10 Criteria Verified on Live PG 18)** |
-| **4** | Café Operations (Products, Digital Menu, QR Ordering, Floor Plan Tables, Reservations) | **Next (Pending Approval)** |
-| **5** | Inventory, Suppliers, Restricted Supplier Portal & Procurement | Planned |
+| **3** | Employee Management & Mandatory-Justification Employee Removal + Audit History | Completed |
+| **4** | Café Operations (Products, CSV Import, Public Digital Menu, QR Ordering, Floor Plan Tables, Reservations & Waitlist) | **Completed (Verified on Live PG 18)** |
+| **5** | Inventory, Suppliers, Restricted Supplier Portal & Procurement | **Next (Pending Approval)** |
 | **6** | Workforce Scheduling & Preventive Equipment Maintenance | Planned |
 | **7** | Deterministic Business Intelligence & Financial/Operational Reporting | Planned |
 | **8** | Provider-Independent AI Gateway, Specialized Agent Team & Live Owner Intelligence Center | Planned |
