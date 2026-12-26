@@ -1,7 +1,7 @@
 {
   "brand": {
-    "name": "AI CAFÉ INTELLIGENCE",
-    "shortName": "Café Intelligence",
+    "name": "CAFFÉA",
+    "shortName": "CAFFÉA",
     "tagline": "The refined operating platform for effortless, profitable cafés",
     "author": "Modern hospitality management platform"
   },
@@ -268,7 +268,7 @@
         "contactTitle": "Dedicated Concierge",
         "availability": "Available 7 days a week",
         "contactSubtitle": "Our hospitality onboarding team helps you set up your menu, staff roles, and multi-branch workspace.",
-        "contactValue": "contact@aicafe-intelligence.ma"
+        "contactValue": "contact@caffea.ma"
       }
     },
     "trustPills": [
@@ -276,7 +276,7 @@
       "Zero forced hardware",
       "FR · EN · العربية · الدارجة"
     ],
-    "rights": "© 2026 AI CAFÉ INTELLIGENCE. All rights reserved."
+    "rights": "© 2026 CAFFÉA. All rights reserved."
   },
   "auth": {
     "backHome": "Back to Home",

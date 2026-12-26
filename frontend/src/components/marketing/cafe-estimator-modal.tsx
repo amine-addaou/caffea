@@ -213,7 +213,7 @@ export function CafeEstimatorModal({
 
   const buildPlainSummary = () =>
     [
-      `AI CAFÉ INTELLIGENCE — ${t("badge")}`,
+      `CAFFÉA — ${t("badge")}`,
       `${t("profileLabel")}: ${t(`profiles.${activeProfile}.name`)} · ${recommendedTierLabel} · ${t(`scenarios.${input.scenario}`)}`,
       "",
       `--- ${t("pnlTitle")} ---`,
@@ -252,7 +252,7 @@ export function CafeEstimatorModal({
 <html lang="${escapeHtml(locale)}" dir="${isRtl ? "rtl" : "ltr"}">
 <head>
   <meta charset="utf-8" />
-  <title>AI CAFÉ INTELLIGENCE — ${escapeHtml(t("badge"))}</title>
+  <title>CAFFÉA — ${escapeHtml(t("badge"))}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1a1512; background: #faf7f2; margin: 0; padding: 32px; }
     .sheet { max-width: 820px; margin: 0 auto; background: #ffffff; border: 1px solid #e5dbce; border-radius: 16px; overflow: hidden; }
@@ -275,7 +275,7 @@ export function CafeEstimatorModal({
 <body>
   <div class="sheet">
     <div class="head">
-      <div class="eyebrow">AI CAFÉ INTELLIGENCE · ${escapeHtml(t("badge"))}</div>
+      <div class="eyebrow">CAFFÉA · ${escapeHtml(t("badge"))}</div>
       <h1>${escapeHtml(t("title"))}</h1>
       <div style="font-size:13px;opacity:0.85">${escapeHtml(t(`profiles.${activeProfile}.name`))} · ${escapeHtml(recommendedTierLabel)} · ${escapeHtml(t(`scenarios.${input.scenario}`))}</div>
     </div>
@@ -395,7 +395,7 @@ export function CafeEstimatorModal({
               <div className="relative hidden h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-brass/55 shadow-[0_0_20px_rgba(200,146,76,0.3)] sm:block">
                 <Image
                   src="/images/brand-logo.jpg"
-                  alt="AI CAFÉ INTELLIGENCE"
+                  alt="CAFFÉA"
                   fill
                   sizes="44px"
                   className="object-cover scale-110"

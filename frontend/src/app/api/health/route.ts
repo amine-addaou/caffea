@@ -4,7 +4,7 @@ export async function GET() {
   return NextResponse.json(
     {
       status: "ok",
-      service: "AI CAFE INTELLIGENCE Frontend",
+      service: "CAFFÉA Frontend",
       version: "0.1.0",
       timestamp: new Date().toISOString(),
     },

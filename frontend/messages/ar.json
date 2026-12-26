@@ -1,7 +1,7 @@
 {
   "brand": {
-    "name": "AI CAFÉ INTELLIGENCE",
-    "shortName": "كافيه إنتليجنس",
+    "name": "CAFFÉA",
+    "shortName": "كافيا · CAFFÉA",
     "tagline": "المنصة الراقية لإدارة مقهاك بسلاسة وربحية واضحة",
     "author": "منصة متكاملة لإدارة المقاهي العصرية"
   },
@@ -268,7 +268,7 @@
         "contactTitle": "مرافقة ودعم مخصص",
         "availability": "متاحون 7 أيام في الأسبوع",
         "contactSubtitle": "يرافقك مستشار مخصص لإعداد قائمتك الرقمية وتنظيم فريقك وفروعك بكل سلاسة.",
-        "contactValue": "contact@aicafe-intelligence.ma"
+        "contactValue": "contact@caffea.ma"
       }
     },
     "trustPills": [
@@ -276,7 +276,7 @@
       "دون معدات إجبارية",
       "FR · EN · العربية · الدارجة"
     ],
-    "rights": "© 2026 AI CAFÉ INTELLIGENCE. جميع الحقوق محفوظة."
+    "rights": "© 2026 CAFFÉA. جميع الحقوق محفوظة."
   },
   "auth": {
     "backHome": "العودة للرئيسية",

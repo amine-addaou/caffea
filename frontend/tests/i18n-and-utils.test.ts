@@ -55,7 +55,8 @@ describe("Multilingual routing & RTL rules", () => {
 
   it("keeps commercial footer branding clean across all locales without exposing creator name publicly", () => {
     for (const dict of [fr, en, ar, ary]) {
-      expect(dict.footer.rights).toContain("AI CAFÉ INTELLIGENCE");
+      expect(dict.brand.name).toBe("CAFFÉA");
+      expect(dict.footer.rights).toContain("CAFFÉA");
       expect(dict.footer.rights).not.toContain("Amine ADDAOU");
       expect(dict.brand.author).not.toContain("Amine ADDAOU");
     }

@@ -41,7 +41,7 @@ export function InvitationAcceptView() {
       <header className="border-b border-border bg-card/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-5">
           <Link href="/">
-            <BrandLogo size="sm" title="AI CAFÉ INTELLIGENCE" />
+            <BrandLogo size="sm" title="CAFFÉA" />
           </Link>
           <div className="flex items-center gap-2">
             <LocaleSwitcher />

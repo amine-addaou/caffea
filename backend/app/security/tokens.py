@@ -34,7 +34,7 @@ def generate_totp_secret() -> str:
 
 
 def build_totp_provisioning_uri(
-    *, secret: str, account_email: str, issuer_name: str = "AI CAFE INTELLIGENCE"
+    *, secret: str, account_email: str, issuer_name: str = "CAFFÉA"
 ) -> str:
     """Build an otpauth:// URI for authenticator applications."""
     return pyotp.TOTP(secret).provisioning_uri(name=account_email, issuer_name=issuer_name)

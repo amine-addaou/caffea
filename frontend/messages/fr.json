@@ -1,7 +1,7 @@
 {
   "brand": {
-    "name": "AI CAFÉ INTELLIGENCE",
-    "shortName": "Café Intelligence",
+    "name": "CAFFÉA",
+    "shortName": "CAFFÉA",
     "tagline": "L'art de piloter votre café avec élégance, clarté et rentabilité",
     "author": "Plateforme professionnelle d'exploitation pour cafés"
   },
@@ -268,7 +268,7 @@
         "contactTitle": "Accompagnement dédié",
         "availability": "Équipe disponible 7j/7",
         "contactSubtitle": "Un conseiller dédié vous accompagne pour la mise en place de votre carte, de votre équipe et de vos établissements.",
-        "contactValue": "contact@aicafe-intelligence.ma"
+        "contactValue": "contact@caffea.ma"
       }
     },
     "trustPills": [
@@ -276,7 +276,7 @@
       "Zéro matériel imposé",
       "FR · EN · العربية · الدارجة"
     ],
-    "rights": "© 2026 AI CAFÉ INTELLIGENCE. Tous droits réservés."
+    "rights": "© 2026 CAFFÉA. Tous droits réservés."
   },
   "auth": {
     "backHome": "Retour à l'accueil",

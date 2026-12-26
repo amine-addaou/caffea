@@ -197,7 +197,7 @@ export function BillingWorkspace() {
               <p className="font-semibold text-foreground">Zero Silent Deletion Policy</p>
               <p className="mt-1">
                 {summary?.data_preservation_notice ??
-                  "AI CAFÉ INTELLIGENCE never silently deletes customer business data when a subscription expires."}
+                  "CAFFÉA never silently deletes customer business data when a subscription expires."}
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-3.5">

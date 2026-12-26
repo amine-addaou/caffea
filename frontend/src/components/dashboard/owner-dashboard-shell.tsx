@@ -80,7 +80,7 @@ function getInitials(name: string): string {
     .filter(Boolean);
   const first = parts[0] ?? "";
   const last = parts[parts.length - 1] ?? "";
-  if (!first) return "AC";
+  if (!first) return "CA";
   if (parts.length === 1) return first.slice(0, 2).toUpperCase();
   return `${first[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
 }

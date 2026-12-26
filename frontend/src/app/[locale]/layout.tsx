@@ -42,8 +42,8 @@ const jetbrains = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "AI CAFÉ INTELLIGENCE",
-    template: "%s | AI CAFÉ INTELLIGENCE",
+    default: "CAFFÉA",
+    template: "%s | CAFFÉA",
   },
   description:
     "Plateforme tout-en-un de gestion, pilotage, menus QR, stocks et fidélisation pour cafés et maisons d'hospitalité.",

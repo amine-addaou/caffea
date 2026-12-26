@@ -14,9 +14,9 @@ interface BrandLogoProps {
 }
 
 const SIZE_MAP = {
-  sm: { box: "h-9 w-9", px: 36, title: "text-xs tracking-[0.18em]" },
-  md: { box: "h-11 w-11", px: 44, title: "text-sm tracking-[0.18em]" },
-  lg: { box: "h-14 w-14", px: 56, title: "text-base tracking-[0.18em]" },
+  sm: { box: "h-9 w-9", px: 36, title: "text-base tracking-[0.22em]" },
+  md: { box: "h-11 w-11", px: 44, title: "text-lg tracking-[0.24em]" },
+  lg: { box: "h-14 w-14", px: 56, title: "text-2xl tracking-[0.24em]" },
 } as const;
 
 export function BrandLogo({
@@ -38,7 +38,7 @@ export function BrandLogo({
       >
         <Image
           src="/images/brand-logo.jpg"
-          alt={title ?? "AI CAFÉ INTELLIGENCE"}
+          alt={title ?? "CAFFÉA"}
           width={cfg.px}
           height={cfg.px}
           priority
@@ -53,7 +53,7 @@ export function BrandLogo({
         <span className="flex flex-col text-start">
           <span
             className={cn(
-              "font-semibold uppercase leading-tight transition-colors",
+              "font-editorial font-bold uppercase leading-none transition-colors",
               cfg.title,
               onDark ? "text-cream" : "text-foreground"
             )}

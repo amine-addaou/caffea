@@ -48,7 +48,7 @@ def test_totp_enrollment_and_verification() -> None:
     secret = generate_totp_secret()
     uri = build_totp_provisioning_uri(secret=secret, account_email="owner@example.ma")
     assert uri.startswith("otpauth://totp/")
-    assert "AI%20CAFE%20INTELLIGENCE" in uri
+    assert "CAFF%C3%89A" in uri
 
     valid_code = pyotp.TOTP(secret).now()
     assert verify_totp_code(secret=secret, code=valid_code) is True
