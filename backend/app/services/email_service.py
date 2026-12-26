@@ -368,3 +368,49 @@ async def send_password_reset_email(
         html_body=html_body,
         text_body=text_body,
     )
+
+
+async def send_notification_email(
+    *,
+    settings: Settings,
+    to_email: str,
+    full_name: str,
+    title: str,
+    body: str,
+    severity: str = "info",
+    locale: str = "fr",
+) -> EmailDeliveryStatus:
+    """Send a localized CAFFÉA operational/automation owner notification email."""
+    greeting = (
+        "Hello"
+        if locale == "en"
+        else "مرحباً"
+        if locale in ("ar", "ary")
+        else "Bonjour"
+    )
+    footer = (
+        "Open your CAFFÉA dashboard to review or approve actions."
+        if locale == "en"
+        else "افتح لوحة تحكم CAFFÉA لمراجعة التفاصيل أو اعتماد الإجراءات."
+        if locale in ("ar", "ary")
+        else "Ouvrez votre espace CAFFÉA pour consulter les détails ou valider une action."
+    )
+    subject = f"CAFFÉA [{severity.upper()}] — {title}"
+    text_body = f"{greeting} {full_name},\n\n{title}\n\n{body}\n\n{footer}\n"
+    html_body = _render_branded_html(
+        heading=title,
+        greeting=greeting,
+        full_name=full_name,
+        intro=body,
+        token=severity.upper(),
+        expiry=footer,
+        ignore=settings.public_app_url,
+        is_rtl=locale in ("ar", "ary"),
+    )
+    return await _dispatch_email(
+        settings=settings,
+        to_email=to_email,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+    )

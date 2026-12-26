@@ -79,3 +79,18 @@ def point_in_polygon(x: float, y: float, polygon: tuple[tuple[float, float], ...
             inside = not inside
         j = i
     return inside
+
+
+@dataclass(frozen=True)
+class RTSPReconnectPolicy:
+    """Bounded exponential backoff policy for 24/7 café RTSP stream recovery."""
+
+    initial_delay_seconds: float = 1.0
+    max_delay_seconds: float = 60.0
+    backoff_multiplier: float = 2.0
+
+    def delay_for_attempt(self, attempt: int) -> float:
+        if attempt <= 1:
+            return self.initial_delay_seconds
+        computed = self.initial_delay_seconds * (self.backoff_multiplier ** (attempt - 1))
+        return float(min(self.max_delay_seconds, computed))

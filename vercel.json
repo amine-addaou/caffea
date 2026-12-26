@@ -13,5 +13,13 @@
   "rewrites": [
     { "source": "/api/v1/(.*)", "destination": { "service": "backend" } },
     { "source": "/(.*)", "destination": { "service": "frontend" } }
-  ]
+  ],
+  "schedules": {
+    "caffea-automation-tick": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/v1/internal/scheduler/tick",
+      "requestMethod": "POST",
+      "timezone": "Africa/Casablanca"
+    }
+  }
 }

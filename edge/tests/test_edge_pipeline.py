@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import secrets
 
 import pytest
-from edge.camera.stream import PrivacyMaskPolygon, SyntheticFrameSource, point_in_polygon
+from edge.camera.stream import (
+    PrivacyMaskPolygon,
+    RTSPReconnectPolicy,
+    SyntheticFrameSource,
+    point_in_polygon,
+)
 from edge.monitoring.health import EdgeHealthMonitor
 from edge.processing.detector import (
     CafeZoneAnalytics,
@@ -17,6 +23,7 @@ from edge.synchronization.client import (
     EdgeSyncConfig,
     EdgeTelemetryPublisher,
     PrivacyPolicyViolationError,
+    SQLiteOfflineEventBuffer,
 )
 
 
@@ -111,3 +118,36 @@ def test_synthetic_edge_pipeline_zero_retention_and_privacy_guard() -> None:
         publisher.enqueue({"event_type": "people_count", "face_embedding": [0.12, 0.45]})
     with pytest.raises(PrivacyPolicyViolationError):
         publisher.enqueue({"event_type": "people_count", "metadata_json": {"raw_frame_b64": "abc"}})
+
+
+def test_edge_24x7_reconnect_backoff_and_sqlite_offline_buffer(tmp_path: Path) -> None:
+    policy = RTSPReconnectPolicy(
+        initial_delay_seconds=1.0, max_delay_seconds=30.0, backoff_multiplier=2.0
+    )
+    assert policy.delay_for_attempt(1) == 1.0
+    assert policy.delay_for_attempt(2) == 2.0
+    assert policy.delay_for_attempt(4) == 8.0
+    assert policy.delay_for_attempt(10) == 30.0
+
+    buf = SQLiteOfflineEventBuffer(tmp_path / "outbox.sqlite3", edge_node_id="edge-casa-01")
+    k1 = buf.enqueue(
+        {"event_type": "people_count", "people_in": 3, "people_out": 1},
+        idempotency_key="evt-001",
+    )
+    # Duplicate idempotency key is safely deduplicated offline
+    buf.enqueue(
+        {"event_type": "people_count", "people_in": 3, "people_out": 1},
+        idempotency_key="evt-001",
+    )
+    assert k1 == "evt-001"
+    assert buf.pending_count() == 1
+
+    batch = buf.peek_batch(limit=10)
+    assert len(batch) == 1
+    assert batch[0][1] == "evt-001"
+    assert batch[0][2]["edge_node_id"] == "edge-casa-01"
+    assert buf.ack_ids([batch[0][0]]) == 1
+    assert buf.pending_count() == 0
+
+    with pytest.raises(PrivacyPolicyViolationError):
+        buf.enqueue({"event_type": "people_count", "facial_hash": "forbidden"})

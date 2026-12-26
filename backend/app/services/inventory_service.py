@@ -377,6 +377,27 @@ async def record_stock_movement(
                 "unusual": unusual,
             },
         )
+
+        if qty_after <= item.min_stock_level:
+            from app.services.automation_service import emit_business_event
+
+            await emit_business_event(
+                db,
+                organization_id=principal.organization_id,
+                trigger_type="low_inventory",
+                idempotency_key=f"low_stock:{item.id.hex[:12]}:{movement.id.hex[:12]}",
+                trigger_payload={
+                    "inventory_item_id": str(item.id),
+                    "sku": item.sku,
+                    "name": item.name,
+                    "stock_quantity": str(qty_after),
+                    "min_stock_level": str(item.min_stock_level),
+                    "severity": "critical" if qty_after <= 0 else "warning",
+                },
+                branch_id=item.branch_id,
+                actor_user_id=principal.user_id,
+            )
+
         return StockMovementResponse.model_validate(movement)
 
 

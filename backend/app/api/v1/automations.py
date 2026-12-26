@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
+from typing import Any
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 
 from app.api.dependencies import AuthPrincipal, require_permission
+from app.core.config import Settings, get_settings
+from app.core.errors import UnauthorizedError
 from app.schemas.phase9 import (
     ExecutionApprovalDecisionRequest,
     NotificationDispatchRequest,
@@ -129,3 +133,24 @@ async def mark_notification_read(
     principal: AuthPrincipal = Depends(require_permission("org.read")),
 ) -> NotificationResponse:
     return await svc.mark_notification_read(notification_id, principal=principal)
+
+
+@router.api_route("/internal/scheduler/tick", methods=["POST", "GET"])
+async def internal_scheduler_tick(
+    authorization: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """24/7 autonomous scheduler tick authenticated strictly via CRON_SECRET."""
+    expected = (
+        settings.cron_secret.get_secret_value().strip()
+        if settings.cron_secret is not None
+        else ""
+    )
+    if not expected:
+        raise UnauthorizedError("Scheduler secret is not configured.")
+    supplied_bearer: str | None = None
+    if authorization and authorization.lower().startswith("bearer "):
+        supplied_bearer = authorization[7:].strip()
+    if not supplied_bearer or not secrets.compare_digest(supplied_bearer, expected):
+        raise UnauthorizedError("Invalid scheduler credentials.")
+    return await svc.run_scheduled_automation_tick()

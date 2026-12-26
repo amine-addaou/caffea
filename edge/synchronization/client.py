@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from datetime import UTC, datetime
+import json
+from pathlib import Path
+import sqlite3
+import uuid
 
 PROHIBITED_KEYS: tuple[str, ...] = (
     "face",
@@ -79,3 +84,84 @@ class EdgeTelemetryPublisher:
             "Content-Type": "application/json",
             "X-Vision-Edge-Token": self.config.edge_ingest_token,
         }
+
+    def build_heartbeat_payload(
+        self, *, camera_id: str, software_version: str = "1.0.0"
+    ) -> dict[str, object]:
+        """Build a zero-PII 24/7 liveness heartbeat event for the backend watchdog."""
+        return {
+            "event_type": "heartbeat",
+            "camera_id": camera_id,
+            "edge_node_id": self.config.edge_node_id,
+            "edge_software_version": software_version,
+            "captured_at": datetime.now(UTC).isoformat(),
+            "pending_offline_events": self.pending_count(),
+        }
+
+
+class SQLiteOfflineEventBuffer:
+    """Persistent local SQLite buffer ensuring zero event loss during café Internet outages.
+
+    Stores strictly privacy-validated anonymized telemetry JSON (never raw frames or biometrics)
+    with deterministic idempotency keys for safe 24/7 resynchronization.
+    """
+
+    def __init__(self, db_path: str | Path, *, edge_node_id: str) -> None:
+        self.db_path = Path(db_path)
+        self.edge_node_id = edge_node_id
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS edge_outbox (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(str(self.db_path))
+
+    def enqueue(
+        self, payload: dict[str, object], *, idempotency_key: str | None = None
+    ) -> str:
+        safe = dict(validate_privacy_safe_payload(payload))
+        safe.setdefault("edge_node_id", self.edge_node_id)
+        key = idempotency_key or f"{self.edge_node_id}:{uuid.uuid4().hex}"
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO edge_outbox (idempotency_key, payload_json, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (key, json.dumps(safe, default=str), datetime.now(UTC).isoformat()),
+            )
+        return key
+
+    def pending_count(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM edge_outbox").fetchone()
+            return int(row[0]) if row else 0
+
+    def peek_batch(self, limit: int = 25) -> list[tuple[int, str, dict[str, object]]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, idempotency_key, payload_json FROM edge_outbox "
+                "ORDER BY id ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [(int(r[0]), str(r[1]), json.loads(str(r[2]))) for r in rows]
+
+    def ack_ids(self, row_ids: list[int]) -> int:
+        if not row_ids:
+            return 0
+        placeholders = ",".join("?" for _ in row_ids)
+        with self._connect() as conn:
+            cur = conn.execute(
+                f"DELETE FROM edge_outbox WHERE id IN ({placeholders})",  # noqa: S608
+                row_ids,
+            )
+            return int(cur.rowcount)

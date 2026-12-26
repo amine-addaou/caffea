@@ -84,10 +84,15 @@ class Settings(BaseSettings):
         "deterministic_local"
     )
     ai_gateway_model: str = "aci-grounded-v1"
+    ai_gateway_complex_model: str | None = None
     ai_gateway_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
     ai_gateway_base_url: str | None = None
     ai_monthly_org_quota: int = Field(default=500, ge=1, le=100000)
     ai_request_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+
+    # 24/7 Scheduled Automation Runner Secret (Vercel Schedules / QStash Authorization: Bearer)
+    cron_secret: SecretStr | None = None
 
     # Commercial payment provider credentials (optional & unconfigured by default)
     billing_webhook_secret: SecretStr | None = None

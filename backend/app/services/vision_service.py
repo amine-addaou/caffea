@@ -601,6 +601,21 @@ async def ingest_edge_event(
         if review_alert is not None:
             db.add(review_alert)
             await db.flush()
+            from app.services.automation_service import emit_business_event
+
+            await emit_business_event(
+                db,
+                organization_id=camera.organization_id,
+                trigger_type="unusual_activity",
+                idempotency_key=f"vision_alert:{review_alert.id.hex[:16]}",
+                trigger_payload={
+                    "camera_id": str(camera.id),
+                    "alert_type": review_alert.alert_type,
+                    "severity": review_alert.severity,
+                    "summary": review_alert.summary,
+                },
+                branch_id=camera.branch_id,
+            )
 
         # Return minimal ack only — never echo internal POS counts or café data to edge device
         return EdgeVisionIngestAckResponse(

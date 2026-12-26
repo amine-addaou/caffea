@@ -37,6 +37,7 @@ from app.schemas.phase2 import (
 )
 from app.security.rbac import ROLE_TEMPLATES
 from app.services.audit_service import record_audit_event
+from app.services.automation_service import provision_architecture_workflows
 from app.services.billing_service import (
     enforce_branch_entitlement,
     provision_trial_subscription,
@@ -272,6 +273,14 @@ async def complete_onboarding(
             org.opening_hours = payload.opening_hours
         org.onboarding_completed_at = now
 
+        workflows_created = await provision_architecture_workflows(
+            db,
+            organization_id=org.id,
+            enabled_modules=modules,
+            equipment_profile=org.equipment_profile,
+            actor_user_id=principal.user_id,
+        )
+
         await record_audit_event(
             db,
             action="organization.onboarding_completed",
@@ -281,7 +290,10 @@ async def complete_onboarding(
             actor_user_id=principal.user_id,
             ip_address=principal.ip_address,
             user_agent=principal.user_agent,
-            details={"smart_vision_enabled": modules.get("smart_vision", False)},
+            details={
+                "smart_vision_enabled": modules.get("smart_vision", False),
+                "tailored_workflows_provisioned": workflows_created,
+            },
         )
         await db.flush()
         return OrganizationResponse.model_validate(org)
