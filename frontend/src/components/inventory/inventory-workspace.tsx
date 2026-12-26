@@ -866,10 +866,10 @@ export function InventoryWorkspace() {
 
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Append-Only Stock Ledger ({movements.length})</CardTitle>
+                    <CardTitle>Stock Movement History ({movements.length})</CardTitle>
                     <CardDescription>
-                      Immutable audit trail protected by PostgreSQL triggers against deletion or
-                      tampering.
+                      Protected inventory history — every stock entry, transfer, and adjustment is
+                      permanently preserved.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2.5">

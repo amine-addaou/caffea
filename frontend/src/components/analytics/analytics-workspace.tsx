@@ -371,7 +371,7 @@ export function AnalyticsWorkspace() {
               <CardHeader>
                 <CardTitle>Daily Revenue Trend ({currency})</CardTitle>
                 <CardDescription>
-                  Actual non-cancelled order revenue per day from live PostgreSQL orders.
+                  Verified daily revenue from completed café orders.
                 </CardDescription>
               </CardHeader>
               <CardContent>

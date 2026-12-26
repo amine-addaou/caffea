@@ -257,7 +257,13 @@ export function OwnerDashboardShell() {
   const navLinks = [
     { key: "overview", icon: BarChart3, href: "/dashboard" as const, active: true, badge: null },
     { key: "menu", icon: QrCode, href: "/operations" as const, active: false, badge: null },
-    { key: "tables", icon: CalendarClock, href: "/operations" as const, active: false, badge: null },
+    {
+      key: "tables",
+      icon: CalendarClock,
+      href: "/operations?tab=tablesQr" as const,
+      active: false,
+      badge: null,
+    },
     { key: "inventory", icon: Boxes, href: "/inventory" as const, active: false, badge: null },
     { key: "employees", icon: Users, href: "/employees" as const, active: false, badge: null },
     { key: "workforce", icon: Clock, href: "/workforce" as const, active: false, badge: null },

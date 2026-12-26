@@ -420,10 +420,10 @@ export function AIAssistantWorkspace() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
                 <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-                Tool Execution Audit Trail
+                Verified Query History
               </CardTitle>
               <CardDescription className="text-xs">
-                Every backend tool call is RBAC-verified and logged immutably in PostgreSQL.
+                Every request respects your access level and is saved in your protected activity log.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">

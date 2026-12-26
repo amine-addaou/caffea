@@ -92,6 +92,18 @@ export function OperationsWorkspace() {
   const [refreshTick, setRefreshTick] = React.useState(0);
   const triggerRefresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
 
+  React.useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (
+      param === "catalogue" ||
+      param === "orders" ||
+      param === "tablesQr" ||
+      param === "reservations"
+    ) {
+      void Promise.resolve().then(() => setTab(param));
+    }
+  }, []);
+
   const [authMe, setAuthMe] = React.useState<AuthMeResponse | null>(null);
   const [org, setOrg] = React.useState<OrganizationData | null>(null);
   const [branches, setBranches] = React.useState<BranchData[]>([]);

@@ -6,24 +6,26 @@ import { useTranslations } from "next-intl";
 import {
   ArrowRight,
   ArrowUp,
+  BellRing,
+  Calculator,
   Check,
   ChevronRight,
   Globe2,
   Lock,
   Menu,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   TrendingUp,
+  Users,
   X,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
-import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { buttonVariants } from "@/components/ui/button";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { Reveal } from "@/components/ui/motion-primitives";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { CafeEstimatorModal } from "@/components/marketing/cafe-estimator-modal";
 import { SiteFooter } from "@/components/marketing/site-footer";
 import { cn } from "@/lib/utils";
 
@@ -40,21 +42,25 @@ const CHAPTERS: ChapterMeta[] = [
   { id: "chapter-01", num: "01", navKey: "platform", isDarkSurface: false },
   { id: "chapter-02", num: "02", navKey: "operations", isDarkSurface: true },
   { id: "chapter-03", num: "03", navKey: "modules", isDarkSurface: true },
-  { id: "architecture", num: "04", navKey: "architecture", isDarkSurface: false },
+  { id: "architecture", num: "04", navKey: "architecture", isDarkSurface: true },
 ];
 
-const PILLAR_ICONS = [Lock, Globe2, ShieldCheck, TrendingUp] as const;
+const CHAPTER2_ICONS = [TrendingUp, ShieldCheck, Users, BellRing] as const;
+const PILLAR_ICONS = [Sparkles, TrendingUp, Globe2, Lock] as const;
 
 export function EditorialLanding() {
   const t = useTranslations();
   const [activeChapter, setActiveChapter] = React.useState<string>("chapter-01");
   const [selectedProfile, setSelectedProfile] = React.useState<ProfileKey>("solo");
   const [scrolled, setScrolled] = React.useState(false);
+  const [deepScrolled, setDeepScrolled] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [estimatorOpen, setEstimatorOpen] = React.useState(false);
 
   React.useEffect(() => {
     const onScroll = () => {
       setScrolled(window.scrollY > 28);
+      setDeepScrolled(window.scrollY > 560);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -87,7 +93,10 @@ export function EditorialLanding() {
     CHAPTERS.find((c) => c.id === activeChapter) ?? CHAPTERS[0]!;
   const navOnDark = currentChapterMeta.isDarkSurface;
 
-  const chapter2Highlights = t.raw("hero.chapter2.highlights") as string[];
+  const chapter2Highlights = t.raw("hero.chapter2.highlights") as Array<{
+    title: string;
+    detail: string;
+  }>;
   const pillarItems = t.raw("pillars.items") as Array<{
     tag: string;
     title: string;
@@ -359,12 +368,13 @@ export function EditorialLanding() {
                 </Link>
                 <button
                   type="button"
-                  onClick={() => jumpTo("chapter-02")}
+                  onClick={() => setEstimatorOpen(true)}
                   className={cn(
                     buttonVariants({ variant: "editorial", size: "lg" }),
-                    "border-obsidian/30 bg-white/55 text-obsidian hover:bg-white/85 backdrop-blur-sm cursor-pointer"
+                    "border-obsidian/30 bg-white/75 text-obsidian hover:bg-white shadow-sm backdrop-blur-sm cursor-pointer"
                   )}
                 >
+                  <Calculator className="h-4 w-4 text-primary" aria-hidden="true" />
                   <span>{t("hero.chapter1.secondaryCta")}</span>
                 </button>
               </div>
@@ -388,14 +398,6 @@ export function EditorialLanding() {
               </div>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => jumpTo("chapter-02")}
-            className="animate-pulse-ring absolute bottom-7 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-10 inline-flex items-center gap-2 rounded-full border border-obsidian/15 bg-cream/90 px-5 py-2 text-[11px] font-semibold tracking-widest uppercase text-obsidian/80 hover:text-obsidian backdrop-blur-md transition-transform hover:scale-105 cursor-pointer"
-          >
-            <span>{t("hero.scrollCue")}</span>
-          </button>
         </section>
 
         {/* CHAPTER 02 — DEEP ROASTED MAHOGANY ESPRESSO (#4A190C) */}
@@ -435,17 +437,27 @@ export function EditorialLanding() {
                 </p>
               </Reveal>
 
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
-                {chapter2Highlights.map((item, idx) => (
-                  <Reveal key={item} delayMs={180 + idx * 65}>
-                    <li className="group flex h-full items-start gap-3 rounded-2xl border border-cream/15 bg-obsidian/40 p-4 text-sm text-cream/92 backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:border-brass/50 hover:bg-obsidian/55">
-                      <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brass/20 text-brass-soft transition-transform duration-300 group-hover:scale-110">
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      </span>
-                      <span>{item}</span>
-                    </li>
-                  </Reveal>
-                ))}
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                {chapter2Highlights.map((item, idx) => {
+                  const Icon = CHAPTER2_ICONS[idx % CHAPTER2_ICONS.length] ?? ShieldCheck;
+                  return (
+                    <Reveal key={item.title} delayMs={180 + idx * 70}>
+                      <li className="group relative flex h-full items-start gap-3.5 overflow-hidden rounded-2xl border border-cream/15 border-t-brass/40 bg-linear-to-br from-white/[0.10] via-white/[0.04] to-black/25 p-4.5 shadow-[0_12px_32px_rgba(0,0,0,0.28)] backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1 hover:border-brass/65 hover:shadow-[0_18px_40px_rgba(200,146,76,0.18)]">
+                        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brass/35 bg-brass/18 text-brass-soft shadow-inner transition-transform duration-300 group-hover:scale-110 group-hover:bg-brass group-hover:text-obsidian">
+                          <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                        </span>
+                        <div className="space-y-1">
+                          <p className="text-sm font-semibold tracking-tight text-cream">
+                            {item.title}
+                          </p>
+                          <p className="text-xs leading-relaxed text-cream/75">
+                            {item.detail}
+                          </p>
+                        </div>
+                      </li>
+                    </Reveal>
+                  );
+                })}
               </ul>
 
               <Reveal delayMs={380}>
@@ -506,14 +518,14 @@ export function EditorialLanding() {
                 </p>
               </Reveal>
 
-              {/* Interactive Profile Switcher with Smooth State Transitions */}
+              {/* Symmetric Luxury Profile Configurator */}
               <Reveal delayMs={200}>
-                <div className="rounded-2xl border border-cream/18 bg-obsidian/50 p-5 sm:p-6 shadow-2xl backdrop-blur-xl space-y-5">
-                  <div className="flex flex-wrap items-center gap-2" role="tablist">
-                    <SlidersHorizontal
-                      className="me-1 hidden h-4 w-4 text-brass-soft sm:inline"
-                      aria-hidden="true"
-                    />
+                <div className="rounded-3xl border border-cream/18 border-t-brass/40 bg-linear-to-br from-obsidian/70 via-obsidian/55 to-olive-deep/70 p-5 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.38)] backdrop-blur-2xl space-y-5">
+                  {/* Balanced 3-Column Segmented Tab Rail */}
+                  <div
+                    className="grid grid-cols-1 gap-2 rounded-2xl border border-cream/12 bg-black/35 p-1.5 sm:grid-cols-3"
+                    role="tablist"
+                  >
                     {(["solo", "multi", "vision"] as ProfileKey[]).map((key) => {
                       const active = selectedProfile === key;
                       return (
@@ -524,19 +536,19 @@ export function EditorialLanding() {
                           aria-selected={active}
                           onClick={() => setSelectedProfile(key)}
                           className={cn(
-                            "inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] cursor-pointer",
+                            "flex flex-col items-start justify-center rounded-xl px-3.5 py-2.5 text-start transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer",
                             active
-                              ? "scale-[1.03] bg-brass text-obsidian shadow-md"
-                              : "border border-cream/25 text-cream/85 hover:bg-cream/12 hover:border-cream/40"
+                              ? "bg-linear-to-r from-brass to-brass-soft text-obsidian shadow-[0_6px_20px_rgba(200,146,76,0.35)]"
+                              : "text-cream/85 hover:bg-white/[0.08] hover:text-cream"
                           )}
                         >
-                          <span>{t(`hero.chapter3.profiles.${key}.label`)}</span>
+                          <span className="text-xs font-semibold leading-snug">
+                            {t(`hero.chapter3.profiles.${key}.label`)}
+                          </span>
                           <span
                             className={cn(
-                              "rounded-full px-2 py-0.5 text-[10px]",
-                              active
-                                ? "bg-obsidian/15 text-obsidian"
-                                : "bg-cream/12 text-brass-soft"
+                              "mt-0.5 text-[10px] font-medium uppercase tracking-wider",
+                              active ? "text-obsidian/75" : "text-brass-soft/85"
                             )}
                           >
                             {t(`hero.chapter3.profiles.${key}.badge`)}
@@ -548,20 +560,23 @@ export function EditorialLanding() {
 
                   <p
                     key={selectedProfile}
-                    className="animate-hero-enter text-sm leading-relaxed text-cream/88"
+                    className="animate-hero-enter text-sm leading-relaxed text-cream/90 px-1"
                   >
                     {t(`hero.chapter3.profiles.${selectedProfile}.summary`)}
                   </p>
 
-                  <div className="flex flex-wrap gap-2">
+                  {/* Symmetric 2x2 Glass Feature Grid — Zero Orphan Chips */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {activeProfileModules.map((mod) => (
-                      <span
+                      <div
                         key={mod}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-brass/35 bg-brass/14 px-3.5 py-1.5 text-xs font-medium text-cream transition-transform duration-200 hover:-translate-y-0.5"
+                        className="group flex items-center gap-3 rounded-xl border border-brass/30 bg-linear-to-r from-brass/15 via-white/[0.05] to-transparent px-4 py-3 text-xs font-medium text-cream transition-all duration-200 hover:-translate-y-0.5 hover:border-brass/65 hover:from-brass/24"
                       >
-                        <Check className="h-3.5 w-3.5 text-brass-soft" aria-hidden="true" />
-                        {mod}
-                      </span>
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brass/25 text-brass-soft transition-transform duration-200 group-hover:scale-110">
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                        <span className="leading-snug">{mod}</span>
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -588,47 +603,69 @@ export function EditorialLanding() {
           </div>
         </section>
 
-        {/* SECTION 04 — WHY CAFÉ OWNERS CHOOSE US (BUSINESS VALUE BENTO) */}
+        {/* CHAPTER 04 — FULL-BLEED ARCHITECTURAL LUXURY CAFÉ INTERIOR AT GOLDEN HOUR */}
         <section
           id="architecture"
-          className="border-t border-border bg-background py-24 text-foreground"
+          className="relative flex min-h-screen items-center overflow-hidden bg-[#140B08] py-28 text-cream"
         >
-          <div className="mx-auto max-w-7xl px-5 sm:px-8 space-y-14">
-            <Reveal>
-              <div className="max-w-2xl space-y-4">
-                <Badge variant="brass">{t("pillars.eyebrow")}</Badge>
-                <h2 className="font-editorial text-4xl sm:text-5xl font-semibold tracking-tight text-foreground">
-                  {t("pillars.title")}
+          {/* Full-Bleed Architectural Golden-Hour Café Backdrop with Ken Burns Motion */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <Image
+              src="/images/hero/chapter-4-lounge.jpg"
+              alt=""
+              fill
+              sizes="100vw"
+              className="animate-ken-burns object-cover object-center rtl:-scale-x-100 opacity-95"
+            />
+            <div className="absolute inset-0 bg-linear-to-r rtl:bg-linear-to-l from-[#120A07]/96 via-[#170C08]/84 to-[#120A07]/30" />
+            <div className="absolute inset-x-0 bottom-0 h-32 bg-linear-to-t from-[#140D0A] to-transparent" />
+          </div>
+
+          <div className="relative z-10 mx-auto w-full max-w-7xl px-5 sm:px-8 space-y-12">
+            {/* Editorial Heading over Warm Walnut Shadow Canvas */}
+            <div className="max-w-2xl space-y-5">
+              <Reveal>
+                <p className="text-xs font-mono tracking-[0.24em] uppercase text-brass-soft">
+                  {t("pillars.eyebrow")}
+                </p>
+              </Reveal>
+              <Reveal delayMs={70}>
+                <h2 className="font-editorial text-5xl sm:text-6xl font-semibold leading-[0.98] tracking-tight text-cream">
+                  <span className="block">{t("pillars.titleLine1")}</span>
+                  <span className="block text-brass-soft">{t("pillars.titleLine2")}</span>
                 </h2>
-                <p className="text-base text-muted-foreground leading-relaxed">
+              </Reveal>
+              <Reveal delayMs={130}>
+                <p className="text-base sm:text-lg text-cream/82 leading-relaxed">
                   {t("pillars.subtitle")}
                 </p>
-              </div>
-            </Reveal>
+              </Reveal>
+            </div>
 
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+            {/* 2x2 Sculpted Obsidian-Glass Architectural Showcase Cards (Leaving Brass Bar Visible on Right) */}
+            <div className="grid max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
               {pillarItems.map((item, idx) => {
                 const Icon = PILLAR_ICONS[idx % PILLAR_ICONS.length] ?? ShieldCheck;
                 return (
-                  <Reveal key={item.title} delayMs={idx * 75}>
-                    <article className="group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card p-6 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1.5 hover:border-brass/60 hover:shadow-[0_18px_40px_rgba(74,25,12,0.09)]">
+                  <Reveal key={item.title} delayMs={160 + idx * 75}>
+                    <article className="group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-cream/16 border-t-brass/40 bg-linear-to-br from-[#1C110C]/82 via-[#150C08]/76 to-black/65 p-6 shadow-[0_18px_44px_rgba(0,0,0,0.42)] backdrop-blur-xl transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1.5 hover:border-brass/70 hover:shadow-[0_24px_54px_rgba(200,146,76,0.2)]">
                       <div
                         aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-transparent via-brass/0 to-transparent transition-all duration-300 group-hover:via-brass"
+                        className="absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-brass/65 to-transparent opacity-60 transition-opacity duration-300 group-hover:opacity-100"
                       />
                       <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-brass/25 bg-brass/10 text-primary transition-transform duration-300 group-hover:scale-110 group-hover:bg-espresso group-hover:text-brass-soft">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-brass/35 bg-brass/16 text-brass-soft transition-all duration-300 group-hover:scale-110 group-hover:bg-brass group-hover:text-obsidian">
                             <Icon className="h-5 w-5" aria-hidden="true" />
                           </span>
-                          <span className="font-mono text-[10px] font-semibold tracking-[0.18em] uppercase text-primary/80">
+                          <span className="font-mono text-[10px] font-semibold tracking-[0.2em] uppercase text-brass-soft/85">
                             {item.tag}
                           </span>
                         </div>
-                        <h3 className="text-lg font-semibold tracking-tight text-foreground">
+                        <h3 className="text-lg font-semibold tracking-tight text-cream">
                           {item.title}
                         </h3>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
+                        <p className="text-sm leading-relaxed text-cream/78">
                           {item.body}
                         </p>
                       </div>
@@ -638,22 +675,18 @@ export function EditorialLanding() {
               })}
             </div>
 
-            {/* High-Conversion Luxury Closing Banner */}
-            <Reveal delayMs={120}>
-              <div className="relative overflow-hidden rounded-3xl border border-brass/35 bg-linear-to-br from-espresso via-espresso-deep to-obsidian p-8 sm:p-12 text-cream shadow-2xl">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -end-20 -top-20 h-72 w-72 rounded-full bg-brass/20 blur-3xl"
-                />
-                <div className="relative z-10 flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center">
-                  <div className="max-w-2xl space-y-3">
-                    <p className="font-mono text-xs uppercase tracking-[0.2em] text-brass-soft">
+            {/* Integrated Frosted-Glass Closing Call-to-Action Strip */}
+            <Reveal delayMs={320}>
+              <div className="max-w-4xl overflow-hidden rounded-3xl border border-brass/35 bg-linear-to-r from-[#1A0E09]/88 via-[#26140C]/84 to-[#1A0E09]/75 p-7 sm:p-9 shadow-[0_24px_64px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
+                <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+                  <div className="max-w-xl space-y-2">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-brass-soft">
                       {t("ctaBanner.eyebrow")}
                     </p>
-                    <h2 className="font-editorial text-3xl sm:text-4xl font-semibold leading-tight text-cream">
+                    <h3 className="font-editorial text-2xl sm:text-3xl font-semibold leading-tight text-cream">
                       {t("ctaBanner.title")}
-                    </h2>
-                    <p className="text-sm sm:text-base text-cream/80 leading-relaxed">
+                    </h3>
+                    <p className="text-sm text-cream/78 leading-relaxed">
                       {t("ctaBanner.subtitle")}
                     </p>
                   </div>
@@ -668,15 +701,17 @@ export function EditorialLanding() {
                       <span>{t("ctaBanner.primaryCta")}</span>
                       <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                     </Link>
-                    <Link
-                      href="/login"
+                    <button
+                      type="button"
+                      onClick={() => setEstimatorOpen(true)}
                       className={cn(
                         buttonVariants({ variant: "editorial", size: "lg" }),
-                        "border-cream/35 text-cream hover:bg-cream/12"
+                        "border-brass/40 bg-white/[0.06] text-cream hover:bg-brass/20 cursor-pointer"
                       )}
                     >
-                      <span>{t("ctaBanner.secondaryCta")}</span>
-                    </Link>
+                      <Calculator className="h-4 w-4 text-brass-soft" aria-hidden="true" />
+                      <span>{t("hero.chapter1.secondaryCta")}</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -686,21 +721,27 @@ export function EditorialLanding() {
       </main>
 
       {/* Flagship Executive Hospitality Footer */}
-      <SiteFooter onJumpTo={jumpTo} />
+      <SiteFooter onOpenEstimator={() => setEstimatorOpen(true)} />
 
-      {/* Tasteful Animated Scroll-to-Top Brass Button (zero fake demo chat widget) */}
+      {/* Interactive Personalized Café Estimator Modal */}
+      <CafeEstimatorModal
+        open={estimatorOpen}
+        onClose={() => setEstimatorOpen(false)}
+      />
+
+      {/* Compact Scroll-to-Top Button (only appears deep down the page) */}
       <button
         type="button"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
         aria-label="Retour en haut"
         className={cn(
-          "fixed bottom-6 end-6 z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-brass/50 bg-espresso text-brass-soft shadow-[0_12px_30px_rgba(44,14,6,0.4)] transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:scale-110 active:scale-95 cursor-pointer",
-          scrolled
+          "fixed bottom-6 end-6 z-40 inline-flex h-11 w-11 items-center justify-center rounded-full border border-brass/50 bg-espresso text-brass-soft shadow-[0_12px_30px_rgba(44,14,6,0.4)] transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:scale-110 active:scale-95 cursor-pointer",
+          deepScrolled
             ? "translate-y-0 opacity-100"
             : "pointer-events-none translate-y-6 opacity-0"
         )}
       >
-        <ArrowUp className="h-5 w-5" aria-hidden="true" />
+        <ArrowUp className="h-4 w-4" aria-hidden="true" />
       </button>
     </div>
   );

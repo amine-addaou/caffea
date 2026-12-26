@@ -22,7 +22,7 @@
       "headlineLine2": "MAÎTRISÉ AU QUOTIDIEN.",
       "description": "Menus QR élégants, commandes en salle fluides, réservations, stocks maîtrisés et marges limpides — réunissez toute l'exploitation de votre café dans un seul espace raffiné, prêt en 5 minutes sans aucun matériel à acheter.",
       "primaryCta": "Créer mon café gratuitement",
-      "secondaryCta": "Découvrir les solutions",
+      "secondaryCta": "Estimer pour mon café",
       "pill": "Sans matériel imposé · Prêt en 5 minutes",
       "metricLabel": "Temps libéré chaque jour",
       "metricValue": "2h+ / service"
@@ -34,10 +34,22 @@
       "description": "Suivez vos ventes réelles à la minute, identifiez vos recettes les plus rentables, évitez les ruptures de stock et validez chaque commande fournisseur en un seul geste. Vous gardez 100 % le contrôle de votre maison.",
       "cta": "Démarrer avec mon café",
       "highlights": [
-        "Ventes, panier moyen et marges calculés sur vos commandes réelles",
-        "Validation obligatoire du propriétaire avant tout achat ou promotion",
-        "Gestion sereine de l'équipe avec contrôle strict des accès",
-        "Résumés clairs chaque matin sur votre tableau de bord, par e-mail et WhatsApp"
+        {
+          "title": "Marges en temps réel",
+          "detail": "Chiffre d'affaires et panier moyen calculés sur vos vraies commandes."
+        },
+        {
+          "title": "Validation propriétaire",
+          "detail": "Aucun achat fournisseur ni offre ne part jamais sans votre accord."
+        },
+        {
+          "title": "Équipe & accès maîtrisés",
+          "detail": "Rôles clairs par collaborateur et suivi sécurisé de chaque accès."
+        },
+        {
+          "title": "Briefing chaque matin",
+          "detail": "Résumés clairs sur votre tableau de bord, par e-mail et WhatsApp."
+        }
       ]
     },
     "chapter3": {
@@ -70,8 +82,8 @@
           ]
         },
         "vision": {
-          "label": "Option Suivi d'Affluence",
-          "badge": "Optionnel · Vie privée",
+          "label": "Suivi d'Affluence",
+          "badge": "Optionnel",
           "summary": "Pour les établissements déjà équipés : suivi anonyme de la fréquentation et du temps d'attente au comptoir, sans aucune reconnaissance faciale et conforme à la Loi 09-08.",
           "modules": [
             "Fréquentation Anonyme",
@@ -84,29 +96,31 @@
     }
   },
   "pillars": {
-    "eyebrow": "POURQUOI LES PROPRIÉTAIRES NOUS CHOISISSENT",
-    "title": "Simple pour votre équipe. Puissant pour votre rentabilité.",
-    "subtitle": "Pensé avec l'exigence des grandes maisons d'hospitalité pour offrir un confort immédiat en français, anglais, arabe et darija marocaine.",
+    "eyebrow": "L'EXCELLENCE AU SERVICE DE VOTRE MAISON",
+    "titleLine1": "Pensé pour les maisons",
+    "titleLine2": "qui visent l'excellence.",
+    "title": "Pensé pour les maisons qui visent l'excellence.",
+    "subtitle": "Alliez l'élégance d'un grand service de salle à la précision d'une gestion moderne — en français, anglais, arabe et darija marocaine.",
     "items": [
       {
-        "tag": "CONFIDENTIALITÉ",
-        "title": "Vos chiffres restent strictement privés",
-        "body": "Chaque établissement dispose de son espace protégé et étanche. Vos recettes, fournisseurs, marges et dossiers d'équipe ne sont visibles par personne d'autre."
+        "tag": "01 · SERVICE EN SALLE",
+        "title": "Des clients servis sans attente",
+        "body": "Carte QR raffinée, commandes transmises instantanément au bar, plan de salle limpide et réservations confirmées en un clic."
       },
       {
-        "tag": "MULTILINGUE",
-        "title": "FR · EN · العربية · الدارجة",
-        "body": "Une interface naturelle dans la langue de chacun de vos collaborateurs pour une prise en main rapide en salle, au bar comme au bureau."
+        "tag": "02 · RENTABILITÉ",
+        "title": "Zéro gaspillage, marges visibles",
+        "body": "Alertes avant rupture de stock, suivi des pertes, fournisseurs centralisés et validation propriétaire avant chaque bon de commande."
       },
       {
-        "tag": "CONTRÔLE TOTAL",
-        "title": "Vous restez seul décisionnaire",
-        "body": "Des recommandations claires et des propositions prêtes à valider, mais aucune dépense, commande fournisseur ni campagne ne part jamais sans votre accord."
+        "tag": "03 · ÉQUIPE & LANGUES",
+        "title": "Naturel pour chaque collaborateur",
+        "body": "Plannings clairs, passations de service et interface fluide en français, anglais, arabe et darija marocaine dès le premier jour."
       },
       {
-        "tag": "LIBERTÉ",
-        "title": "De 1 café à 100 établissements",
-        "body": "Fonctionne immédiatement sur smartphone, tablette ou ordinateur, sans aucun achat matériel obligatoire ni engagement bloquant."
+        "tag": "04 · CONFIDENTIALITÉ",
+        "title": "Un espace privé, sans matériel imposé",
+        "body": "Vos chiffres et recettes restent strictement les vôtres, accessibles depuis smartphone, tablette ou ordinateur."
       }
     ]
   },
@@ -485,5 +499,48 @@
     },
     "switchPlan": "Choisir cette formule",
     "startCheckout": "Préparer le règlement"
+  },
+  "estimator": {
+    "badge": "SIMULATEUR PERSONNALISÉ",
+    "title": "Estimez l'impact sur votre café",
+    "subtitle": "Ajustez vos propres chiffres pour voir la formule adaptée et les modules recommandés.",
+    "branchesLabel": "Nombre d'établissements",
+    "ordersLabel": "Commandes par jour",
+    "priorityLabel": "Votre priorité numéro 1",
+    "priorities": {
+      "service": "Service rapide & Menu QR",
+      "stock": "Maîtriser les stocks & pertes",
+      "loyalty": "Fidéliser mes clients",
+      "multi": "Piloter plusieurs cafés"
+    },
+    "recommendedPlanLabel": "Configuration recommandée",
+    "tiers": {
+      "solo": "Café Indépendant",
+      "pro": "Établissement Avancé",
+      "multi": "Réseau Multi-Cafés"
+    },
+    "timeSavedLabel": "Temps gestion libéré (estimé)",
+    "weekUnit": "sem.",
+    "wasteImpactLabel": "Réduction pertes stock (cible)",
+    "modulesLabel": "Modules activés dès le 1er jour",
+    "modules": {
+      "qrMenu": "Menu Digital & QR",
+      "tables": "Plan de Salle & Tables",
+      "liveOrders": "Commandes en direct",
+      "teamShifts": "Équipe & Plannings",
+      "stockAlerts": "Alertes Stock Bas",
+      "suppliers": "Espace Fournisseurs",
+      "purchaseOrders": "Validation Achats",
+      "marginReports": "Suivi des Marges",
+      "loyaltyPoints": "Points Fidélité",
+      "guestReviews": "Avis Clients",
+      "offers": "Offres Ciblées",
+      "branchCompare": "Comparaison Cafés",
+      "stockTransfers": "Transferts Inter-Sites",
+      "advisor": "Conseiller de Gestion"
+    },
+    "disclaimer": "Estimation indicative calculée uniquement selon vos paramètres ci-dessus — zéro matériel imposé pour démarrer.",
+    "close": "Fermer",
+    "ctaStart": "Créer mon café avec cette configuration"
   }
 }

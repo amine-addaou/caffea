@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, Coffee, KeyRound } from "lucide-react";
+import { CheckCircle2, KeyRound } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -39,9 +40,8 @@ export function InvitationAcceptView() {
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <header className="border-b border-border bg-card/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-5">
-          <Link href="/" className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest">
-            <Coffee className="h-4 w-4 text-brass" aria-hidden="true" />
-            <span>AI CAFÉ INTELLIGENCE</span>
+          <Link href="/">
+            <BrandLogo size="sm" title="AI CAFÉ INTELLIGENCE" />
           </Link>
           <div className="flex items-center gap-2">
             <LocaleSwitcher />

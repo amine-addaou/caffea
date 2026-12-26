@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, ArrowUpRight, Mail, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Calculator, Mail, ShieldCheck } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { buttonVariants } from "@/components/ui/button";
@@ -10,23 +10,31 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { cn } from "@/lib/utils";
 
 interface SiteFooterProps {
-  onJumpTo?: (sectionId: string) => void;
+  onOpenEstimator?: () => void;
 }
 
-export function SiteFooter({ onJumpTo }: SiteFooterProps) {
+const PLATFORM_ROUTES = [
+  "/operations",
+  "/operations?tab=tablesQr",
+  "/inventory",
+  "/workforce",
+  "/analytics",
+] as const;
+
+const SOLUTION_ROUTES = [
+  "/register",
+  "/dashboard",
+  "/customers",
+  "/supplier-portal",
+  "/billing",
+] as const;
+
+export function SiteFooter({ onOpenEstimator }: SiteFooterProps) {
   const t = useTranslations();
 
   const platformItems = t.raw("footer.columns.platform.items") as string[];
   const solutionItems = t.raw("footer.columns.solutions.items") as string[];
   const trustPills = t.raw("footer.trustPills") as string[];
-
-  const scrollOrAnchor = (id: string) => {
-    if (onJumpTo) {
-      onJumpTo(id);
-    } else if (typeof document !== "undefined") {
-      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-    }
-  };
 
   return (
     <footer
@@ -75,51 +83,49 @@ export function SiteFooter({ onJumpTo }: SiteFooterProps) {
             </div>
           </div>
 
-          {/* Column 2 — Platform */}
+          {/* Column 2 — Direct Functional Platform Links */}
           <div className="space-y-4 lg:col-span-3">
             <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-brass-soft">
               {t("footer.columns.platform.title")}
             </h3>
             <ul className="space-y-2.5 text-sm text-cream/75">
-              {platformItems.map((item) => (
+              {platformItems.map((item, idx) => (
                 <li key={item}>
-                  <button
-                    type="button"
-                    onClick={() => scrollOrAnchor("chapter-02")}
-                    className="group inline-flex items-center gap-1.5 text-start transition-colors hover:text-cream cursor-pointer"
+                  <Link
+                    href={PLATFORM_ROUTES[idx] ?? "/operations"}
+                    className="group inline-flex items-center gap-1.5 text-start transition-colors hover:text-cream"
                   >
                     <ArrowRight
                       className="h-3.5 w-3.5 text-brass/60 transition-transform duration-200 group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
                       aria-hidden="true"
                     />
                     <span>{item}</span>
-                  </button>
+                  </Link>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Column 3 — Solutions */}
+          {/* Column 3 — Direct Functional Solution Links */}
           <div className="space-y-4 lg:col-span-2">
             <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-brass-soft">
               {t("footer.columns.solutions.title")}
             </h3>
             <ul className="space-y-2.5 text-sm text-cream/75">
-              {solutionItems.map((item) => (
+              {solutionItems.map((item, idx) => (
                 <li key={item}>
-                  <button
-                    type="button"
-                    onClick={() => scrollOrAnchor("chapter-03")}
-                    className="text-start transition-colors hover:text-cream cursor-pointer"
+                  <Link
+                    href={SOLUTION_ROUTES[idx] ?? "/register"}
+                    className="text-start transition-colors hover:text-cream"
                   >
                     {item}
-                  </button>
+                  </Link>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Column 4 — Start & Contact */}
+          {/* Column 4 — Start, Smart Estimator & Contact */}
           <div className="space-y-4 lg:col-span-3">
             <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-brass-soft">
               {t("footer.columns.start.title")}
@@ -136,6 +142,19 @@ export function SiteFooter({ onJumpTo }: SiteFooterProps) {
                 <span>{t("footer.columns.start.register")}</span>
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </Link>
+              {onOpenEstimator ? (
+                <button
+                  type="button"
+                  onClick={onOpenEstimator}
+                  className={cn(
+                    buttonVariants({ variant: "editorial", size: "md" }),
+                    "w-full justify-between border-brass/35 text-brass-soft hover:bg-brass/15 cursor-pointer"
+                  )}
+                >
+                  <span>{t("hero.chapter1.secondaryCta")}</span>
+                  <Calculator className="h-4 w-4" aria-hidden="true" />
+                </button>
+              ) : null}
               <Link
                 href="/login"
                 className={cn(

@@ -22,7 +22,7 @@
       "headlineLine2": "MASTERED EVERY DAY.",
       "description": "Elegant QR menus, effortless table service, reservations, live inventory control, and crystal-clear margins — everything your café needs in one refined workspace, ready in 5 minutes with zero hardware to buy.",
       "primaryCta": "Create My Café Free",
-      "secondaryCta": "Explore Solutions",
+      "secondaryCta": "Estimate for My Café",
       "pill": "Zero hardware required · Ready in 5 minutes",
       "metricLabel": "Time saved every day",
       "metricValue": "2h+ / shift"
@@ -34,10 +34,22 @@
       "description": "Track real-time sales, spot your best-performing drinks, prevent stockouts before rush hour, and approve supplier orders in a single tap. You stay 100% in command of every decision.",
       "cta": "Get Started Today",
       "highlights": [
-        "Revenue, average basket, and margins calculated from your real orders",
-        "Mandatory owner approval before any supplier purchase or promotion",
-        "Stress-free team management with strict access control",
-        "Clear morning briefings in-app, by email, and on WhatsApp"
+        {
+          "title": "Live margins & sales",
+          "detail": "Revenue and average basket calculated directly from real orders."
+        },
+        {
+          "title": "Owner sign-off always",
+          "detail": "No supplier purchase or guest promotion ever launches without you."
+        },
+        {
+          "title": "Calm team control",
+          "detail": "Clear staff roles and secure access oversight for every shift."
+        },
+        {
+          "title": "Morning briefings",
+          "detail": "Clear daily summaries in-app, by email, and on WhatsApp."
+        }
       ]
     },
     "chapter3": {
@@ -70,8 +82,8 @@
           ]
         },
         "vision": {
-          "label": "Optional Footfall Insights",
-          "badge": "Optional · Privacy First",
+          "label": "Footfall Insights",
+          "badge": "Optional",
           "summary": "For venues already equipped with cameras: anonymous traffic counts and counter wait estimates with zero facial recognition and full privacy safeguards.",
           "modules": [
             "Anonymous Footfall",
@@ -84,29 +96,31 @@
     }
   },
   "pillars": {
-    "eyebrow": "WHY CAFÉ OWNERS CHOOSE US",
-    "title": "Simple for your staff. Powerful for your profitability.",
-    "subtitle": "Crafted for real hospitality teams with effortless clarity in French, English, Arabic, and Moroccan Darija.",
+    "eyebrow": "BUILT FOR STANDOUT HOSPITALITY",
+    "titleLine1": "Crafted for cafés",
+    "titleLine2": "that refuse ordinary.",
+    "title": "Crafted for cafés that refuse ordinary.",
+    "subtitle": "Pair the warmth of five-star table service with calm financial clarity — in French, English, Arabic, and Moroccan Darija.",
     "items": [
       {
-        "tag": "PRIVACY",
-        "title": "Your numbers stay strictly yours",
-        "body": "Every café operates in its own private, protected space. Your sales, recipes, suppliers, and staff records are never visible to anyone else."
+        "tag": "01 · GUEST SERVICE",
+        "title": "Effortless service, zero friction",
+        "body": "Refined QR menus, instant bar order tickets, clear floor plans, and one-tap reservation confirmations."
       },
       {
-        "tag": "MULTILINGUAL",
-        "title": "FR · EN · العربية · الدارجة",
-        "body": "Every barista, server, and manager can work comfortably in their own language from day one with natural right-to-left support."
+        "tag": "02 · PROFITABILITY",
+        "title": "Less waste, crystal-clear margins",
+        "body": "Early low-stock alerts, waste tracking, centralized suppliers, and mandatory owner approval on every order."
       },
       {
-        "tag": "FULL CONTROL",
-        "title": "You remain the sole decision-maker",
-        "body": "Clear alerts, restock drafts, and morning summaries prepared for you — yet no purchase order or customer campaign ever goes out without your sign-off."
+        "tag": "03 · TEAM & LANGUAGES",
+        "title": "Natural for every team member",
+        "body": "Organized shifts, smooth handovers, and native fluency in French, English, Arabic, and Moroccan Darija."
       },
       {
-        "tag": "FREEDOM",
-        "title": "From 1 cozy café to 100+ locations",
-        "body": "Runs seamlessly on any smartphone, tablet, or laptop with zero forced hardware purchases and complete flexibility."
+        "tag": "04 · PRIVACY & FREEDOM",
+        "title": "Strictly private, zero forced gear",
+        "body": "Your café records stay exclusively yours, accessible on any phone, tablet, or laptop from day one."
       }
     ]
   },
@@ -485,5 +499,48 @@
     },
     "switchPlan": "Select Plan",
     "startCheckout": "Prepare Payment"
+  },
+  "estimator": {
+    "badge": "PERSONALIZED ESTIMATOR",
+    "title": "Estimate the impact on your café",
+    "subtitle": "Adjust your own numbers to discover the ideal setup and active modules for your business.",
+    "branchesLabel": "Number of locations",
+    "ordersLabel": "Orders per day",
+    "priorityLabel": "Your #1 priority",
+    "priorities": {
+      "service": "Faster service & QR Menu",
+      "stock": "Control stock & cut waste",
+      "loyalty": "Grow repeat regulars",
+      "multi": "Oversee multiple cafés"
+    },
+    "recommendedPlanLabel": "Recommended setup",
+    "tiers": {
+      "solo": "Independent Café",
+      "pro": "Growing Café",
+      "multi": "Multi-Branch Group"
+    },
+    "timeSavedLabel": "Admin time saved (est.)",
+    "weekUnit": "wk",
+    "wasteImpactLabel": "Stock waste reduction (goal)",
+    "modulesLabel": "Key modules ready on day one",
+    "modules": {
+      "qrMenu": "Digital Menu & QR",
+      "tables": "Floor Plan & Tables",
+      "liveOrders": "Live Order Queue",
+      "teamShifts": "Team & Shifts",
+      "stockAlerts": "Low-Stock Alerts",
+      "suppliers": "Supplier Space",
+      "purchaseOrders": "Purchase Approvals",
+      "marginReports": "Margin Tracking",
+      "loyaltyPoints": "Loyalty Points",
+      "guestReviews": "Guest Feedback",
+      "offers": "Opt-In Offers",
+      "branchCompare": "Branch Comparison",
+      "stockTransfers": "Inter-Branch Transfers",
+      "advisor": "Management Advisor"
+    },
+    "disclaimer": "Indicative estimate computed purely from your inputs above — zero hardware required to launch.",
+    "close": "Close",
+    "ctaStart": "Create my café with this setup"
   }
 }

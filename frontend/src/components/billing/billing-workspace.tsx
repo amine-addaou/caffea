@@ -492,9 +492,9 @@ export function BillingWorkspace() {
         {!loading && tab === "events" ? (
           <Card>
             <CardHeader>
-              <CardTitle>Append-Only Billing & Webhook Audit Ledger</CardTitle>
+              <CardTitle>Protected Billing & Payment History</CardTitle>
               <CardDescription>
-                Protected by PostgreSQL `trg_billing_events_immutable` and unique idempotency keys.
+                Every plan change and payment confirmation is permanently archived with duplicate protection.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">

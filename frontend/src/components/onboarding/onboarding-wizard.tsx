@@ -295,7 +295,7 @@ export function OnboardingWizard() {
                       {cafeName || "Mon Café"} · {branchName} ({currency})
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      PostgreSQL 18 RLS tenant isolation & 9 RBAC roles provisioned automatically.
+                      Espace privé isolé et rôles d&apos;équipe configurés automatiquement.
                     </p>
                   </div>
                 </div>
@@ -306,7 +306,7 @@ export function OnboardingWizard() {
                     "Tables & Reservations",
                     "Inventory & Suppliers",
                     "Employees & Audit",
-                    "Analytics & AI Assistant",
+                    "Analytics & Advisor",
                     equipment.pos_system !== "none" ? "POS Connector" : null,
                     equipment.cameras !== "none" ? "Smart Vision (Opt-in · Law 09-08)" : null,
                   ]

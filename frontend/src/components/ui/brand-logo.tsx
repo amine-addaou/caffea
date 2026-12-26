@@ -32,21 +32,21 @@ export function BrandLogo({
     <span className={cn("group inline-flex items-center gap-3 select-none", className)}>
       <span
         className={cn(
-          "relative inline-flex shrink-0 overflow-hidden rounded-2xl shadow-md transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:scale-105 group-hover:shadow-[0_8px_24px_rgba(200,146,76,0.38)]",
+          "relative inline-flex shrink-0 overflow-hidden rounded-full border border-brass/50 bg-[#240B05] shadow-[0_6px_20px_rgba(24,10,5,0.4)] transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:scale-105 group-hover:border-brass group-hover:shadow-[0_10px_28px_rgba(200,146,76,0.45)]",
           cfg.box
         )}
       >
         <Image
-          src="/images/brand-logo.svg"
-          alt={title ?? "Maison Café Logo"}
+          src="/images/brand-logo.jpg"
+          alt={title ?? "AI CAFÉ INTELLIGENCE"}
           width={cfg.px}
           height={cfg.px}
           priority
-          className="h-full w-full object-cover"
+          className="h-full w-full scale-[1.34] object-cover"
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 group-hover:translate-x-full"
+          className="pointer-events-none absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-white/35 to-transparent transition-transform duration-700 group-hover:translate-x-full"
         />
       </span>
       {showWordmark && title ? (
