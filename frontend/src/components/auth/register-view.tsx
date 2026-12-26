@@ -93,6 +93,7 @@ export function RegisterView() {
 
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [emailAlreadyExists, setEmailAlreadyExists] = React.useState(false);
   const [info, setInfo] = React.useState<string | null>(null);
 
   const [registered, setRegistered] = React.useState<RegisterResponse | null>(null);
@@ -154,6 +155,7 @@ export function RegisterView() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setEmailAlreadyExists(false);
     setInfo(null);
 
     if (!allRulesValid) {
@@ -194,7 +196,18 @@ export function RegisterView() {
       }
     } catch (err) {
       if (err instanceof ApiClientError) {
-        setError(err.detail);
+        if (err.code === "email_already_registered") {
+          setEmailAlreadyExists(true);
+          setError(
+            locale === "en"
+              ? "A verified account already uses this email address. Please sign in instead."
+              : locale === "ar" || locale === "ary"
+                ? "هذا البريد الإلكتروني مسجّل ومؤكّد بالفعل. يمكنك تسجيل الدخول مباشرة."
+                : "Un compte vérifié existe déjà avec cette adresse e-mail. Connectez-vous directement."
+          );
+        } else {
+          setError(err.detail);
+        }
       } else {
         setError("Unable to reach the authentication service.");
       }
@@ -441,9 +454,20 @@ export function RegisterView() {
               {error ? (
                 <div
                   role="alert"
-                  className="animate-pop-spring rounded-xl border border-terracotta/40 bg-terracotta/10 px-4 py-3 text-sm text-terracotta"
+                  className="animate-pop-spring rounded-xl border border-terracotta/40 bg-terracotta/10 px-4 py-3 text-sm text-terracotta space-y-2.5"
                 >
-                  {error}
+                  <p>{error}</p>
+                  {emailAlreadyExists ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Link
+                        href="/login"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-espresso px-3 py-1.5 text-xs font-semibold text-cream hover:opacity-90"
+                      >
+                        <span>{t("signInLink")}</span>
+                        <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 

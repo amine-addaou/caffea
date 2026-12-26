@@ -51,18 +51,29 @@ async def test_full_auth_csrf_mfa_and_password_reset_lifecycle(
     verif_token = reg_body["dev_verification_token"]
     assert verif_token
 
-    # Duplicate registration rejected
+    # Re-registering an unverified account refreshes cleanly and invalidates prior token
+    refreshed = await api_client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Amine Test", "email": email, "password": password},
+    )
+    assert refreshed.status_code == 201
+    new_verif_token = refreshed.json()["dev_verification_token"]
+    assert new_verif_token and new_verif_token != verif_token
+
+    # Old token is invalidated; fresh token verifies once; replay fails
+    old_try = await api_client.post("/api/v1/auth/verify-email", json={"token": verif_token})
+    assert old_try.status_code == 400
+    v1 = await api_client.post("/api/v1/auth/verify-email", json={"token": new_verif_token})
+    assert v1.status_code == 200
+    v2 = await api_client.post("/api/v1/auth/verify-email", json={"token": new_verif_token})
+    assert v2.status_code == 400
+
+    # Duplicate registration against a VERIFIED account is strictly rejected (409)
     dup = await api_client.post(
         "/api/v1/auth/register",
         json={"full_name": "Duplicate", "email": email, "password": password},
     )
     assert dup.status_code == 409
-
-    # Verify email succeeds once; replay fails
-    v1 = await api_client.post("/api/v1/auth/verify-email", json={"token": verif_token})
-    assert v1.status_code == 200
-    v2 = await api_client.post("/api/v1/auth/verify-email", json={"token": verif_token})
-    assert v2.status_code == 400
 
     # 3. Login establishes HttpOnly cookie + CSRF token
     login = await api_client.post(
