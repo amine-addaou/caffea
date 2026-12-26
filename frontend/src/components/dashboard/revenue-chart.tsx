@@ -11,60 +11,65 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { BarChart3 } from "lucide-react";
+import { Link } from "@/i18n/navigation";
+import { buttonVariants } from "@/components/ui/button";
 import { isRTL } from "@/i18n/routing";
 
-const CHART_DATA_BY_LOCALE = {
-  fr: [
-    { day: "Lun", revenue: 11400, margin: 7650 },
-    { day: "Mar", revenue: 12150, margin: 8200 },
-    { day: "Mer", revenue: 12900, margin: 8740 },
-    { day: "Jeu", revenue: 13450, margin: 9120 },
-    { day: "Ven", revenue: 15800, margin: 10850 },
-    { day: "Sam", revenue: 17200, margin: 11890 },
-    { day: "Dim", revenue: 14820, margin: 10130 },
-  ],
-  en: [
-    { day: "Mon", revenue: 11400, margin: 7650 },
-    { day: "Tue", revenue: 12150, margin: 8200 },
-    { day: "Wed", revenue: 12900, margin: 8740 },
-    { day: "Thu", revenue: 13450, margin: 9120 },
-    { day: "Fri", revenue: 15800, margin: 10850 },
-    { day: "Sat", revenue: 17200, margin: 11890 },
-    { day: "Sun", revenue: 14820, margin: 10130 },
-  ],
-  ar: [
-    { day: "الاثنين", revenue: 11400, margin: 7650 },
-    { day: "الثلاثاء", revenue: 12150, margin: 8200 },
-    { day: "الأربعاء", revenue: 12900, margin: 8740 },
-    { day: "الخميس", revenue: 13450, margin: 9120 },
-    { day: "الجمعة", revenue: 15800, margin: 10850 },
-    { day: "السبت", revenue: 17200, margin: 11890 },
-    { day: "الأحد", revenue: 14820, margin: 10130 },
-  ],
-  ary: [
-    { day: "تنين", revenue: 11400, margin: 7650 },
-    { day: "تلات", revenue: 12150, margin: 8200 },
-    { day: "لاربع", revenue: 12900, margin: 8740 },
-    { day: "لخميس", revenue: 13450, margin: 9120 },
-    { day: "لجمعة", revenue: 15800, margin: 10850 },
-    { day: "سبت", revenue: 17200, margin: 11890 },
-    { day: "لحد", revenue: 14820, margin: 10130 },
-  ],
-} as const;
+export interface DailySeriesPoint {
+  day: string;
+  revenue: string;
+  orders_count: number;
+}
 
-export function RevenueChart() {
+interface RevenueChartProps {
+  dailySeries: DailySeriesPoint[];
+  currency: string;
+}
+
+export function RevenueChart({ dailySeries, currency }: RevenueChartProps) {
   const locale = useLocale();
   const t = useTranslations("dashboard.chart");
+  const tQuick = useTranslations("dashboard.quickActions");
   const rtl = isRTL(locale);
-  const data =
-    CHART_DATA_BY_LOCALE[locale as keyof typeof CHART_DATA_BY_LOCALE] ??
-    CHART_DATA_BY_LOCALE.fr;
+
+  const chartData = React.useMemo(
+    () =>
+      dailySeries.map((pt) => ({
+        day: pt.day.slice(5),
+        revenue: Number(pt.revenue) || 0,
+        orders: pt.orders_count,
+      })),
+    [dailySeries]
+  );
+
+  const hasActivity = chartData.some((d) => d.revenue > 0 || d.orders > 0);
+
+  if (!hasActivity) {
+    return (
+      <div className="flex h-[290px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-muted/25 p-6 text-center">
+        <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brass/15 text-primary">
+          <BarChart3 className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <div className="space-y-1 max-w-sm">
+          <p className="text-sm font-semibold text-foreground">{t("emptyTitle")}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t("emptyBody")}</p>
+        </div>
+        <Link
+          href="/operations"
+          className={buttonVariants({ variant: "primary", size: "sm" })}
+        >
+          {tQuick("openMenu")}
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="h-[290px] w-full" style={{ direction: "ltr" }}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
-          data={[...data]}
+          data={chartData}
           margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
         >
           <defs>
@@ -72,7 +77,7 @@ export function RevenueChart() {
               <stop offset="5%" stopColor="#C8924C" stopOpacity={0.38} />
               <stop offset="95%" stopColor="#C8924C" stopOpacity={0.02} />
             </linearGradient>
-            <linearGradient id="aciMarginGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="aciOrdersGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#2D6F4E" stopOpacity={0.28} />
               <stop offset="95%" stopColor="#2D6F4E" stopOpacity={0.02} />
             </linearGradient>
@@ -108,18 +113,18 @@ export function RevenueChart() {
           <Area
             type="monotone"
             dataKey="revenue"
-            name={t("revenueSeries")}
+            name={`${t("revenueSeries")} (${currency})`}
             stroke="#C8924C"
-            strokeWidth={2.2}
+            strokeWidth={2.4}
             fill="url(#aciRevenueGrad)"
           />
           <Area
             type="monotone"
-            dataKey="margin"
-            name={t("marginSeries")}
+            dataKey="orders"
+            name={t("ordersSeries")}
             stroke="#2D6F4E"
             strokeWidth={2}
-            fill="url(#aciMarginGrad)"
+            fill="url(#aciOrdersGrad)"
           />
         </AreaChart>
       </ResponsiveContainer>

@@ -19,6 +19,7 @@ frontend/out/
 frontend/build/
 frontend/coverage/
 frontend/.turbo/
+frontend/AGENTS.md
 *.tsbuildinfo
 
 # Environment & Secrets (NEVER commit real secrets)

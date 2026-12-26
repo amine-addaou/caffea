@@ -1,212 +1,230 @@
 {
   "brand": {
     "name": "AI CAFÉ INTELLIGENCE",
-    "tagline": "Intelligent Operating Platform for Modern Cafés",
+    "shortName": "Café Intelligence",
+    "tagline": "The refined operating platform for effortless, profitable cafés",
     "author": "Authored by Amine ADDAOU"
   },
   "nav": {
-    "platform": "Platform",
-    "modules": "Modules",
-    "architecture": "Architecture",
-    "dashboard": "Command Center",
-    "designSystem": "Design System",
-    "launchCta": "Open Command Center"
+    "platform": "Home",
+    "operations": "Operations",
+    "modules": "Solutions",
+    "architecture": "Why Us",
+    "contact": "Contact",
+    "dashboard": "My Workspace",
+    "launchCta": "Open Workspace"
   },
   "hero": {
-    "scrollCue": "Scroll chapters",
+    "scrollCue": "Explore the platform",
     "chapter1": {
-      "eyebrow": "CHAPTER 01 · ZERO-HARDWARE FOUNDATION",
-      "headlineLine1": "CRAFT MEETS",
-      "headlineLine2": "INTELLIGENCE.",
-      "description": "Direct your sales, QR digital menus, floor tables, stock, suppliers, and staff from one refined operating instrument. Ready on day one with zero cameras or specialized hardware.",
-      "primaryCta": "Explore Command Center",
-      "secondaryCta": "View Design System",
-      "pill": "0 cameras required · Multi-tenant PostgreSQL RLS",
-      "metricLabel": "Guided gross margin",
-      "metricValue": "+18.4%"
+      "eyebrow": "ELEVATED HOSPITALITY & SMOOTH SERVICE",
+      "headlineLine1": "THE ART OF COFFEE.",
+      "headlineLine2": "MASTERED EVERY DAY.",
+      "description": "Elegant QR menus, effortless table service, reservations, live inventory control, and crystal-clear margins — everything your café needs in one refined workspace, ready in 5 minutes with zero hardware to buy.",
+      "primaryCta": "Create My Café Free",
+      "secondaryCta": "Explore Solutions",
+      "pill": "Zero hardware required · Ready in 5 minutes",
+      "metricLabel": "Time saved every day",
+      "metricValue": "2h+ / shift"
     },
     "chapter2": {
-      "eyebrow": "CHAPTER 02 · DETERMINISTIC INTELLIGENCE",
+      "eyebrow": "PROFITABILITY & TOTAL CLARITY",
       "headlineLine1": "EVERY CUP,",
-      "headlineLine2": "MEASURED.",
-      "description": "Verified business figures, never invented numbers. Specialized AI agents analyze sales, waste, suppliers, and margins while strictly inheriting each user's permissions.",
-      "cta": "Inspect Analytics",
+      "headlineLine2": "EVERY MARGIN CLEAR.",
+      "description": "Track real-time sales, spot your best-performing drinks, prevent stockouts before rush hour, and approve supplier orders in a single tap. You stay 100% in command of every decision.",
+      "cta": "Get Started Today",
       "highlights": [
-        "Revenue & margin computed deterministically from verified records",
-        "Mandatory human approval gates before purchases or campaigns",
-        "Immutable employee-removal audit trail with mandatory justification",
-        "Owner briefings across In-App, Email & official WhatsApp API"
+        "Revenue, average basket, and margins calculated from your real orders",
+        "Mandatory owner approval before any supplier purchase or promotion",
+        "Stress-free team management with strict access control",
+        "Clear morning briefings in-app, by email, and on WhatsApp"
       ]
     },
     "chapter3": {
-      "eyebrow": "CHAPTER 03 · MODULAR SCALE",
-      "headlineLine1": "BUILT TO",
-      "headlineLine2": "SCALE.",
-      "description": "Activate only what your café needs today, then expand seamlessly into multi-branch orchestration, isolated supplier portals, or opt-in edge vision when ready.",
-      "cta": "Launch Owner Intelligence Center",
+      "eyebrow": "TAILORED TO YOUR HOSPITALITY VISION",
+      "headlineLine1": "DESIGNED TO",
+      "headlineLine2": "GROW WITH YOU.",
+      "description": "Activate only what your café needs today, then unlock multi-branch management, dedicated supplier access, or optional footfall insights as your brand expands.",
+      "cta": "Create Owner Account",
       "profiles": {
         "solo": {
           "label": "Independent Café",
-          "badge": "0 Cameras",
-          "summary": "Multilingual digital menu, QR ordering, interactive table map, reservations, stock alerts, and owner analytics.",
-          "modules": ["Digital Menu & QR", "Tables & Reservations", "Inventory Alerts", "Team & Removal Audit"]
+          "badge": "Ready Today",
+          "summary": "Everything you need to elevate guest service immediately: multilingual QR menu, interactive tables, bookings, stock alerts, and staff schedules.",
+          "modules": [
+            "Digital Menu & QR Ordering",
+            "Tables & Reservations",
+            "Inventory & Low-Stock Alerts",
+            "Team & Shifts"
+          ]
         },
         "multi": {
-          "label": "Multi-Branch + AI",
-          "badge": "Recommended",
-          "summary": "Cross-branch consolidation, restricted supplier portal, coordinated AI agent team, and idempotent automations.",
-          "modules": ["Branch Comparisons", "Supplier Portal", "AI Agent Team", "Automation Engine"]
+          "label": "Multi-Branch Group",
+          "badge": "Most Popular",
+          "summary": "Oversee every location from one view: branch comparisons, private supplier workspace, smart management advisor, and automated alerts.",
+          "modules": [
+            "Branch Performance View",
+            "Supplier Workspace",
+            "Management Advisor",
+            "Automated Alerts"
+          ]
         },
         "vision": {
-          "label": "Optional Smart Vision",
-          "badge": "Opt-in · Law 09-08",
-          "summary": "Edge-first anonymous counting, seating occupancy, and counter dwell alerts — zero facial recognition, gated by CNDP legal review.",
-          "modules": ["Anonymous Traffic", "Seating Occupancy", "Counter Eye", "Smart Till Check (Human Review)"]
+          "label": "Optional Footfall Insights",
+          "badge": "Optional · Privacy First",
+          "summary": "For venues already equipped with cameras: anonymous traffic counts and counter wait estimates with zero facial recognition and full privacy safeguards.",
+          "modules": [
+            "Anonymous Footfall",
+            "Seating Occupancy",
+            "Counter Wait Estimates",
+            "Human Register Review"
+          ]
         }
       }
     }
   },
   "pillars": {
-    "eyebrow": "ENGINEERING EXCELLENCE",
-    "title": "Architected as a serious commercial SaaS product.",
-    "subtitle": "Security-by-design from Phase 1, strict tenant isolation, and native fluency in French, English, Arabic, and Moroccan Darija.",
+    "eyebrow": "WHY CAFÉ OWNERS CHOOSE US",
+    "title": "Simple for your staff. Powerful for your profitability.",
+    "subtitle": "Crafted for real hospitality teams with effortless clarity in French, English, Arabic, and Moroccan Darija.",
     "items": [
       {
-        "tag": "SECURITY",
-        "title": "Multi-Tenant PostgreSQL RLS",
-        "body": "Non-superuser runtime role, transaction-scoped Row-Level Security, Argon2id hashing, TOTP MFA, and append-only audit trails."
+        "tag": "PRIVACY",
+        "title": "Your numbers stay strictly yours",
+        "body": "Every café operates in its own private, protected space. Your sales, recipes, suppliers, and staff records are never visible to anyone else."
       },
       {
         "tag": "MULTILINGUAL",
         "title": "FR · EN · العربية · الدارجة",
-        "body": "Native RTL layout mirroring, crisp Arabic typography, and independent UI language vs AI response language settings."
+        "body": "Every barista, server, and manager can work comfortably in their own language from day one with natural right-to-left support."
       },
       {
-        "tag": "AI GOVERNANCE",
-        "title": "Provider-Independent Gateway",
-        "body": "Deterministic backend tools, zero fabricated financial metrics, human approval gates, and prompt-injection boundaries."
+        "tag": "FULL CONTROL",
+        "title": "You remain the sole decision-maker",
+        "body": "Clear alerts, restock drafts, and morning summaries prepared for you — yet no purchase order or customer campaign ever goes out without your sign-off."
       },
       {
-        "tag": "MODULARITY",
-        "title": "From 1 Café to 100+ Branches",
-        "body": "Disciplined modular monolith delivered across 12 verified milestones without forcing hardware purchases."
+        "tag": "FREEDOM",
+        "title": "From 1 cozy café to 100+ locations",
+        "body": "Runs seamlessly on any smartphone, tablet, or laptop with zero forced hardware purchases and complete flexibility."
       }
     ]
   },
+  "ctaBanner": {
+    "eyebrow": "READY TO ELEVATE YOUR CAFÉ?",
+    "title": "Give your hospitality business the command center it deserves.",
+    "subtitle": "Open your private owner account in minutes, publish your digital menu, and take calm control of daily operations.",
+    "primaryCta": "Create My Café",
+    "secondaryCta": "Sign In"
+  },
   "assistantPreview": {
-    "buttonLabel": "AI Owner Assistant",
-    "badge": "Phase 1 Preview · Live AI Gateway in Phase 8",
-    "title": "Owner Assistant",
-    "subtitle": "Ask your café anything in your language. Every answer cites reporting period and data source.",
+    "buttonLabel": "Management Advisor",
+    "badge": "Included in your workspace",
+    "title": "Your Management Advisor",
+    "subtitle": "Ask plain questions in your language and get clear answers backed by your real café figures.",
     "prompts": [
       {
         "question": "How much did my café sell today?",
-        "answer": "Demo preview: 14,820 MAD across 286 orders (average basket 51.82 MAD). Source: verified orders ledger · Actual figures · Updated 2m ago."
-      },
-      {
-        "question": "Which stock items need attention?",
-        "answer": "Demo preview: Whole milk (14 L remaining, threshold 20 L) and Brazil Arabica (3.2 kg, threshold 5 kg). A draft purchase order awaits your approval."
-      },
-      {
-        "question": "What approvals need my decision?",
-        "answer": "Demo preview: 2 items pending your approval — Purchase Order #PO-1042 (2,850 MAD) and Morning Espresso + Croissant promotion draft."
+        "answer": "Sign in to your private workspace to view live daily sales, average basket, and top-performing menu items instantly."
       }
     ],
-    "footerNote": "Sensitive actions are never executed autonomously without explicit owner authorization."
+    "footerNote": "No financial or sensitive action is ever executed without your explicit approval."
   },
   "dashboard": {
-    "eyebrow": "OWNER INTELLIGENCE CENTER",
-    "title": "Welcome back, Amine ADDAOU",
-    "subtitle": "Unified executive command view · Phase 1 synthetic preview data",
-    "previewBanner": "Phase 1 — Foundation & Design System: metrics shown below are synthetic preview fixtures. Live tenant data connects progressively in Phases 2–8.",
-    "backendStatusLabel": "Backend API",
-    "backendOnline": "Online",
-    "backendOffline": "Offline (local)",
-    "branchLabel": "Active branch",
+    "eyebrow": "OWNER WORKSPACE",
+    "title": "Overview",
+    "subtitle": "Live activity across your café",
+    "backendStatusLabel": "Service",
+    "backendOnline": "Connected",
+    "backendOffline": "Offline",
+    "branchLabel": "Active location",
     "branches": {
-      "all": "All branches (2)",
-      "anfa": "Casablanca — Anfa",
-      "agdal": "Rabat — Agdal"
+      "all": "All locations"
     },
     "nav": {
-      "overview": "Intelligence",
-      "menu": "Menu & QR",
+      "overview": "Overview",
+      "employees": "Team & Access",
+      "menu": "Menu & QR Orders",
       "tables": "Tables & Bookings",
       "inventory": "Stock & Suppliers",
-      "employees": "Team & Audit",
+      "workforce": "Shifts & Tasks",
       "equipment": "Equipment",
-      "automation": "Automations",
-      "designSystem": "Design System"
+      "analytics": "Reports & Margins",
+      "advisor": "Management Advisor",
+      "automation": "Rules & Alerts",
+      "customers": "Loyalty & Guests",
+      "vision": "Footfall Insights",
+      "visionOptional": "Optional",
+      "billing": "Plan & Billing"
     },
     "kpis": {
-      "revenue": { "label": "Today's revenue", "value": "14,820 MAD", "delta": "+12.4%", "badge": "Actual" },
-      "orders": { "label": "Orders", "value": "286", "delta": "+8.1%", "badge": "Actual" },
-      "basket": { "label": "Average basket", "value": "51.82 MAD", "delta": "+3.9%", "badge": "Actual" },
-      "margin": { "label": "Estimated gross margin", "value": "68.4%", "delta": "+1.6 pt", "badge": "Estimated" }
+      "revenue": { "label": "Revenue (7d)", "badge": "Live" },
+      "orders": { "label": "Orders (7d)", "badge": "Live" },
+      "basket": { "label": "Average basket", "badge": "Live" },
+      "margin": { "label": "Estimated margin", "badge": "Estimated" }
     },
     "chart": {
-      "title": "Revenue & Net Margin Performance",
-      "subtitle": "Period: Last 7 days · Source: Synthetic Preview · Currency: MAD",
-      "revenueSeries": "Revenue (MAD)",
-      "marginSeries": "Net Margin (MAD)"
+      "title": "Sales Performance",
+      "subtitle": "Calculated live across the last 7 days",
+      "revenueSeries": "Revenue",
+      "ordersSeries": "Orders",
+      "emptyTitle": "No orders recorded in the last 7 days",
+      "emptyBody": "Add your menu products and record your first order to see your live sales curve here."
     },
-    "approvals": {
-      "title": "Pending Approvals",
-      "subtitle": "Mandatory human-in-the-loop control",
-      "approve": "Approve (preview)",
-      "defer": "Defer",
-      "approvedTag": "Approved (preview)",
-      "deferredTag": "Deferred",
-      "items": [
-        {
-          "id": "po-1042",
-          "type": "Procurement · AI Draft",
-          "title": "Arabica & Milk Restock — Atlas Roastery",
-          "meta": "2,850 MAD · Delivery tomorrow 07:30"
-        },
-        {
-          "id": "mkt-204",
-          "type": "Marketing · Draft",
-          "title": "Morning Espresso + Croissant Bundle (08:00–11:00)",
-          "meta": "Target: Anfa branch · No outbound WhatsApp without sign-off"
-        }
-      ]
+    "quickActions": {
+      "title": "Quick Actions & Priorities",
+      "subtitle": "Jump straight to what matters during service",
+      "lowStock": "Low stock items",
+      "openMaintenance": "Maintenance reminders",
+      "pendingReservations": "Pending reservations",
+      "openMenu": "Manage Menu & QR",
+      "openStock": "Check Inventory",
+      "openTeam": "Manage Team",
+      "openAdvisor": "Open Advisor"
     },
     "security": {
-      "title": "Security & Governance Posture (Phase 1)",
-      "items": [
-        { "label": "PostgreSQL 18 RLS isolation (non-superuser role)", "status": "Ready" },
-        { "label": "Argon2id hashing + TOTP MFA + OWASP headers", "status": "Active" },
-        { "label": "Mandatory-justification employee removal", "status": "Phase 3" },
-        { "label": "Core platform operational with zero cameras", "status": "Guaranteed" }
-      ]
-    }
-  },
-  "designSystem": {
-    "eyebrow": "DESIGN SYSTEM · PHASE 1",
-    "title": "Visual Language & Component Library",
-    "subtitle": "Luxury hospitality editorial palette (Oat Cream, Mahogany Espresso, Botanical Olive, Porcelain & Obsidian), multilingual LTR/RTL typography, and complete system states.",
-    "backHome": "Back to home",
-    "openDashboard": "Open Command Center",
-    "sections": {
-      "palette": "Signature Palette",
-      "typography": "Typography Scale & Arabic/Darija",
-      "components": "Buttons, Badges & Form Controls",
-      "states": "Empty, Loading & Error States"
-    },
-    "states": {
-      "emptyTitle": "No critical alerts",
-      "emptyBody": "Inventory thresholds, table bookings, and equipment schedules are all healthy.",
-      "loadingTitle": "Synchronizing live metrics",
-      "loadingBody": "Fetching tenant-isolated operational data within your organization scope…",
-      "errorTitle": "API temporarily unreachable",
-      "errorBody": "Could not reach the backend service. No business records were lost.",
-      "retry": "Retry"
+      "title": "Recent Activity Log",
+      "subtitle": "Protected record of key actions across your workspace",
+      "empty": "No activity recorded yet."
     }
   },
   "footer": {
-    "rights": "AI CAFÉ INTELLIGENCE — Official Project Author: Amine ADDAOU.",
-    "phase": "Phase 1–2 (Foundation & Multi-Tenant Security) · Modular SaaS with zero forced hardware."
+    "description": "The complete hospitality workspace built for modern café owners: seamless QR ordering, calm team management, inventory control, supplier coordination, and clear margins.",
+    "columns": {
+      "platform": {
+        "title": "Platform",
+        "items": [
+          "Digital Menu & QR Ordering",
+          "Floor Plan & Reservations",
+          "Inventory & Suppliers",
+          "Staff, Shifts & Maintenance",
+          "Sales Reports & Margins"
+        ]
+      },
+      "solutions": {
+        "title": "Solutions",
+        "items": [
+          "Independent Café",
+          "Multi-Branch Hospitality",
+          "Guest Loyalty & Reviews",
+          "Supplier Workspace",
+          "Plans & Subscriptions"
+        ]
+      },
+      "start": {
+        "title": "Get Started",
+        "register": "Create My Café",
+        "login": "Owner Sign In",
+        "contactTitle": "Dedicated Support",
+        "contactValue": "contact@aicafe-intelligence.ma"
+      }
+    },
+    "trustPills": [
+      "Strictly private data",
+      "Zero forced hardware",
+      "FR · EN · العربية · الدارجة"
+    ],
+    "rights": "© 2026 AI CAFÉ INTELLIGENCE — Authored by Amine ADDAOU. All rights reserved."
   },
   "auth": {
     "loginLink": "Sign In",
@@ -214,8 +232,9 @@
     "logout": "Sign Out",
     "register": {
       "eyebrow": "OWNER ACCOUNT REGISTRATION",
-      "title": "Create your café account.",
-      "subtitle": "Protected by Argon2id hashing, revocable sessions, and PostgreSQL RLS tenant isolation from day one.",
+      "title": "Create your café workspace.",
+      "subtitle": "Get started in minutes with a private, protected space built for effortless daily service.",
+      "trustBadge": "Private Protected Space · Zero Hardware Required",
       "fullName": "Full name",
       "email": "Work email",
       "phone": "Phone number (optional)",
@@ -226,48 +245,49 @@
       "submit": "Create my café account",
       "haveAccount": "Already have an account?",
       "verifyTitle": "Verify your email address",
-      "verifyBody": "Enter your single-use verification token to confirm your email.",
-      "verifyTokenLabel": "Verification token",
+      "verifyBody": "Enter your single-use confirmation code to activate your account.",
+      "verifyTokenLabel": "Verification code",
       "verifySubmit": "Verify email",
-      "verifiedContinue": "Email verified — Sign in and launch onboarding"
+      "verifiedContinue": "Email verified — Sign in and launch setup"
     },
     "login": {
-      "eyebrow": "SECURE ACCESS",
-      "title": "Owner sign in",
-      "subtitle": "Enter your private café Owner Intelligence Center.",
+      "eyebrow": "PRIVATE OWNER ACCESS",
+      "title": "Sign in to your workspace",
+      "subtitle": "Access your live café sales, inventory, team schedules, and daily insights.",
+      "trustBadge": "Protected Access · Optional Two-Step Verification",
       "email": "Email address",
       "password": "Password",
-      "mfaLabel": "Two-factor authentication code (TOTP or recovery code)",
+      "mfaLabel": "Two-step verification code (authenticator or recovery code)",
       "submit": "Sign in",
       "forgotLink": "Forgot password?",
-      "noAccount": "New to AI CAFÉ INTELLIGENCE?",
+      "noAccount": "New here?",
       "resetTitle": "Account recovery",
-      "resetSubtitle": "Resetting your password immediately revokes all active sessions.",
-      "resetRequestBtn": "Request recovery token",
-      "resetTokenLabel": "Recovery token",
+      "resetSubtitle": "For your protection, updating your password immediately closes all previous sessions.",
+      "resetRequestBtn": "Request recovery code",
+      "resetTokenLabel": "Recovery code",
       "newPasswordLabel": "New password",
       "resetConfirmBtn": "Update password"
     },
     "mfa": {
-      "title": "Multi-Factor Authentication (TOTP)",
-      "enabled": "MFA active",
-      "disabled": "MFA inactive",
-      "setupBtn": "Set up MFA",
+      "title": "Two-Step Account Protection",
+      "enabled": "Active",
+      "disabled": "Inactive",
+      "setupBtn": "Enable protection",
       "secretLabel": "Authenticator secret key",
       "recoveryLabel": "Single-use recovery codes (store safely)",
       "codeLabel": "6-digit code",
-      "confirmBtn": "Enable MFA"
+      "confirmBtn": "Confirm activation"
     }
   },
   "onboarding": {
-    "eyebrow": "GUIDED CAFÉ ONBOARDING",
-    "title": "Configure your café in 3 minutes.",
+    "eyebrow": "GUIDED CAFÉ SETUP",
+    "title": "Set up your café in 3 minutes.",
     "subtitle": "Every equipment question allows \"I don't have this equipment\" — zero hardware is required to launch.",
     "steps": {
       "profile": "1. Café Profile",
-      "branch": "2. First Branch",
+      "branch": "2. First Location",
       "equipment": "3. Equipment",
-      "launch": "4. Modules & Launch"
+      "launch": "4. Launch"
     },
     "cafeName": "Café name",
     "category": "Business category",
@@ -275,64 +295,64 @@
     "currency": "Currency",
     "taxRate": "Tax rate (%)",
     "tableCapacity": "Table capacity",
-    "branchName": "Primary branch name",
+    "branchName": "Main location name",
     "address": "Address",
     "equipmentNone": "I don't have this equipment",
-    "equipmentBasic": "Basic / standalone",
-    "equipmentConnected": "Connected / API",
+    "equipmentBasic": "Simple / standalone",
+    "equipmentConnected": "Connected device",
     "next": "Continue",
     "back": "Back",
-    "finish": "Create café & open Command Center"
+    "finish": "Create café & open my workspace"
   },
   "employees": {
-    "eyebrow": "TEAM MANAGEMENT & GOVERNANCE",
-    "title": "Employees, Invitations & Removal Audit",
-    "subtitle": "Manage staff with or without platform logins, enforce granular roles, and remove employees with mandatory written justification.",
+    "eyebrow": "TEAM MANAGEMENT",
+    "title": "Team, Invitations & Access History",
+    "subtitle": "Manage staff with or without platform access, assign clear roles, and remove access anytime with a mandatory written reason.",
     "tabs": {
-      "directory": "Employee Directory",
+      "directory": "Team Directory",
       "invitations": "Invitations",
-      "removalHistory": "Removal Audit History"
+      "removalHistory": "Departure History"
     },
-    "addBtn": "Add Employee",
-    "inviteBtn": "Invite Employee",
+    "addBtn": "Add Team Member",
+    "inviteBtn": "Invite Member",
     "noLoginBadge": "Profile only (no login)",
-    "hasLoginBadge": "Platform access",
+    "hasLoginBadge": "Active access",
     "suspend": "Suspend",
     "reactivate": "Reactivate",
     "removeAction": "Remove employee",
     "uploadPhoto": "Photo",
     "removeModal": {
-      "title": "Remove employee from organization",
-      "warning": "Sensitive action: immediately revokes organization membership, active sessions, and pending invitations for this café. Accounting history and memberships in other cafés remain preserved.",
-      "reasonLabel": "Structured reason (mandatory)",
+      "title": "Remove employee from this café",
+      "warning": "This immediately revokes this person's access and active sessions for this café while preserving accounting history.",
+      "reasonLabel": "Reason (mandatory)",
       "justificationLabel": "Mandatory written justification (min. 12 characters)",
       "justificationPlaceholder": "Provide a clear written explanation for this removal…",
-      "confirmCheck": "I confirm immediate revocation of this employee's access to this organization.",
-      "reauthLabel": "Your password (step-up security verification)",
+      "confirmCheck": "I confirm immediate revocation of this employee's access to this café.",
+      "reauthLabel": "Your password (security confirmation)",
       "cancel": "Cancel",
-      "confirmSubmit": "Confirm employee removal"
+      "confirmSubmit": "Confirm removal"
     },
     "reasons": {
       "end_of_employment": "End of employment",
       "resignation": "Resignation",
       "contract_termination": "Contract termination",
-      "account_no_longer_needed": "Account no longer needed",
-      "branch_transfer": "Transfer to another branch",
+      "account_no_longer_needed": "Access no longer needed",
+      "branch_transfer": "Transfer to another location",
       "security_concern": "Security concern",
       "other": "Other (with written explanation)"
     }
   },
   "operations": {
-    "eyebrow": "CAFÉ OPERATIONS · LIVE",
-    "title": "Menu, QR Orders, Floor Plan & Reservations",
-    "subtitle": "Manage your product catalogue, bulk CSV imports, interactive table floor plan, signed QR ordering codes, and bookings.",
+    "eyebrow": "DAILY SERVICE & MENU",
+    "title": "Menu, QR Orders, Tables & Reservations",
+    "subtitle": "Organize your menu, import products from CSV/Excel, track live orders, manage your floor plan, and confirm bookings.",
     "tabs": {
-      "catalogue": "Catalogue & CSV",
+      "catalogue": "Menu & Import",
       "orders": "Live Orders",
       "tablesQr": "Tables & QR Codes",
       "reservations": "Reservations & Waitlist"
     },
-    "openPublicMenu": "Open Digital Menu",
+    "openPublicMenu": "Open Guest Menu",
     "importCsv": "Import CSV",
     "publicMenu": {
       "allCategories": "Full Menu",
@@ -346,39 +366,39 @@
     }
   },
   "inventory": {
-    "eyebrow": "INVENTORY, SUPPLIERS & PROCUREMENT",
-    "title": "Stock, Suppliers & Purchase Orders",
-    "subtitle": "Track branch ingredients, log waste and inter-branch transfers, manage suppliers, and approve purchase orders with automatic stock receipt.",
+    "eyebrow": "STOCK, SUPPLIERS & PURCHASING",
+    "title": "Inventory, Suppliers & Purchase Orders",
+    "subtitle": "Track ingredients per location, record waste and transfers, collaborate with suppliers, and approve purchase orders cleanly.",
     "tabs": {
       "stock": "Stock & Alerts",
       "movements": "Movements & Transfers",
       "suppliers": "Suppliers & Portal",
       "procurement": "Purchase Orders & Invoices"
     },
-    "openSupplierPortal": "Supplier Portal",
+    "openSupplierPortal": "Supplier Space",
     "lowStockBadge": "Low stock",
     "expiringBadge": "Expiring soon",
-    "approvePo": "Approve PO",
+    "approvePo": "Approve Order",
     "rejectPo": "Reject",
-    "receiveGoods": "Receive Goods",
+    "receiveGoods": "Receive Delivery",
     "portal": {
-      "eyebrow": "RESTRICTED SUPPLIER PORTAL",
-      "title": "Isolated Supplier Workspace",
-      "subtitle": "Strictly scoped to your own catalogue, approved purchase orders, deliveries, and invoices — zero access to internal café sales, employees, or other suppliers.",
-      "acceptInvite": "Accept Supplier Invitation",
+      "eyebrow": "DEDICATED SUPPLIER SPACE",
+      "title": "Private Supplier Portal",
+      "subtitle": "Restricted strictly to your own catalogue, approved purchase orders, deliveries, and invoices.",
+      "acceptInvite": "Activate Supplier Access",
       "confirmPo": "Confirm Order",
       "submitInvoice": "Submit Invoice"
     }
   },
   "workforceEquipment": {
-    "eyebrow": "WORKFORCE & EQUIPMENT MAINTENANCE",
-    "title": "Shifts, Handovers & Preventive Maintenance",
-    "subtitle": "Plan branch shifts, log factual attendance and daily checklists without automated scoring, and track equipment maintenance & warranties.",
+    "eyebrow": "TEAM & EQUIPMENT CARE",
+    "title": "Shifts, Handovers & Equipment Maintenance",
+    "subtitle": "Plan schedules, record attendance and shift handovers clearly, and stay ahead of espresso machine and refrigerator maintenance.",
     "tabs": {
       "shifts": "Shifts & Attendance",
       "tasks": "Tasks & Handovers",
-      "equipment": "Equipment Registry",
-      "reminders": "Reminders & Incidents"
+      "equipment": "Equipment List",
+      "reminders": "Reminders & Service"
     },
     "clockIn": "Clock In",
     "clockOut": "Clock Out",
@@ -386,10 +406,10 @@
     "maintenanceDue": "Maintenance Due"
   },
   "analytics": {
-    "eyebrow": "BUSINESS INTELLIGENCE · LIVE LEDGER",
-    "title": "Sales Analytics, Margins & Reports",
-    "subtitle": "Deterministic metrics computed directly from your live PostgreSQL records with explicit reporting period, data freshness, and documented assumptions.",
-    "liveSource": "Source: Live PostgreSQL ledger",
+    "eyebrow": "INSIGHTS & REPORTS",
+    "title": "Sales, Margins & Financial Summaries",
+    "subtitle": "Clear numbers calculated live from your real orders, costs, and stock records — ready to export whenever you need.",
+    "liveSource": "Verified live café records",
     "periods": {
       "today": "Today",
       "7d": "7 Days",
@@ -397,73 +417,73 @@
       "custom": "Custom"
     },
     "generateReport": "Generate Report",
-    "exportCsv": "Export CSV"
+    "exportCsv": "Export Excel / CSV"
   },
   "aiAssistant": {
-    "eyebrow": "AI INTELLIGENCE CENTER · AGENT TEAM",
-    "title": "AI Owner Assistant & Specialized Agents",
-    "subtitle": "Query live PostgreSQL business data in French, English, Arabic, or Moroccan Darija. Every tool strictly inherits your role permissions and sensitive actions always require human approval.",
-    "placeholder": "Ask about sales, low stock, cheapest supplier, margins, or maintenance...",
-    "send": "Ask Assistant",
-    "newChat": "New Conversation",
-    "approvalGate": "Human approval required"
+    "eyebrow": "MANAGEMENT ADVISOR",
+    "title": "Your Personal Management Advisor",
+    "subtitle": "Ask questions in French, English, Arabic, or Moroccan Darija. Every answer uses only your verified café data and sensitive actions always wait for your approval.",
+    "placeholder": "Ask about today's sales, low stock, best supplier, margins, or maintenance...",
+    "send": "Ask Advisor",
+    "newChat": "New Question",
+    "approvalGate": "Your approval is required"
   },
   "automations": {
-    "eyebrow": "AUTOMATION ENGINE & OWNER NOTIFICATIONS",
-    "title": "Controlled Workflows & Notification Center",
-    "subtitle": "Configure idempotent workflows with dry-run test mode, owner approval gates, execution history, and notification preferences (quiet hours, severity, channels).",
+    "eyebrow": "SMART RULES & ALERTS",
+    "title": "Automated Rules & Owner Notifications",
+    "subtitle": "Set helpful alerts for low stock, new bookings, or maintenance with quiet hours, safe testing, and owner approval controls.",
     "tabs": {
-      "workflows": "Workflows & Rules",
-      "executions": "Executions & Approvals",
+      "workflows": "My Rules",
+      "executions": "History & Approvals",
       "notifications": "Inbox & Preferences"
     },
-    "dryRun": "Test (Dry-Run)",
-    "runLive": "Run Live",
+    "dryRun": "Test Safely",
+    "runLive": "Run Now",
     "approve": "Approve",
     "reject": "Reject"
   },
   "customers": {
-    "eyebrow": "CUSTOMER INTELLIGENCE, LOYALTY & MARKETING",
-    "title": "Loyalty, Guest Feedback & Campaigns",
-    "subtitle": "Manage loyalty tiers, triage automatically categorized customer reviews, and launch owner-approved campaigns strictly to opted-in customers.",
+    "eyebrow": "GUEST LOYALTY & OFFERS",
+    "title": "Regulars, Guest Reviews & Promotions",
+    "subtitle": "Reward loyal guests with points, respond quickly to customer feedback, and launch owner-approved offers strictly to opted-in guests.",
     "tabs": {
-      "loyalty": "Customers & Loyalty",
-      "feedback": "Reviews & Triage",
-      "campaigns": "Campaigns & Promos"
+      "loyalty": "Guests & Loyalty",
+      "feedback": "Reviews & Feedback",
+      "campaigns": "Offers & Promos"
     },
-    "draftCopy": "Draft Multilingual Copy",
+    "draftCopy": "Draft Offer Copy",
     "approveCampaign": "Approve & Activate"
   },
   "vision": {
-    "eyebrow": "OPTIONAL EDGE VISION & CNDP COMPLIANCE",
-    "title": "Edge-First Smart Vision (Optional Module)",
-    "subtitle": "Zero cameras are required for core café operations. Enable only for cafés with compatible hardware after completing Morocco Law 09-08 / CNDP privacy review.",
+    "eyebrow": "OPTIONAL FOOTFALL & PRIVACY",
+    "title": "In-Venue Footfall Insights (Optional)",
+    "subtitle": "Zero cameras are needed for the main platform. Activate only if your venue has compatible cameras and has completed privacy & Law 09-08 / CNDP review.",
     "optionalBadge": "Optional · Zero Facial Recognition",
     "tabs": {
-      "cameras": "Cameras & CNDP Gate",
-      "traffic": "Footfall & Occupancy",
-      "counter": "Counter Eye",
-      "reviews": "Smart Till Check (Human Review)"
+      "cameras": "Cameras & Privacy",
+      "traffic": "Footfall & Seating",
+      "counter": "Counter Wait Time",
+      "reviews": "Human Register Review"
     },
-    "cndpGateTitle": "Morocco Law 09-08 / CNDP & Privacy Safeguards",
-    "registerCamera": "Register Edge Camera",
-    "confirmCndp": "Confirm CNDP Review & Signage",
-    "activateCamera": "Activate Telemetry",
-    "pauseCamera": "Pause Camera",
-    "rotateToken": "Rotate Edge Token",
-    "submitReview": "Save Human Review Decision"
+    "cndpGateTitle": "Privacy Safeguards & Law 09-08 / CNDP Review",
+    "registerCamera": "Add Camera",
+    "confirmCndp": "Confirm Privacy Review & Signage",
+    "activateCamera": "Activate Insights",
+    "pauseCamera": "Pause",
+    "rotateToken": "Rotate Access Key",
+    "submitReview": "Save My Verification"
   },
   "billing": {
-    "eyebrow": "SUBSCRIPTIONS, ENTITLEMENTS & BILLING",
-    "title": "SaaS Plan, Quotas & Payment Architecture",
-    "subtitle": "Monitor backend-enforced limits across branches, employees, AI requests, storage, and optional vision channels, and manage CMI / Payzone / Stripe billing.",
-    "dataSafeBadge": "Data Preserved on Expiry",
+    "eyebrow": "PLAN & BILLING",
+    "title": "Subscription, Limits & Billing",
+    "subtitle": "View active branch, team, and storage usage, manage optional add-ons, and choose your preferred settlement method (Invoice, CMI, Payzone, or Stripe).",
+    "dataSafeBadge": "Your data is always preserved",
     "tabs": {
-      "overview": "Quotas & Usage",
-      "plans": "Plans & Add-ons",
-      "events": "Billing Ledger"
+      "overview": "Usage & Plan",
+      "plans": "Plans & Options",
+      "events": "Billing History"
     },
-    "switchPlan": "Apply Plan",
-    "startCheckout": "Initiate Checkout"
+    "switchPlan": "Select Plan",
+    "startCheckout": "Prepare Payment"
   }
 }

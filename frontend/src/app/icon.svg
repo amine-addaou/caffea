@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="38%" cy="28%" r="76%">
+      <stop offset="0%" stop-color="#6A2814" />
+      <stop offset="50%" stop-color="#3E1409" />
+      <stop offset="100%" stop-color="#1A0703" />
+    </radialGradient>
+    <linearGradient id="gold" x1="20%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F7DFB3" />
+      <stop offset="45%" stop-color="#DFB67E" />
+      <stop offset="100%" stop-color="#9A6427" />
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)" stroke="url(#gold)" stroke-width="6" />
+  <path d="M128 40C130 49 133 52 142 54C133 56 130 59 128 68C126 59 123 56 114 54C123 52 126 49 128 40Z" fill="url(#gold)" />
+  <path d="M104 114C96 102 100 90 108 82" stroke="url(#gold)" stroke-width="6" stroke-linecap="round" />
+  <path d="M128 112C120 98 126 86 132 78" stroke="url(#gold)" stroke-width="7" stroke-linecap="round" />
+  <path d="M152 114C146 103 151 92 157 84" stroke="url(#gold)" stroke-width="6" stroke-linecap="round" />
+  <path d="M76 126C76 164 95 186 124 186C153 186 172 164 172 126H76Z" fill="url(#gold)" />
+  <path d="M168 136H179C191 136 199 144 199 155C199 166 190 174 178 174H162" stroke="url(#gold)" stroke-width="10" stroke-linecap="round" />
+  <path d="M64 194C82 203 104 207 126 207C148 207 170 203 188 194" stroke="url(#gold)" stroke-width="8" stroke-linecap="round" />
+</svg>

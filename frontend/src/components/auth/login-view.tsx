@@ -3,9 +3,10 @@
 import * as React from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Coffee, KeyRound, ShieldCheck } from "lucide-react";
+import { ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
@@ -55,7 +56,14 @@ export function LoginView() {
       if (!res.active_organization_id) {
         router.push("/onboarding");
       } else {
-        router.push("/dashboard");
+        const params = new URLSearchParams(window.location.search);
+        const nextPath = params.get("next");
+        if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
+          const stripped = nextPath.replace(/^\/(fr|en|ar|ary)(?=\/|$)/, "") || "/dashboard";
+          router.push(stripped);
+        } else {
+          router.push("/dashboard");
+        }
       }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Authentication failed.");
@@ -114,20 +122,14 @@ export function LoginView() {
         <div className="absolute inset-0 bg-gradient-to-t from-olive-deep/95 via-olive/55 to-olive-deep/70" />
 
         <div className="relative z-10">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2.5 text-xs font-semibold tracking-[0.18em] uppercase text-cream"
-          >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-cream/25 bg-brass/20">
-              <Coffee className="h-4 w-4 text-brass-soft" aria-hidden="true" />
-            </span>
-            <span>{tBrand("name")}</span>
+          <Link href="/">
+            <BrandLogo size="md" title={tBrand("name")} onDark />
           </Link>
         </div>
 
         <div className="relative z-10 space-y-4">
           <Badge variant="outline" className="border-brass/50 text-brass-soft">
-            HttpOnly Session · CSRF · TOTP MFA
+            {t("trustBadge")}
           </Badge>
           <h2 className="font-editorial text-4xl font-semibold leading-tight text-cream">
             {t("title")}
@@ -143,12 +145,8 @@ export function LoginView() {
       {/* Form Column */}
       <div className="flex flex-col justify-between lg:col-span-7 p-6 sm:p-10">
         <div className="flex items-center justify-between gap-3">
-          <Link
-            href="/"
-            className="lg:hidden inline-flex items-center gap-2 text-xs font-semibold tracking-[0.16em] uppercase"
-          >
-            <Coffee className="h-4 w-4 text-brass" aria-hidden="true" />
-            <span>{tBrand("name")}</span>
+          <Link href="/" className="lg:hidden">
+            <BrandLogo size="sm" title={tBrand("name")} />
           </Link>
           <div className="ms-auto flex items-center gap-2">
             <LocaleSwitcher />

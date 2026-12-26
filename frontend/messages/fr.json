@@ -1,212 +1,230 @@
 {
   "brand": {
     "name": "AI CAFÉ INTELLIGENCE",
-    "tagline": "Plateforme d'exploitation intelligente pour cafés modernes",
+    "shortName": "Café Intelligence",
+    "tagline": "L'art de piloter votre café avec élégance, clarté et rentabilité",
     "author": "Conçu par Amine ADDAOU"
   },
   "nav": {
-    "platform": "Plateforme",
-    "modules": "Modules",
-    "architecture": "Architecture",
-    "dashboard": "Cockpit",
-    "designSystem": "Design System",
-    "launchCta": "Ouvrir le Cockpit"
+    "platform": "La Maison",
+    "operations": "Opérations",
+    "modules": "Solutions",
+    "architecture": "Garanties",
+    "contact": "Contact",
+    "dashboard": "Mon Espace",
+    "launchCta": "Ouvrir mon espace"
   },
   "hero": {
-    "scrollCue": "Défiler les chapitres",
+    "scrollCue": "Découvrir la plateforme",
     "chapter1": {
-      "eyebrow": "CHAPITRE 01 · FONDATION SANS MATÉRIEL",
+      "eyebrow": "EXCELLENCE EN SALLE & SERVICE FLUIDE",
       "headlineLine1": "L'ART DU CAFÉ.",
-      "headlineLine2": "GUIDÉ PAR L'IA.",
-      "description": "Pilotez vos ventes, menus QR, tables, stocks, fournisseurs et équipes depuis un seul instrument d'exception. Utilisable dès le premier jour sans caméras ni équipement coûteux.",
-      "primaryCta": "Explorer le Cockpit",
-      "secondaryCta": "Système de Design",
-      "pill": "0 caméra requise · Multi-tenant PostgreSQL RLS",
-      "metricLabel": "Marge brute pilotée",
-      "metricValue": "+18,4 %"
+      "headlineLine2": "MAÎTRISÉ AU QUOTIDIEN.",
+      "description": "Menus QR élégants, commandes en salle fluides, réservations, stocks maîtrisés et marges limpides — réunissez toute l'exploitation de votre café dans un seul espace raffiné, prêt en 5 minutes sans aucun matériel à acheter.",
+      "primaryCta": "Créer mon café gratuitement",
+      "secondaryCta": "Découvrir les solutions",
+      "pill": "Sans matériel imposé · Prêt en 5 minutes",
+      "metricLabel": "Temps libéré chaque jour",
+      "metricValue": "2h+ / service"
     },
     "chapter2": {
-      "eyebrow": "CHAPITRE 02 · INTELLIGENCE DÉTERMINISTE",
+      "eyebrow": "RENTABILITÉ & PILOTAGE FINANCIER",
       "headlineLine1": "CHAQUE TASSE,",
-      "headlineLine2": "MESURÉE.",
-      "description": "Des chiffres financiers vérifiés, jamais inventés. Nos agents IA spécialisés analysent vos ventes, pertes, fournisseurs et marges tout en respectant strictement vos permissions.",
-      "cta": "Voir l'Analytique",
+      "headlineLine2": "CHAQUE DIRHAM CLAIR.",
+      "description": "Suivez vos ventes réelles à la minute, identifiez vos recettes les plus rentables, évitez les ruptures de stock et validez chaque commande fournisseur en un seul geste. Vous gardez 100 % le contrôle de votre maison.",
+      "cta": "Démarrer avec mon café",
       "highlights": [
-        "Revenus & marges calculés sur données réelles",
-        "Validation humaine obligatoire avant tout achat",
-        "Audit immuable de suppression d'employé avec motif obligatoire",
-        "Briefings propriétaires sur In-App, Email & WhatsApp officiel"
+        "Ventes, panier moyen et marges calculés sur vos commandes réelles",
+        "Validation obligatoire du propriétaire avant tout achat ou promotion",
+        "Gestion sereine de l'équipe avec contrôle strict des accès",
+        "Résumés clairs chaque matin sur votre tableau de bord, par e-mail et WhatsApp"
       ]
     },
     "chapter3": {
-      "eyebrow": "CHAPITRE 03 · CROISSANCE MODULAIRE",
-      "headlineLine1": "CONÇU POUR",
-      "headlineLine2": "GRANDIR.",
-      "description": "Activez uniquement ce dont votre établissement a besoin aujourd'hui, et ajoutez le multi-branches, le portail fournisseurs ou la vision intelligente optionnelle lorsque vous êtes prêt.",
-      "cta": "Découvrir le Cockpit Propriétaire",
+      "eyebrow": "UNE PLATEFORME QUI S'ADAPTE À VOUS",
+      "headlineLine1": "CONÇUE POUR",
+      "headlineLine2": "GRANDIR AVEC VOUS.",
+      "description": "Activez uniquement les outils dont votre café a besoin aujourd'hui, puis ajoutez la gestion multi-établissements, l'espace fournisseurs ou le suivi d'affluence optionnel au rythme de votre développement.",
+      "cta": "Créer mon espace propriétaire",
       "profiles": {
         "solo": {
           "label": "Café Indépendant",
-          "badge": "0 caméra",
-          "summary": "Menu digital multilingue, commande QR, plan de salle, réservations, stock et tableau de bord propriétaire.",
-          "modules": ["Menu Digital & QR", "Tables & Réservations", "Stock & Alertes", "Gestion Équipe & Audit"]
+          "badge": "Clé en main",
+          "summary": "Tout l'essentiel pour moderniser votre service dès aujourd'hui : carte QR multilingue, plan de salle, réservations, alertes stock et suivi d'équipe.",
+          "modules": [
+            "Menu Digital & Commande QR",
+            "Tables & Réservations",
+            "Stocks & Alertes Rupture",
+            "Équipe & Plannings"
+          ]
         },
         "multi": {
-          "label": "Multi-Branches + IA",
-          "badge": "Recommandé",
-          "summary": "Consolidation inter-branches, portail fournisseurs isolé, équipe d'agents IA et automatisations supervisées.",
-          "modules": ["Comparaison Branches", "Portail Fournisseurs", "Équipe d'Agents IA", "Moteur d'Automatisation"]
+          "label": "Multi-Établissements",
+          "badge": "Populaire",
+          "summary": "Pilotez plusieurs cafés depuis un seul écran : comparaison des performances, espace privé pour vos fournisseurs, conseiller de gestion et alertes automatiques.",
+          "modules": [
+            "Comparaison de vos Cafés",
+            "Espace Fournisseurs",
+            "Conseiller de Gestion",
+            "Règles & Alertes Auto"
+          ]
         },
         "vision": {
-          "label": "Option Smart Vision",
-          "badge": "Opt-in · Loi 09-08",
-          "summary": "Analyse locale en périphérie (comptage anonyme, occupation, comptoir) sans reconnaissance faciale et avec revue CNDP préalable.",
-          "modules": ["Comptage Anonyme", "Occupation Salles", "Counter Eye", "Smart Till Check (Revue Humaine)"]
+          "label": "Option Suivi d'Affluence",
+          "badge": "Optionnel · Vie privée",
+          "summary": "Pour les établissements déjà équipés : suivi anonyme de la fréquentation et du temps d'attente au comptoir, sans aucune reconnaissance faciale et conforme à la Loi 09-08.",
+          "modules": [
+            "Fréquentation Anonyme",
+            "Occupation des Salles",
+            "Temps d'Attente Comptoir",
+            "Vérification Humaine Caisse"
+          ]
         }
       }
     }
   },
   "pillars": {
-    "eyebrow": "EXCELLENCE D'INGÉNIERIE",
-    "title": "Conçu comme un produit SaaS commercial de premier plan.",
-    "subtitle": "Sécurité dès la Phase 1, isolation stricte par établissement et expérience fluide en français, anglais, arabe et darija marocaine.",
+    "eyebrow": "POURQUOI LES PROPRIÉTAIRES NOUS CHOISISSENT",
+    "title": "Simple pour votre équipe. Puissant pour votre rentabilité.",
+    "subtitle": "Pensé avec l'exigence des grandes maisons d'hospitalité pour offrir un confort immédiat en français, anglais, arabe et darija marocaine.",
     "items": [
       {
-        "tag": "SÉCURITÉ",
-        "title": "Isolation Multi-Tenant & RLS",
-        "body": "Rôle PostgreSQL non-superuser, Row-Level Security transactionnelle, hachage Argon2id, MFA TOTP et journal d'audit inaltérable."
+        "tag": "CONFIDENTIALITÉ",
+        "title": "Vos chiffres restent strictement privés",
+        "body": "Chaque établissement dispose de son espace protégé et étanche. Vos recettes, fournisseurs, marges et dossiers d'équipe ne sont visibles par personne d'autre."
       },
       {
         "tag": "MULTILINGUE",
         "title": "FR · EN · العربية · الدارجة",
-        "body": "Direction RTL native, typographie arabe soignée, langue d'interface dissociée de la langue de l'assistant IA."
+        "body": "Une interface naturelle dans la langue de chacun de vos collaborateurs pour une prise en main rapide en salle, au bar comme au bureau."
       },
       {
-        "tag": "GOUVERNANCE IA",
-        "title": "Passerelle IA Multi-Fournisseurs",
-        "body": "Outils backend déterministes, zéro hallucination financière, portes d'approbation humaines et protection anti-injection."
+        "tag": "CONTRÔLE TOTAL",
+        "title": "Vous restez seul décisionnaire",
+        "body": "Des recommandations claires et des propositions prêtes à valider, mais aucune dépense, commande fournisseur ni campagne ne part jamais sans votre accord."
       },
       {
-        "tag": "MODULARITÉ",
-        "title": "Évolutif de 1 à 100+ Cafés",
-        "body": "Architecture monolithe modulaire en 12 phases maîtrisées, sans matériel imposé pour démarrer."
+        "tag": "LIBERTÉ",
+        "title": "De 1 café à 100 établissements",
+        "body": "Fonctionne immédiatement sur smartphone, tablette ou ordinateur, sans aucun achat matériel obligatoire ni engagement bloquant."
       }
     ]
   },
+  "ctaBanner": {
+    "eyebrow": "PRÊT À TRANSFORMER VOTRE QUOTIDIEN ?",
+    "title": "Offrez à votre café un pilotage à la hauteur de votre savoir-faire.",
+    "subtitle": "Créez votre compte propriétaire en quelques instants, configurez votre carte et prenez les commandes de votre activité dès aujourd'hui.",
+    "primaryCta": "Créer mon café",
+    "secondaryCta": "Se connecter"
+  },
   "assistantPreview": {
-    "buttonLabel": "Assistant IA Propriétaire",
-    "badge": "Aperçu Phase 1 · Passerelle IA live en Phase 8",
-    "title": "Assistant Propriétaire",
-    "subtitle": "Interrogez votre café dans votre langue. Chaque réponse cite sa période et sa source.",
+    "buttonLabel": "Conseiller de Gestion",
+    "badge": "Inclus dans votre espace",
+    "title": "Votre Conseiller de Gestion",
+    "subtitle": "Posez vos questions en toute simplicité et obtenez des réponses claires basées sur vos vraies ventes.",
     "prompts": [
       {
-        "question": "Quel est le chiffre d'affaires d'aujourd'hui ?",
-        "answer": "Aperçu démonstration : 14 820 MAD sur 286 commandes (panier moyen 51,82 MAD). Source : registre commandes vérifié · Données réelles · Actualisé il y a 2 min."
-      },
-      {
-        "question": "Quels stocks demandent mon attention ?",
-        "answer": "Aperçu démonstration : Lait entier (14 L restants, seuil 20 L) et Arabica Brésil (3,2 kg, seuil 5 kg). Un brouillon de bon de commande attend votre validation."
-      },
-      {
-        "question": "Quelles approbations sont en attente ?",
-        "answer": "Aperçu démonstration : 2 actions soumises à votre accord — Bon de commande #PO-1042 (2 850 MAD) et campagne matinale Croissant + Espresso."
+        "question": "Quel est le chiffre d'affaires de mon café aujourd'hui ?",
+        "answer": "Connectez-vous à votre espace pour consulter instantanément vos ventes réelles du jour, votre panier moyen et vos meilleurs produits."
       }
     ],
-    "footerNote": "Aucune action sensible n'est exécutée automatiquement sans votre approbation explicite."
+    "footerNote": "Aucune action sensible n'est jamais lancée sans votre validation explicite."
   },
   "dashboard": {
-    "eyebrow": "CENTRE D'INTELLIGENCE PROPRIÉTAIRE",
-    "title": "Bonjour, Amine ADDAOU",
-    "subtitle": "Vue exécutive unifiée · Données synthétiques d'aperçu Phase 1",
-    "previewBanner": "Phase 1 — Fondation & Design System : les indicateurs ci-dessous sont des données synthétiques de démonstration. Les données temps réel seront branchées progressivement aux Phases 2 à 8.",
-    "backendStatusLabel": "API Backend",
-    "backendOnline": "En ligne",
-    "backendOffline": "Hors ligne (local)",
-    "branchLabel": "Branche active",
+    "eyebrow": "ESPACE PROPRIÉTAIRE",
+    "title": "Tableau de bord",
+    "subtitle": "Vue en direct de votre établissement",
+    "backendStatusLabel": "Service",
+    "backendOnline": "Connecté",
+    "backendOffline": "Hors ligne",
+    "branchLabel": "Établissement actif",
     "branches": {
-      "all": "Toutes les branches (2)",
-      "anfa": "Casablanca — Anfa",
-      "agdal": "Rabat — Agdal"
+      "all": "Tous les établissements"
     },
     "nav": {
-      "overview": "Intelligence",
-      "menu": "Menu & QR",
+      "overview": "Tableau de bord",
+      "employees": "Équipe & Accès",
+      "menu": "Menu & Commandes QR",
       "tables": "Tables & Réservations",
-      "inventory": "Stock & Fournisseurs",
-      "employees": "Équipe & Audit",
+      "inventory": "Stocks & Fournisseurs",
+      "workforce": "Planning & Tâches",
       "equipment": "Équipements",
-      "automation": "Automatisations",
-      "designSystem": "Design System"
+      "analytics": "Rapports & Finances",
+      "advisor": "Conseiller de Gestion",
+      "automation": "Règles & Alertes",
+      "customers": "Clients & Fidélité",
+      "vision": "Suivi d'Affluence",
+      "visionOptional": "Option",
+      "billing": "Abonnement & Factures"
     },
     "kpis": {
-      "revenue": { "label": "Revenu du jour", "value": "14 820 MAD", "delta": "+12,4 %", "badge": "Réel" },
-      "orders": { "label": "Commandes", "value": "286", "delta": "+8,1 %", "badge": "Réel" },
-      "basket": { "label": "Panier moyen", "value": "51,82 MAD", "delta": "+3,9 %", "badge": "Réel" },
-      "margin": { "label": "Marge brute estimée", "value": "68,4 %", "delta": "+1,6 pt", "badge": "Estimé" }
+      "revenue": { "label": "Chiffre d'affaires (7j)", "badge": "En direct" },
+      "orders": { "label": "Commandes (7j)", "badge": "En direct" },
+      "basket": { "label": "Panier moyen", "badge": "En direct" },
+      "margin": { "label": "Marge estimée", "badge": "Estimé" }
     },
     "chart": {
-      "title": "Performance des ventes & marge",
-      "subtitle": "Période : 7 derniers jours · Source : Aperçu synthétique · Devise : MAD",
-      "revenueSeries": "Revenu (MAD)",
-      "marginSeries": "Marge nette (MAD)"
+      "title": "Évolution de vos ventes",
+      "subtitle": "Calculée en temps réel sur les 7 derniers jours",
+      "revenueSeries": "Ventes",
+      "ordersSeries": "Commandes",
+      "emptyTitle": "Aucune vente enregistrée sur les 7 derniers jours",
+      "emptyBody": "Ajoutez vos produits et prenez votre première commande pour voir votre courbe d'activité apparaître en direct."
     },
-    "approvals": {
-      "title": "Approbations en attente",
-      "subtitle": "Gouvernance humaine obligatoire",
-      "approve": "Approuver (aperçu)",
-      "defer": "Reporter",
-      "approvedTag": "Approuvé (aperçu)",
-      "deferredTag": "Reporté",
-      "items": [
-        {
-          "id": "po-1042",
-          "type": "Achat · Brouillon IA",
-          "title": "Réassort Arabica & Lait — Torréfaction Atlas",
-          "meta": "2 850 MAD · Livraison demain 07h30"
-        },
-        {
-          "id": "mkt-204",
-          "type": "Marketing · Brouillon",
-          "title": "Offre Matinale Espresso + Croissant (08h–11h)",
-          "meta": "Cible : branche Anfa · Aucun envoi WhatsApp sans accord"
-        }
-      ]
+    "quickActions": {
+      "title": "Accès rapides & Priorités",
+      "subtitle": "Gérez l'essentiel de votre service en un clic",
+      "lowStock": "Articles en stock bas",
+      "openMaintenance": "Entretiens à prévoir",
+      "pendingReservations": "Réservations à confirmer",
+      "openMenu": "Gérer la carte & QR",
+      "openStock": "Vérifier les stocks",
+      "openTeam": "Gérer l'équipe",
+      "openAdvisor": "Interroger le Conseiller"
     },
     "security": {
-      "title": "Posture Sécurité & Conformité (Phase 1)",
-      "items": [
-        { "label": "Isolation PostgreSQL 18 RLS (rôle non-superuser)", "status": "Prêt" },
-        { "label": "Hachage Argon2id + TOTP MFA + En-têtes OWASP", "status": "Actif" },
-        { "label": "Suppression employé avec motif obligatoire", "status": "Phase 3" },
-        { "label": "Plateforme cœur opérationnelle sans caméras", "status": "Garanti" }
-      ]
-    }
-  },
-  "designSystem": {
-    "eyebrow": "SYSTÈME DE DESIGN · PHASE 1",
-    "title": "Direction Artistique & Composants",
-    "subtitle": "Palette éditoriale hospitalité (Crème d'Avoine, Espresso Acajou, Olive Botanique, Porcelaine & Obsidienne), typographie multilingue LTR/RTL et états complets.",
-    "backHome": "Retour à l'accueil",
-    "openDashboard": "Ouvrir le Cockpit",
-    "sections": {
-      "palette": "Palette Signature",
-      "typography": "Échelle Typographique & Arabe/Darija",
-      "components": "Boutons, Badges & Formulaires",
-      "states": "États Vide, Chargement & Erreur"
-    },
-    "states": {
-      "emptyTitle": "Aucune alerte critique",
-      "emptyBody": "Vos stocks, réservations et équipements sont dans leurs seuils nominaux.",
-      "loadingTitle": "Synchronisation des indicateurs",
-      "loadingBody": "Chargement sécurisé dans le contexte isolé de votre établissement…",
-      "errorTitle": "Connexion temporairement indisponible",
-      "errorBody": "Impossible de joindre le serveur API. Aucune donnée n'a été perdue.",
-      "retry": "Réessayer"
+      "title": "Journal d'activité récent",
+      "subtitle": "Suivi sécurisé et inaltérable des actions importantes de votre maison",
+      "empty": "Aucune action enregistrée pour le moment."
     }
   },
   "footer": {
-    "rights": "AI CAFÉ INTELLIGENCE — Auteur officiel du projet : Amine ADDAOU.",
-    "phase": "Phase 1–2 (Fondation & Sécurité Multi-Tenant) · Plateforme modulaire sans matériel imposé."
+    "description": "La plateforme complète pensée pour les propriétaires de cafés exigeants : service QR fluide, gestion des équipes, stocks, fournisseurs et pilotage clair de vos marges.",
+    "columns": {
+      "platform": {
+        "title": "Plateforme",
+        "items": [
+          "Menu Digital & Commande QR",
+          "Plan de Salle & Réservations",
+          "Stocks & Fournisseurs",
+          "Équipe, Plannings & Entretien",
+          "Rapports & Marges"
+        ]
+      },
+      "solutions": {
+        "title": "Pour votre maison",
+        "items": [
+          "Café Indépendant",
+          "Réseau Multi-Établissements",
+          "Fidélité & Avis Clients",
+          "Espace Fournisseurs",
+          "Abonnements & Offres"
+        ]
+      },
+      "start": {
+        "title": "Démarrer",
+        "register": "Créer mon café",
+        "login": "Connexion espace gérant",
+        "contactTitle": "Accompagnement dédié",
+        "contactValue": "contact@aicafe-intelligence.ma"
+      }
+    },
+    "trustPills": [
+      "Données strictement privées",
+      "Zéro matériel imposé",
+      "FR · EN · العربية · الدارجة"
+    ],
+    "rights": "© 2026 AI CAFÉ INTELLIGENCE — Conçu par Amine ADDAOU. Tous droits réservés."
   },
   "auth": {
     "loginLink": "Connexion",
@@ -214,8 +232,9 @@
     "logout": "Déconnexion",
     "register": {
       "eyebrow": "OUVERTURE DE COMPTE PROPRIÉTAIRE",
-      "title": "Créez votre compte café.",
-      "subtitle": "Sécurisé par Argon2id, sessions révocables et isolation multi-tenant PostgreSQL RLS dès le premier jour.",
+      "title": "Créez l'espace de votre café.",
+      "subtitle": "Démarrez en quelques minutes avec un espace privé, sécurisé et immédiatement prêt pour votre équipe.",
+      "trustBadge": "Espace Privé & Protégé · Zéro Matériel Requis",
       "fullName": "Nom complet",
       "email": "Adresse e-mail professionnelle",
       "phone": "Téléphone (optionnel)",
@@ -226,113 +245,114 @@
       "submit": "Créer mon compte café",
       "haveAccount": "Déjà inscrit ?",
       "verifyTitle": "Vérifiez votre adresse e-mail",
-      "verifyBody": "Entrez le jeton de vérification à usage unique pour activer votre compte.",
-      "verifyTokenLabel": "Jeton de vérification",
+      "verifyBody": "Entrez le code de confirmation à usage unique pour activer votre compte.",
+      "verifyTokenLabel": "Code de vérification",
       "verifySubmit": "Confirmer mon e-mail",
       "verifiedContinue": "E-mail vérifié — Se connecter et configurer mon café"
     },
     "login": {
-      "eyebrow": "ACCÈS SÉCURISÉ",
-      "title": "Connexion propriétaire",
-      "subtitle": "Accédez au Centre d'Intelligence de votre établissement.",
+      "eyebrow": "ACCÈS PRIVÉ GÉRANT",
+      "title": "Connexion à votre espace",
+      "subtitle": "Connectez-vous pour retrouver vos ventes, vos stocks, vos équipes et le pilotage de votre établissement.",
+      "trustBadge": "Connexion Sécurisée · Double Protection Optionnelle",
       "email": "Adresse e-mail",
       "password": "Mot de passe",
-      "mfaLabel": "Code d'authentification à deux facteurs (TOTP ou code de secours)",
+      "mfaLabel": "Code de double vérification (application ou code de secours)",
       "submit": "Se connecter",
       "forgotLink": "Mot de passe oublié ?",
-      "noAccount": "Nouveau sur AI CAFÉ INTELLIGENCE ?",
-      "resetTitle": "Récupération de compte",
-      "resetSubtitle": "La réinitialisation révoque immédiatement toutes les sessions actives.",
-      "resetRequestBtn": "Demander un jeton de récupération",
-      "resetTokenLabel": "Jeton de récupération",
+      "noAccount": "Pas encore de compte ?",
+      "resetTitle": "Récupération d'accès",
+      "resetSubtitle": "Par sécurité, la mise à jour du mot de passe ferme immédiatement vos anciennes connexions.",
+      "resetRequestBtn": "Demander un code de récupération",
+      "resetTokenLabel": "Code de récupération",
       "newPasswordLabel": "Nouveau mot de passe",
       "resetConfirmBtn": "Mettre à jour le mot de passe"
     },
     "mfa": {
-      "title": "Authentification Multi-Facteurs (TOTP)",
-      "enabled": "MFA active",
-      "disabled": "MFA inactive",
-      "setupBtn": "Configurer la MFA",
+      "title": "Double protection du compte",
+      "enabled": "Activée",
+      "disabled": "Inactive",
+      "setupBtn": "Activer la protection",
       "secretLabel": "Clé secrète (Google Authenticator / 1Password)",
-      "recoveryLabel": "Codes de secours à usage unique (conservez-les en lieu sûr)",
+      "recoveryLabel": "Codes de secours (à conserver en lieu sûr)",
       "codeLabel": "Code à 6 chiffres",
-      "confirmBtn": "Activer la MFA"
+      "confirmBtn": "Confirmer l'activation"
     }
   },
   "onboarding": {
-    "eyebrow": "ASSISTANT DE CONFIGURATION GUIDÉE",
+    "eyebrow": "CONFIGURATION GUIDÉE",
     "title": "Configurez votre café en 3 minutes.",
     "subtitle": "Chaque question d'équipement accepte « Je n'ai pas cet équipement » — aucun matériel n'est requis pour démarrer.",
     "steps": {
       "profile": "1. Profil du café",
-      "branch": "2. Première branche",
+      "branch": "2. Premier établissement",
       "equipment": "3. Équipements",
-      "launch": "4. Modules & Lancement"
+      "launch": "4. Activation"
     },
     "cafeName": "Nom du café",
-    "category": "Catégorie",
+    "category": "Type d'établissement",
     "city": "Ville",
     "currency": "Devise",
     "taxRate": "TVA (%)",
     "tableCapacity": "Capacité (tables)",
-    "branchName": "Nom de la première branche",
+    "branchName": "Nom de l'établissement principal",
     "address": "Adresse",
     "equipmentNone": "Je n'ai pas cet équipement",
-    "equipmentBasic": "Basique / autonome",
-    "equipmentConnected": "Connecté / API",
+    "equipmentBasic": "Équipement simple",
+    "equipmentConnected": "Équipement connecté",
     "next": "Continuer",
     "back": "Retour",
-    "finish": "Créer mon établissement et ouvrir le Cockpit"
+    "finish": "Créer mon établissement et ouvrir mon espace"
   },
   "employees": {
-    "eyebrow": "GESTION DE L'ÉQUIPE & GOUVERNANCE",
-    "title": "Équipe, Invitations & Audit",
-    "subtitle": "Gérez vos collaborateurs avec ou sans accès plateforme, contrôlez les rôles et révoquez tout accès avec motif écrit obligatoire.",
+    "eyebrow": "GESTION DE L'ÉQUIPE",
+    "title": "Équipe, Invitations & Suivi des Accès",
+    "subtitle": "Gérez vos collaborateurs avec ou sans accès à la plateforme, attribuez les rôles et retirez un accès avec motif écrit obligatoire.",
     "tabs": {
       "directory": "Répertoire équipe",
       "invitations": "Invitations",
-      "removalHistory": "Historique des suppressions"
+      "removalHistory": "Historique des départs"
     },
     "addBtn": "Nouvel employé",
-    "inviteBtn": "Inviter un employé",
-    "noLoginBadge": "Profil sans connexion",
+    "inviteBtn": "Inviter un collaborateur",
+    "noLoginBadge": "Fiche sans connexion",
     "hasLoginBadge": "Accès actif",
     "suspend": "Suspendre",
     "reactivate": "Réactiver",
-    "removeAction": "Supprimer l'employé",
+    "removeAction": "Retirer l'employé",
     "uploadPhoto": "Photo",
     "removeModal": {
-      "title": "Supprimer l'employé de l'établissement",
-      "warning": "Action sensible : révoque immédiatement l'adhésion, les sessions actives et les invitations en attente dans cet établissement. L'historique comptable et les éventuels accès à d'autres cafés sont préservés.",
-      "reasonLabel": "Motif structuré (obligatoire)",
-      "justificationLabel": "Justification écrite obligatoire (min. 12 caractères)",
-      "justificationPlaceholder": "Expliquez clairement la raison de la suppression (ex. Fin de contrat confirmée le…)…",
-      "confirmCheck": "Je confirme la révocation immédiate des accès de cet employé pour cet établissement.",
-      "reauthLabel": "Votre mot de passe (ré-authentification de sécurité)",
+      "title": "Retirer l'employé de l'établissement",
+      "warning": "Cette action révoque immédiatement les accès et sessions de cet employé pour cet établissement tout en préservant l'historique comptable.",
+      "reasonLabel": "Motif du retrait (obligatoire)",
+      "justificationLabel": "Explication écrite obligatoire (min. 12 caractères)",
+      "justificationPlaceholder": "Indiquez clairement la raison du retrait (ex. Fin de contrat confirmée le…)…",
+      "confirmCheck": "Je confirme le retrait immédiat des accès de ce collaborateur pour cet établissement.",
+      "reauthLabel": "Votre mot de passe (confirmation de sécurité)",
       "cancel": "Annuler",
-      "confirmSubmit": "Confirmer la suppression"
+      "confirmSubmit": "Confirmer le retrait"
     },
     "reasons": {
       "end_of_employment": "Fin de contrat / d'emploi",
       "resignation": "Démission",
       "contract_termination": "Rupture de contrat",
-      "account_no_longer_needed": "Compte non nécessaire",
-      "branch_transfer": "Transfert vers une autre branche",
+      "account_no_longer_needed": "Accès non nécessaire",
+      "branch_transfer": "Transfert vers un autre établissement",
       "security_concern": "Raison de sécurité",
       "other": "Autre (explication détaillée)"
     }
   },
   "operations": {
-    "eyebrow": "OPÉRATIONS CAFÉ · TEMPS RÉEL",
-    "title": "Catalogue, Commandes QR, Tables & Réservations",
-    "subtitle": "Pilotez votre carte, importez vos produits en CSV, gérez le plan de salle, les QR codes de commande et la file de préparation.",
+    "eyebrow": "SERVICE EN SALLE & CARTE",
+    "title": "Carte, Commandes QR, Tables & Réservations",
+    "subtitle": "Mettez à jour votre carte, importez vos produits depuis Excel/CSV, suivez vos commandes en direct, vos tables et vos réservations.",
     "tabs": {
-      "catalogue": "Catalogue & CSV",
-      "orders": "Commandes",
+      "catalogue": "Carte & Import",
+      "orders": "Commandes en direct",
       "tablesQr": "Tables & QR Codes",
-      "reservations": "Réservations & File"
+      "reservations": "Réservations & Attente"
     },
-    "openPublicMenu": "Ouvrir le Menu Digital",
+    "openPublicMenu": "Voir la Carte Client",
     "importCsv": "Importer CSV",
     "publicMenu": {
       "allCategories": "Toute la carte",
@@ -347,123 +367,123 @@
   },
   "inventory": {
     "eyebrow": "STOCKS, FOURNISSEURS & ACHATS",
-    "title": "Inventaire, Fournisseurs & Approvisionnement",
-    "subtitle": "Suivez vos ingrédients par branche, enregistrez pertes et transferts, gérez vos fournisseurs et validez vos bons de commande.",
+    "title": "Stocks, Fournisseurs & Approvisionnement",
+    "subtitle": "Suivez vos ingrédients par établissement, enregistrez pertes et transferts, gérez vos fournisseurs et validez vos bons de commande.",
     "tabs": {
       "stock": "Stock & Alertes",
       "movements": "Mouvements & Transferts",
-      "suppliers": "Fournisseurs & Portail",
+      "suppliers": "Fournisseurs & Espace dédié",
       "procurement": "Bons de commande & Factures"
     },
-    "openSupplierPortal": "Portail Fournisseur",
+    "openSupplierPortal": "Espace Fournisseur",
     "lowStockBadge": "Stock bas",
     "expiringBadge": "Expiration proche",
-    "approvePo": "Approuver le BC",
-    "rejectPo": "Rejeter",
-    "receiveGoods": "Réceptionner la marchandise",
+    "approvePo": "Valider le bon",
+    "rejectPo": "Refuser",
+    "receiveGoods": "Réceptionner la livraison",
     "portal": {
-      "eyebrow": "PORTAIL FOURNISSEUR RESTREINT",
-      "title": "Espace Fournisseur Isolé",
-      "subtitle": "Accès strictement limité à votre catalogue, vos bons de commande approuvés, vos livraisons et vos factures — aucune donnée interne du café n'est exposée.",
-      "acceptInvite": "Activer l'invitation fournisseur",
+      "eyebrow": "ESPACE FOURNISSEUR DÉDIÉ",
+      "title": "Portail Fournisseur Privé",
+      "subtitle": "Accès réservé exclusivement à votre catalogue, vos commandes validées, vos livraisons et vos factures.",
+      "acceptInvite": "Activer mon accès fournisseur",
       "confirmPo": "Confirmer la commande",
-      "submitInvoice": "Soumettre une facture"
+      "submitInvoice": "Envoyer une facture"
     }
   },
   "workforceEquipment": {
-    "eyebrow": "ÉQUIPES & MAINTENANCE MATÉRIEL",
-    "title": "Plannings, Passations & Équipements Café",
-    "subtitle": "Organisez les shifts, suivez les présences et checklists sans notation automatisée, et planifiez la maintenance préventive de vos machines.",
+    "eyebrow": "ÉQUIPES & MATÉRIEL",
+    "title": "Plannings, Passations & Entretien Machines",
+    "subtitle": "Organisez les horaires, suivez les présences et consignes entre équipes, et planifiez l'entretien de vos machines à café et réfrigérateurs.",
     "tabs": {
-      "shifts": "Shifts & Présences",
+      "shifts": "Horaires & Présences",
       "tasks": "Tâches & Passations",
-      "equipment": "Registre Matériel",
-      "reminders": "Rappels & Incidents"
+      "equipment": "Liste du Matériel",
+      "reminders": "Rappels & Entretiens"
     },
-    "clockIn": "Pointer entrée",
-    "clockOut": "Pointer sortie",
+    "clockIn": "Pointer arrivée",
+    "clockOut": "Pointer départ",
     "acknowledge": "Valider la passation",
-    "maintenanceDue": "Maintenance due"
+    "maintenanceDue": "Entretien à faire"
   },
   "analytics": {
-    "eyebrow": "BUSINESS INTELLIGENCE · DONNÉES RÉELLES",
-    "title": "Analytique Ventes, Marges & Rapports",
-    "subtitle": "Indicateurs déterministes calculés directement depuis votre base PostgreSQL avec période, source, fraîcheur et hypothèses documentées.",
-    "liveSource": "Source : Registre PostgreSQL en direct",
+    "eyebrow": "PILOTAGE & RAPPORTS",
+    "title": "Ventes, Marges & Rapports Financiers",
+    "subtitle": "Des chiffres précis calculés en temps réel sur l'activité réelle de vos établissements, exportables à tout moment.",
+    "liveSource": "Données vérifiées en temps réel",
     "periods": {
       "today": "Aujourd'hui",
       "7d": "7 jours",
       "30d": "30 jours",
-      "custom": "Personnalisé"
+      "custom": "Sur mesure"
     },
-    "generateReport": "Générer un rapport",
-    "exportCsv": "Exporter CSV"
+    "generateReport": "Créer un rapport",
+    "exportCsv": "Télécharger Excel / CSV"
   },
   "aiAssistant": {
-    "eyebrow": "CENTRE D'INTELLIGENCE IA · MULTI-AGENTS",
-    "title": "Assistant Propriétaire IA & Équipe d'Agents",
-    "subtitle": "Interrogez vos données réelles en français, anglais, arabe ou darija marocaine. Chaque outil hérite strictement de vos permissions et aucune action sensible n'est exécutée sans validation humaine.",
-    "placeholder": "Posez une question (ventes, stock bas, meilleur fournisseur, marge, maintenance...)",
-    "send": "Interroger",
-    "newChat": "Nouvelle discussion",
-    "approvalGate": "Approbation humaine requise"
+    "eyebrow": "CONSEILLER DE GESTION",
+    "title": "Votre Conseiller de Gestion Personnel",
+    "subtitle": "Posez vos questions en français, anglais, arabe ou darija marocaine. Chaque réponse s'appuie uniquement sur vos vrais chiffres et aucune action n'est lancée sans votre accord.",
+    "placeholder": "Posez une question (ventes du jour, stock bas, meilleur fournisseur, marges...)",
+    "send": "Demander",
+    "newChat": "Nouvelle question",
+    "approvalGate": "Votre validation est requise"
   },
   "automations": {
-    "eyebrow": "MOTEUR D'AUTOMATISATION & NOTIFICATIONS",
-    "title": "Workflows Contrôlés & Centre de Notifications",
-    "subtitle": "Configurez des règles idempotentes avec mode test, validation propriétaire, historique d'exécution et préférences de notifications (heures calmes, sévérité, canaux).",
+    "eyebrow": "RÈGLES & ALERTES SUR MESURE",
+    "title": "Règles Automatiques & Notifications",
+    "subtitle": "Recevez des alertes utiles (stock bas, réservations, entretien) selon vos horaires et testez chaque règle sereinement avant activation.",
     "tabs": {
-      "workflows": "Workflows & Règles",
-      "executions": "Historique & Approbations",
-      "notifications": "Boîte de réception & Préférences"
+      "workflows": "Mes Règles",
+      "executions": "Historique & Validations",
+      "notifications": "Messages & Préférences"
     },
-    "dryRun": "Tester (Dry-Run)",
-    "runLive": "Exécuter",
-    "approve": "Approuver",
-    "reject": "Rejeter"
+    "dryRun": "Tester sans envoyer",
+    "runLive": "Lancer maintenant",
+    "approve": "Valider",
+    "reject": "Refuser"
   },
   "customers": {
-    "eyebrow": "EXPÉRIENCE CLIENT, FIDÉLITÉ & MARKETING",
-    "title": "Clients, Avis & Campagnes Consentement",
-    "subtitle": "Suivez les points de fidélité, traitez les avis clients catégorisés automatiquement et créez des campagnes multilingues réservées aux clients ayant consenti.",
+    "eyebrow": "FIDÉLITÉ & RELATION CLIENT",
+    "title": "Clients Fidèles, Avis & Offres",
+    "subtitle": "Récompensez vos habitués avec des points de fidélité, répondez rapidement aux avis clients et préparez vos offres réservées aux clients inscrits.",
     "tabs": {
       "loyalty": "Clients & Fidélité",
-      "feedback": "Avis & Réclamations",
-      "campaigns": "Campagnes & Promo"
+      "feedback": "Avis & Retours",
+      "campaigns": "Offres & Promotions"
     },
-    "draftCopy": "Générer le texte",
-    "approveCampaign": "Approuver & Activer"
+    "draftCopy": "Rédiger l'offre",
+    "approveCampaign": "Valider & Activer"
   },
   "vision": {
-    "eyebrow": "VISION EDGE OPTIONNELLE & CONFORMITÉ CNDP",
-    "title": "Smart Vision Edge (Module Optionnel)",
-    "subtitle": "Aucune caméra n'est requise pour la plateforme principale. Activez uniquement si votre café dispose de caméras compatibles et a validé la conformité Loi 09-08 / CNDP.",
+    "eyebrow": "OPTION SUIVI D'AFFLUENCE & VIE PRIVÉE",
+    "title": "Suivi d'Affluence en Salle (Optionnel)",
+    "subtitle": "Aucun équipement caméra n'est requis pour utiliser la plateforme. Activez cette option uniquement si vous êtes équipé et après validation des règles de confidentialité (Loi 09-08 / CNDP).",
     "optionalBadge": "Optionnel · Zéro reconnaissance faciale",
     "tabs": {
-      "cameras": "Caméras & CNDP",
-      "traffic": "Affluence & Occupation",
-      "counter": "Counter Eye",
-      "reviews": "Smart Till Check (Revue humaine)"
+      "cameras": "Caméras & Conformité",
+      "traffic": "Affluence & Salles",
+      "counter": "Attente au Comptoir",
+      "reviews": "Vérification Caisse (Humaine)"
     },
-    "cndpGateTitle": "Garde-fou Loi 09-08 / CNDP & Confidentialité",
-    "registerCamera": "Enregistrer une caméra Edge",
-    "confirmCndp": "Valider la revue CNDP & Affichage",
-    "activateCamera": "Activer la télémétrie",
+    "cndpGateTitle": "Garanties Vie Privée & Conformité Loi 09-08 / CNDP",
+    "registerCamera": "Ajouter une caméra",
+    "confirmCndp": "Confirmer la conformité & l'affichage",
+    "activateCamera": "Activer le suivi",
     "pauseCamera": "Mettre en pause",
-    "rotateToken": "Renouveler le jeton Edge",
-    "submitReview": "Enregistrer la décision humaine"
+    "rotateToken": "Renouveler la clé d'accès",
+    "submitReview": "Enregistrer ma vérification"
   },
   "billing": {
-    "eyebrow": "ABONNEMENT, QUOTAS & FACTURATION",
-    "title": "Plan SaaS, Quotas & Intégrations Paiement",
-    "subtitle": "Suivez vos quotas actifs (branches, employés, IA, stockage, caméras optionnelles), gérez votre formule et préparez vos paiements via CMI, Payzone ou Stripe.",
-    "dataSafeBadge": "Données préservées en cas d'expiration",
+    "eyebrow": "ABONNEMENT & FACTURATION",
+    "title": "Votre Formule, Capacités & Factures",
+    "subtitle": "Consultez l'utilisation de vos établissements, gérez vos options et choisissez votre mode de règlement (virement, CMI, Payzone ou Stripe).",
+    "dataSafeBadge": "Vos données restent toujours protégées",
     "tabs": {
-      "overview": "Quotas & Utilisation",
-      "plans": "Formules & Modules",
-      "events": "Journal de facturation"
+      "overview": "Mon Utilisation",
+      "plans": "Formules & Options",
+      "events": "Historique des factures"
     },
-    "switchPlan": "Appliquer cette formule",
-    "startCheckout": "Préparer le paiement"
+    "switchPlan": "Choisir cette formule",
+    "startCheckout": "Préparer le règlement"
   }
 }

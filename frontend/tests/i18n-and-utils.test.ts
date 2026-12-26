@@ -66,6 +66,12 @@ describe("Multilingual routing & RTL rules", () => {
       expect(dict.vision.confirmCndp.length).toBeGreaterThan(3);
       expect(dict.billing.title.length).toBeGreaterThan(3);
       expect(dict.billing.switchPlan.length).toBeGreaterThan(3);
+      expect(dict.ctaBanner.title.length).toBeGreaterThan(5);
+      expect(dict.footer.columns.platform.items.length).toBeGreaterThanOrEqual(4);
+      const serialized = JSON.stringify(dict);
+      expect(serialized).not.toContain("Phase 1");
+      expect(serialized).not.toContain("Aperçu synthétique");
+      expect(serialized).not.toContain("Direction Artistique");
     }
     expect(ary.onboarding.equipmentNone).not.toBe(ar.onboarding.equipmentNone);
     expect(ary.employees.removeAction).not.toBe(ar.employees.removeAction);

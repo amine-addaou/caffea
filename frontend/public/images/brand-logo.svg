@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <!-- Deep Rich Mahogany Espresso Medallion Background -->
+    <radialGradient id="medallionBg" cx="38%" cy="28%" r="76%">
+      <stop offset="0%" stop-color="#6A2814" />
+      <stop offset="48%" stop-color="#3E1409" />
+      <stop offset="100%" stop-color="#1A0703" />
+    </radialGradient>
+
+    <!-- Luminous Burnished Antique Gold / Brass Gradient -->
+    <linearGradient id="goldMetallic" x1="20%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F7DFB3" />
+      <stop offset="32%" stop-color="#DFB67E" />
+      <stop offset="68%" stop-color="#C8924C" />
+      <stop offset="100%" stop-color="#8C5922" />
+    </linearGradient>
+
+    <!-- Soft Champagne Gold Rim Highlight -->
+    <linearGradient id="goldRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FAE6C2" />
+      <stop offset="50%" stop-color="#C8924C" />
+      <stop offset="100%" stop-color="#F1CFA0" />
+    </linearGradient>
+
+    <!-- Warm Crema Specular Glow -->
+    <radialGradient id="cremaGlow" cx="50%" cy="45%" r="50%">
+      <stop offset="0%" stop-color="#F7DFB3" stop-opacity="0.34" />
+      <stop offset="70%" stop-color="#C8924C" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#C8924C" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Rising Aromatic Steam Gradient -->
+    <linearGradient id="steamGrad" x1="50%" y1="100%" x2="50%" y2="0%">
+      <stop offset="0%" stop-color="#C8924C" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#F4DAB0" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#FFF4DF" stop-opacity="0.35" />
+    </linearGradient>
+
+    <!-- Soft Drop Shadow for Sculpted Relief -->
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0D0402" flood-opacity="0.55" />
+    </filter>
+  </defs>
+
+  <!-- Outer Luxury Crest Rounded Square -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#medallionBg)" />
+
+  <!-- Subtle Radial Ambient Glow Behind Cup -->
+  <circle cx="128" cy="126" r="88" fill="url(#cremaGlow)" />
+
+  <!-- Double Concentric Filigree Gold Rim -->
+  <rect x="12" y="12" width="232" height="232" rx="52" stroke="url(#goldRim)" stroke-width="3.2" />
+  <rect x="23" y="23" width="210" height="210" rx="42" stroke="url(#goldRim)" stroke-opacity="0.36" stroke-width="1.35" />
+
+  <!-- Subtle Architectural Arch Framing the Emblem -->
+  <path
+    d="M58 176V116C58 77.34 89.34 46 128 46C166.66 46 198 77.34 198 116V176"
+    stroke="url(#goldRim)"
+    stroke-opacity="0.22"
+    stroke-width="1.6"
+    stroke-linecap="round"
+  />
+
+  <!-- Crown Hospitality Star at Crest Apex -->
+  <g filter="url(#softGlow)">
+    <path
+      d="M128 38C129.6 46.2 132.8 49.4 141 51C132.8 52.6 129.6 55.8 128 64C126.4 55.8 123.2 52.6 115 51C123.2 49.4 126.4 46.2 128 38Z"
+      fill="url(#goldMetallic)"
+    />
+  </g>
+
+  <!-- Graceful Rising Aromatic Steam Ribbons -->
+  <g stroke="url(#steamGrad)" stroke-linecap="round" fill="none" filter="url(#softGlow)">
+    <path d="M104 114C96 102 100 90 108 82C115 75 117 68 112 61" stroke-width="4.2" opacity="0.82" />
+    <path d="M128 112C120 98 126 86 132 78C138 70 135 62 128 57" stroke-width="5" />
+    <path d="M152 114C146 103 151 92 157 84C162 77 161 69 154 63" stroke-width="4.2" opacity="0.82" />
+  </g>
+
+  <!-- Sculpted Artisan Espresso Cup & Handle -->
+  <g filter="url(#softGlow)">
+    <!-- Cup Rim & Warm Crema Surface -->
+    <ellipse cx="124" cy="125" rx="46" ry="9.5" fill="#2A0D06" stroke="url(#goldMetallic)" stroke-width="3.2" />
+    <ellipse cx="124" cy="125" rx="36" ry="4.5" fill="#C8924C" opacity="0.5" />
+
+    <!-- Cup Body -->
+    <path
+      d="M78 125C78 161 95.5 184 124 184C152.5 184 170 161 170 125H78Z"
+      fill="url(#goldMetallic)"
+    />
+
+    <!-- Subtle Vertical Metallic Specular Sheen on Cup -->
+    <path
+      d="M93 132C94.5 155 103 171 116 177C108 167 104 150 104 132H93Z"
+      fill="#FFF6E5"
+      opacity="0.34"
+    />
+
+    <!-- Elegant Curved Handle -->
+    <path
+      d="M168 134H178.5C190.4 134 198.5 142.2 198.5 153C198.5 164.2 190 172 177.8 172H162.5"
+      stroke="url(#goldMetallic)"
+      stroke-width="8.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      fill="none"
+    />
+
+    <!-- Sculpted Hospitality Saucer -->
+    <path
+      d="M66 190C82 198 104 202 126 202C148 202 170 198 186 190"
+      stroke="url(#goldMetallic)"
+      stroke-width="7"
+      stroke-linecap="round"
+    />
+    <path
+      d="M88 206C101 210 114 212 126 212C138 212 151 210 164 206"
+      stroke="url(#goldRim)"
+      stroke-opacity="0.62"
+      stroke-width="2.6"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

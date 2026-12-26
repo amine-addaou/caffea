@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, Coffee, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, ShieldCheck, Sparkles } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -124,14 +125,8 @@ export function OnboardingWizard() {
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 text-xs font-semibold tracking-[0.16em] uppercase"
-          >
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-espresso text-brass-soft">
-              <Coffee className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span>{tBrand("name")}</span>
+          <Link href="/">
+            <BrandLogo size="sm" title={tBrand("name")} />
           </Link>
           <div className="flex items-center gap-2">
             <LocaleSwitcher />

@@ -100,10 +100,97 @@ html[dir="rtl"] .font-editorial {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes ken-burns-slow {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.075) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+@keyframes hero-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes pulse-ring {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(200, 146, 76, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(200, 146, 76, 0);
   }
 }
 
 .animate-subtle-float {
   animation: subtle-float 7s ease-in-out infinite;
+}
+
+.animate-ken-burns {
+  animation: ken-burns-slow 24s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-hero-enter {
+  animation: hero-enter 0.75s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hero-enter-delay-1 {
+  animation: hero-enter 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+
+.animate-hero-enter-delay-2 {
+  animation: hero-enter 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+}
+
+.animate-hero-enter-delay-3 {
+  animation: hero-enter 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.32s both;
+}
+
+.animate-pulse-ring {
+  animation: pulse-ring 3s ease-in-out infinite;
+}
+
+.btn-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 248, 232, 0.28),
+    transparent
+  );
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+.btn-sheen:hover::after {
+  animation: shimmer-sweep 0.85s cubic-bezier(0.16, 1, 0.3, 1);
 }
