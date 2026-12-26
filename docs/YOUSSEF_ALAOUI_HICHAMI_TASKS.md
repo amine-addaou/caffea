@@ -34,11 +34,11 @@
 
 | Variable | Fournisseur | Statut |
 | --- | --- | --- |
-| `SMTP_HOST` (ou alias `MAIL_SERVER`) | Gmail `smtp.gmail.com` / Brevo / Resend | À configurer en variable **Vercel** (jamais dans Git) |
+| `SMTP_HOST` (ou alias `MAIL_SERVER`) | **Brevo** `smtp-relay.brevo.com` (gratuit 300/jour) | À configurer en variable **Vercel** (jamais dans Git) |
 | `SMTP_PORT` (ou alias `MAIL_PORT`) | `587` | À configurer en variable **Vercel** |
-| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Adresse expéditrice dédiée | À configurer en variable **Vercel** |
-| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Mot de passe d'application / clé SMTP (**Sensitive**) | **Rotation obligatoire** — Vercel Sensitive uniquement |
-| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `CAFFÉA <no-reply@caffea.ma>` | À configurer en variable **Vercel** |
+| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Login SMTP Brevo (`…@smtp-brevo.com`) | À récupérer dans Brevo → SMTP & API → SMTP |
+| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Clé SMTP Brevo (**Sensitive**) | Vercel Sensitive uniquement — jamais dans Git |
+| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <adresse expéditrice vérifiée Brevo>` | Vérifier l'adresse dans Brevo → Senders |
 | `GEMINI_API_KEY` | Google AI Studio (gratuit) | Option alternative (`provider=gemini`) |
 | `AI_GATEWAY_PROVIDER` | `openai_compatible` (OpenRouter) ou `gemini` | À configurer en variable **Vercel** |
 | `AI_GATEWAY_BASE_URL` | `https://openrouter.ai/api/v1` | À configurer en variable **Vercel** |
@@ -62,22 +62,23 @@
 - [x] **Politique Zéro Secret dans Git renforcée :** `.env` purgé de l'historique `main`, bloqué par `.gitignore`, `.vercelignore`, CI anti-`.env` et Gitleaks.
 - [x] **Script de validation SMTP** : `scripts/test_smtp.py <destinataire>` envoie un e-mail transactionnel réel et retourne `delivery_status=sent`.
 - [x] **Tests unitaires ajoutés** (`backend/tests/test_email_service.py`) : résolution `auto → smtp` via `MAIL_*`, STARTTLS, login et expédition.
+- [x] **Fournisseur choisi (26/12/2026) : Brevo** (gratuit 300 e-mails/jour, aucun domaine requis — vérifier simplement l'adresse expéditrice dans Brevo → Senders). Gmail abandonné après refus `534 5.7.9 WebLoginRequired` (test réel vers `alaouihichamiyoussef@gmail.com` : non envoyé).
+- [ ] **Récupérer les identifiants dans Brevo** (https://app.brevo.com) : Senders → ajouter + vérifier l'adresse expéditrice ; SMTP & API → onglet SMTP → générer login + clé SMTP.
 - [ ] **Vercel → Settings → Environment Variables (Production + Preview, marquer Sensitive)** :
   ```
-  SMTP_HOST=smtp.gmail.com
+  EMAIL_PROVIDER=smtp
+  SMTP_HOST=smtp-relay.brevo.com
   SMTP_PORT=587
-  SMTP_USERNAME=<adresse-expeditrice>
-  SMTP_PASSWORD=<nouveau-mot-de-passe-application — Sensitive>
-  EMAIL_FROM=CAFFÉA <no-reply@caffea.ma>
+  SMTP_USE_TLS=true
+  SMTP_USERNAME=<login SMTP Brevo>
+  SMTP_PASSWORD=<clé SMTP Brevo — Sensitive>
+  EMAIL_FROM=Caffea <adresse expéditrice vérifiée Brevo>
   ```
-  (ou les équivalents `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`).
+  (ou les équivalents `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USE_TLS`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`).
 - [ ] **Redéployer** puis valider un cycle complet : `/fr/register` → réception de l'e-mail de vérification → saisie du code → compte activé.
-- [ ] Alternative Brevo (300/jour gratuit) : `smtp-relay.brevo.com:587`.
+- [ ] **Test local** : renseigner `MAIL_USERNAME` / `MAIL_PASSWORD` dans `caffea/.env`, puis `uv run --project backend --frozen python scripts/test_smtp.py alaouihichamiyoussef@gmail.com` (attendu : `delivery_status=sent`).
 
-> **Statut du test SMTP (26/12/2026) :** `smtp.gmail.com:587` + STARTTLS OK, mais Gmail a refusé l'authentification du mot de passe d'application avec `534 5.7.9 WebLoginRequired` (« Please log in with your web browser and then try again »).
-> **Action côté Youssef :** ouvrir Gmail dans un navigateur et se connecter, vérifier que la validation en deux étapes (2FA) est active, supprimer l'ancien mot de passe d'application et en générer un nouveau (myaccount.google.com/apppasswords), mettre à jour `MAIL_PASSWORD` dans Vercel (Sensitive) et dans `caffea/.env`, puis relancer `python scripts/test_smtp.py destinataire@example.com`.
->
-> **Volume & délivrabilité (anti-spam) :** le service ajoute désormais `Date`, `Message-ID`, `Reply-To`, `Auto-Submitted: auto-generated`, `X-Auto-Response-Suppress: All` et le multipart texte + HTML. Gmail SMTP reste limité (~500 destinataires/jour en gratuit, ~2 000/jour Workspace) : pour envoyer beaucoup et atterrir en boîte principale, utiliser un domaine authentifié (`caffea.ma` : SPF + DKIM + DMARC) via Brevo / Resend / Amazon SES. Procédure complète : [`docs/EMAIL_DELIVERABILITY.md`](./EMAIL_DELIVERABILITY.md).
+> **Volume & délivrabilité (anti-spam) :** le service ajoute `Date`, `Message-ID`, `Reply-To`, `Auto-Submitted: auto-generated`, `X-Auto-Response-Suppress: All` et le multipart texte + HTML. Brevo gratuit = 300 e-mails/jour ; pour envoyer beaucoup et atterrir en boîte principale, authentifier un domaine (`caffea.ma` : SPF + DKIM + DMARC) puis passer à Resend / Amazon SES. Procédure complète : [`docs/EMAIL_DELIVERABILITY.md`](./EMAIL_DELIVERABILITY.md).
 
 ### 3.2 Activer le LLM (OpenRouter — `google/gemini-2.5-flash-lite`)
 
