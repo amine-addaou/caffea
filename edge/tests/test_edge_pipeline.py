@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import secrets
+from pathlib import Path
 
 import pytest
 from edge.camera.stream import (

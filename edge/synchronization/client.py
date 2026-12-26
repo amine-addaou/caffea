@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+import uuid
 from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import json
 from pathlib import Path
-import sqlite3
-import uuid
 
 PROHIBITED_KEYS: tuple[str, ...] = (
     "face",
@@ -158,10 +158,9 @@ class SQLiteOfflineEventBuffer:
     def ack_ids(self, row_ids: list[int]) -> int:
         if not row_ids:
             return 0
-        placeholders = ",".join("?" for _ in row_ids)
         with self._connect() as conn:
-            cur = conn.execute(
-                f"DELETE FROM edge_outbox WHERE id IN ({placeholders})",  # noqa: S608
-                row_ids,
+            cur = conn.executemany(
+                "DELETE FROM edge_outbox WHERE id = ?",
+                [(int(rid),) for rid in row_ids],
             )
             return int(cur.rowcount)
