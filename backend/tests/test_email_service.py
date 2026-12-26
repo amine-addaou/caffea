@@ -10,7 +10,12 @@ from pydantic import SecretStr
 from app.core.config import Settings
 from app.services.email_service import (
     _render_branded_html,
+    _render_notification_html,
+    _resolve_safe_msgid_domain,
     resolve_email_provider,
+    send_employee_invitation_email,
+    send_notification_email,
+    send_password_reset_email,
     send_verification_email,
 )
 
@@ -147,3 +152,71 @@ async def test_send_verification_email_unconfigured_modes() -> None:
         locale="ar",
     )
     assert preview_status == "not_configured"
+
+
+def test_safe_msgid_domain_avoids_forged_gmail_on_third_party_relay() -> None:
+    # Brevo sending with a Gmail From address MUST NOT forge @gmail.com in Message-ID
+    assert (
+        _resolve_safe_msgid_domain("Caffea <owner@gmail.com>", "smtp-relay.brevo.com")
+        == "smtp-relay.brevo.com"
+    )
+    # Google's own SMTP server may use gmail.com
+    assert _resolve_safe_msgid_domain("Caffea <owner@gmail.com>", "smtp.gmail.com") == "gmail.com"
+    # Custom authenticated domain keeps its own aligned domain
+    assert (
+        _resolve_safe_msgid_domain("CAFFÉA <no-reply@caffea.ma>", "smtp-relay.brevo.com")
+        == "caffea.ma"
+    )
+
+
+def test_context_adapted_templates_for_all_email_types() -> None:
+    notif_html = _render_notification_html(
+        title="Alerte stock critique",
+        greeting="Bonjour",
+        full_name="Amine",
+        body="Le stock d'Arabica est sous le seuil minimum.\nValidez la commande fournisseur.",
+        severity="critical",
+        cta_label="Ouvrir mon espace CAFFÉA",
+        cta_url="https://caffea-ma.vercel.app/fr/dashboard",
+        footer_note="Notification CAFFÉA",
+        locale="fr",
+    )
+    assert "Action prioritaire" in notif_html
+    assert "Ouvrir mon espace CAFFÉA" in notif_html
+    assert "#A6442A" in notif_html
+    # Never leaks raw unformatted severity token box like old template
+    assert "[CRITICAL]" not in notif_html
+
+
+@pytest.mark.asyncio
+async def test_all_email_senders_dispatch_cleanly_in_dev_bypass() -> None:
+    dev = Settings(_env_file=None, app_env="test", email_provider="auto")
+    assert (
+        await send_password_reset_email(
+            settings=dev, to_email="u@example.com", full_name="Nadia", token="rst123", locale="ary"
+        )
+        == "dev_bypass"
+    )
+    assert (
+        await send_employee_invitation_email(
+            settings=dev,
+            to_email="barista@example.com",
+            role_name="Barista",
+            organization_name="Café Atlas",
+            token="inv123",
+            locale="fr",
+        )
+        == "dev_bypass"
+    )
+    assert (
+        await send_notification_email(
+            settings=dev,
+            to_email="owner@example.com",
+            full_name="Amine",
+            title="Rapport matinal",
+            body="CA veille: 12 400 MAD.",
+            severity="info",
+            locale="fr",
+        )
+        == "dev_bypass"
+    )
