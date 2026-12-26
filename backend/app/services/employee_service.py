@@ -47,6 +47,7 @@ from app.security.file_storage import (
 from app.security.passwords import verify_password
 from app.security.tokens import generate_opaque_token, hash_token, verify_totp_code
 from app.services.audit_service import record_audit_event
+from app.services.billing_service import enforce_employee_entitlement
 
 
 def _ensure_branch_access(principal: AuthPrincipal, branch_id: uuid.UUID | None) -> None:
@@ -140,6 +141,7 @@ async def create_employee(
     _ensure_branch_access(principal, payload.branch_id)
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await enforce_employee_entitlement(db, principal.organization_id)
         if payload.branch_id is not None:
             branch = (
                 await db.execute(select(Branch).where(Branch.id == payload.branch_id))

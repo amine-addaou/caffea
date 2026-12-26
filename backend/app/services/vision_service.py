@@ -42,6 +42,7 @@ from app.schemas.phase11 import (
 from app.security.encryption import encrypt_secret
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
+from app.services.billing_service import enforce_camera_entitlement
 
 EVENT_TO_MODULE_MAP: dict[str, str] = {
     "people_count": "people_counting",
@@ -244,6 +245,7 @@ async def create_camera(
     raw_token, token_digest, token_prefix = _issue_edge_token()
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await enforce_camera_entitlement(db, principal.organization_id)
         branch = (
             await db.execute(select(Branch).where(Branch.id == payload.branch_id))
         ).scalar_one_or_none()

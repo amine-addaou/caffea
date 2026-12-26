@@ -64,6 +64,8 @@ describe("Multilingual routing & RTL rules", () => {
       expect(dict.customers.draftCopy.length).toBeGreaterThan(3);
       expect(dict.vision.title.length).toBeGreaterThan(3);
       expect(dict.vision.confirmCndp.length).toBeGreaterThan(3);
+      expect(dict.billing.title.length).toBeGreaterThan(3);
+      expect(dict.billing.switchPlan.length).toBeGreaterThan(3);
     }
     expect(ary.onboarding.equipmentNone).not.toBe(ar.onboarding.equipmentNone);
     expect(ary.employees.removeAction).not.toBe(ar.employees.removeAction);
@@ -84,6 +86,8 @@ describe("Multilingual routing & RTL rules", () => {
     expect(ary.customers.draftCopy).not.toBe(ar.customers.draftCopy);
     expect(ary.vision.title).not.toBe(ar.vision.title);
     expect(ary.vision.confirmCndp).not.toBe(ar.vision.confirmCndp);
+    expect(ary.billing.title).not.toBe(ar.billing.title);
+    expect(ary.billing.switchPlan).not.toBe(ar.billing.switchPlan);
   });
 });
 

@@ -452,5 +452,18 @@
     "pauseCamera": "Pause Camera",
     "rotateToken": "Rotate Edge Token",
     "submitReview": "Save Human Review Decision"
+  },
+  "billing": {
+    "eyebrow": "SUBSCRIPTIONS, ENTITLEMENTS & BILLING",
+    "title": "SaaS Plan, Quotas & Payment Architecture",
+    "subtitle": "Monitor backend-enforced limits across branches, employees, AI requests, storage, and optional vision channels, and manage CMI / Payzone / Stripe billing.",
+    "dataSafeBadge": "Data Preserved on Expiry",
+    "tabs": {
+      "overview": "Quotas & Usage",
+      "plans": "Plans & Add-ons",
+      "events": "Billing Ledger"
+    },
+    "switchPlan": "Apply Plan",
+    "startCheckout": "Initiate Checkout"
   }
 }

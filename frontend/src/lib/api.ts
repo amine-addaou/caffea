@@ -2388,3 +2388,154 @@ export const decideVisionReview = (
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+// ---------------------------------------------------------------------------
+// Phase 12 — Commercial Subscriptions, Backend Entitlements & Billing Ledger
+// ---------------------------------------------------------------------------
+
+export type PlanCode =
+  | "trial"
+  | "basic"
+  | "professional"
+  | "advanced_ai"
+  | "multi_branch"
+  | "enterprise";
+
+export type PaymentProviderCode =
+  | "manual_invoice"
+  | "cmi_morocco"
+  | "payzone_morocco"
+  | "stripe";
+
+export interface EntitlementLimitsData {
+  max_branches: number;
+  max_employees: number;
+  monthly_ai_requests: number;
+  max_camera_channels: number;
+  storage_mb: number;
+  report_history_days: number;
+  monthly_messages_quota: number;
+  smart_vision_enabled: boolean;
+  supplier_portal_enabled: boolean;
+  automations_enabled: boolean;
+}
+
+export interface PlanCatalogEntryData {
+  plan_code: PlanCode;
+  name: string;
+  description: string;
+  pricing_status: "pending_market_validation";
+  monthly_price_mad: string | null;
+  entitlements: EntitlementLimitsData;
+}
+
+export interface PaymentProviderStatusData {
+  provider: PaymentProviderCode;
+  display_name: string;
+  region: string;
+  currencies: string[];
+  configured: boolean;
+  tokenized_only: boolean;
+  notes: string;
+}
+
+export interface PlanCatalogResponseData {
+  plans: PlanCatalogEntryData[];
+  providers: PaymentProviderStatusData[];
+  pricing_notice: string;
+}
+
+export interface SubscriptionData {
+  id: string;
+  organization_id: string;
+  plan_code: PlanCode;
+  status: string;
+  billing_cycle: "monthly" | "annual";
+  payment_provider: PaymentProviderCode;
+  external_customer_ref: string | null;
+  external_subscription_ref: string | null;
+  currency: string;
+  current_period_start: string;
+  current_period_end: string;
+  grace_period_ends_at: string | null;
+  cancel_at_period_end: boolean;
+  data_preservation_locked: boolean;
+  addon_modules: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubscriptionSummaryData {
+  subscription: SubscriptionData;
+  entitlements: EntitlementLimitsData & {
+    id: string;
+    organization_id: string;
+    subscription_id: string;
+  };
+  usage: {
+    active_branches: number;
+    active_employees: number;
+    monthly_ai_requests_used: number;
+    registered_cameras: number;
+    storage_used_mb: string;
+  };
+  grace_period_policy: string;
+  data_preservation_notice: string;
+}
+
+export interface BillingEventData {
+  id: string;
+  organization_id: string;
+  subscription_id: string;
+  event_type: string;
+  provider: string;
+  idempotency_key: string;
+  amount: string | null;
+  currency: string;
+  status: string;
+  actor_user_id: string | null;
+  details_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface CheckoutSessionData {
+  billing_event_id: string;
+  provider: PaymentProviderCode;
+  status: "provider_unconfigured" | "ready";
+  checkout_url: string | null;
+  idempotent_replay: boolean;
+  detail: string;
+}
+
+export const fetchBillingPlans = (signal?: AbortSignal) =>
+  apiRequest<PlanCatalogResponseData>("/billing/plans", { signal });
+
+export const fetchSubscriptionSummary = (signal?: AbortSignal) =>
+  apiRequest<SubscriptionSummaryData>("/billing/subscription", { signal });
+
+export const changeSubscriptionPlan = (payload: {
+  plan_code: PlanCode;
+  billing_cycle: "monthly" | "annual";
+  payment_provider: PaymentProviderCode;
+  addon_modules: Array<"smart_vision" | "supplier_portal" | "automations">;
+  idempotency_key: string;
+}) =>
+  apiRequest<SubscriptionSummaryData>("/billing/subscription/plan", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const initiateBillingCheckout = (payload: {
+  plan_code: PlanCode;
+  billing_cycle: "monthly" | "annual";
+  payment_provider: PaymentProviderCode;
+  currency: string;
+  idempotency_key: string;
+}) =>
+  apiRequest<CheckoutSessionData>("/billing/checkout", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchBillingEvents = (signal?: AbortSignal) =>
+  apiRequest<BillingEventData[]>("/billing/events", { signal });

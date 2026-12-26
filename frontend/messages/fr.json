@@ -452,5 +452,18 @@
     "pauseCamera": "Mettre en pause",
     "rotateToken": "Renouveler le jeton Edge",
     "submitReview": "Enregistrer la décision humaine"
+  },
+  "billing": {
+    "eyebrow": "ABONNEMENT, QUOTAS & FACTURATION",
+    "title": "Plan SaaS, Quotas & Intégrations Paiement",
+    "subtitle": "Suivez vos quotas actifs (branches, employés, IA, stockage, caméras optionnelles), gérez votre formule et préparez vos paiements via CMI, Payzone ou Stripe.",
+    "dataSafeBadge": "Données préservées en cas d'expiration",
+    "tabs": {
+      "overview": "Quotas & Utilisation",
+      "plans": "Formules & Modules",
+      "events": "Journal de facturation"
+    },
+    "switchPlan": "Appliquer cette formule",
+    "startCheckout": "Préparer le paiement"
   }
 }

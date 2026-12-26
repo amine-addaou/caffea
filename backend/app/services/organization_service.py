@@ -37,6 +37,10 @@ from app.schemas.phase2 import (
 )
 from app.security.rbac import ROLE_TEMPLATES
 from app.services.audit_service import record_audit_event
+from app.services.billing_service import (
+    enforce_branch_entitlement,
+    provision_trial_subscription,
+)
 
 CORE_ALWAYS_AVAILABLE_MODULES: dict[str, bool] = {
     "digital_menu": True,
@@ -168,6 +172,11 @@ async def create_organization(
         )
         db.add(membership)
 
+        # Provision default 14-day evaluation subscription & backend entitlements
+        await provision_trial_subscription(
+            db, organization_id=org.id, currency=org.currency
+        )
+
         # Bind current session to the new organization
         await db.execute(
             update(Session)
@@ -298,6 +307,7 @@ async def create_branch(
     """Create a new branch inside the active organization."""
     assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await enforce_branch_entitlement(db, principal.organization_id)
         dup = (
             await db.execute(select(Branch).where(Branch.code == payload.code))
         ).scalar_one_or_none()

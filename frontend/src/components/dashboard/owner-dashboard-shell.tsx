@@ -12,6 +12,7 @@ import {
   Camera,
   CheckCircle2,
   Coffee,
+  CreditCard,
   KeyRound,
   LogIn,
   LogOut,
@@ -344,6 +345,14 @@ export function OwnerDashboardShell() {
               <Badge variant="outline" className="text-[10px]">
                 Optional
               </Badge>
+            </Link>
+
+            <Link
+              href="/billing"
+              className="mt-2 flex items-center gap-2.5 rounded-xl border border-border px-3.5 py-2.5 text-sm text-foreground hover:bg-muted/70 transition-colors"
+            >
+              <CreditCard className="h-4 w-4 text-brass" aria-hidden="true" />
+              <span>Plan & Billing</span>
             </Link>
 
             <Link

@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     ai_monthly_org_quota: int = Field(default=500, ge=1, le=100000)
     ai_request_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
 
+    # Commercial payment provider credentials (optional & unconfigured by default)
+    billing_webhook_secret: SecretStr | None = None
+    cmi_merchant_id: str | None = None
+    payzone_merchant_id: str | None = None
+    stripe_secret_key: SecretStr | None = None
+
     @field_validator("default_currency")
     @classmethod
     def _uppercase_currency(cls, value: str) -> str:

@@ -1,28 +1,33 @@
 # AI CAFÉ INTELLIGENCE
 
 **Official Project Author:** Amine ADDAOU  
-**Current Milestone:** Phase 11 — Optional Edge-First Smart Vision & CNDP Privacy Gate (Verified on Live PostgreSQL 18)  
+**Current Milestone:** Phases 0–12 Complete — Commercial SaaS Core, AI Platform, Optional Edge Vision, Subscriptions/Entitlements & Verified Backup/Restore Drill  
 **Platform Type:** Intelligent, modular, multi-tenant SaaS operating platform for cafés, coffee shops, and multi-branch hospitality businesses.
 
 > **Core Principle:** Every café can use the full core operating platform without purchasing cameras, AI edge hardware, or specialized equipment. Computer vision and external integrations are strictly optional modules.
 
 ---
 
-## Current Implementation Status (Phases 1–11)
+## Current Implementation Status (Phases 0–12 Complete)
 
-### Implemented in Phases 1–11
-- **Monorepo & Container Infrastructure:** Git repository, `.env.example` (placeholders only), `docker-compose.yml` (PostgreSQL 18, Valkey 8, optional MinIO storage, `dev` Linux backend runner, and non-root `read_only` `app` profiles), and PostgreSQL least-privilege role bootstrap (`db_migrator` + `app_runtime` with `NOSUPERUSER`, `NOBYPASSRLS`, RLS session helpers, and `prevent_audit_mutation()`).
-- **Security, Identity, Multi-Tenancy, Operations, Inventory, Workforce, Equipment, BI, AI, Automations, CX & Optional Vision (`backend/`, `edge/`):**
-  - Alembic migrations `20261225_0001` through `20261225_0010` creating **54 normalized PostgreSQL 18 tables** with `FORCE ROW LEVEL SECURITY` on every tenant/supplier/camera table and append-only immutable guarantees on `audit_logs`, `employee_removal_records`, `stock_movements`, `business_reports`, `ai_tool_executions`, `loyalty_transactions`, and `vision_events`.
-  - Full Auth, TOTP MFA + recovery codes, Revocable Sessions, CSRF, Organizations, Branches, 9 System Roles, 37 Granular Permissions, Zero-Camera Equipment Onboarding, **Employee Management + Mandatory-Justification Removal**, **Café Operations**, **Inventory/Suppliers/Restricted Supplier Portal/Procurement**, **Workforce & Preventive Equipment Maintenance**, **Deterministic Business Intelligence**, **Provider-Independent AI Gateway + 9 Specialized Agents**, **Controlled Idempotent Automation Engine & Multi-Channel Owner Notifications**, and **Customer Intelligence, Loyalty Ledger & Consent Marketing**.
-  - **Optional Edge-First Smart Vision (Phase 11):** Disabled by default (`camera_required: false`); Fernet-encrypted & masked local RTSP configuration, hard database `CHECK` permanently disabling facial recognition (`facial_recognition_disabled = TRUE`), hard retention cap `0–90d` (default `0d` in-memory discard), mandatory **Morocco Law 09-08 / CNDP review & public signage gate** prior to activation, single-camera SHA-256 edge ingest tokens (`X-Vision-Edge-Token`) with biometric/raw-frame rejection, People Counting, Occupancy Intelligence, Counter Eye, Smart Till Check POS correlation generating **strictly neutral human-review alerts only**, plus modular commercial-safe `edge/` worker blueprint (`OpenCV` + Apache-2.0 `RF-DETR`/`RT-DETR` + MIT `ByteTrack`).
+### Implemented & Verified on Live PostgreSQL 18
+- **Monorepo & Container Infrastructure:** Git repository, `.env.example` (placeholders only), `docker-compose.yml` (PostgreSQL 18, Valkey 8, optional MinIO storage, `dev` Linux backend runner, and non-root `read_only` `app` profiles), PostgreSQL least-privilege role bootstrap (`db_migrator` + `app_runtime` with `NOSUPERUSER`, `NOBYPASSRLS`), and verified live backup & isolated restoration drill (`scripts/verify_backup_restore.sh`).
+- **Complete Multi-Tenant Backend & Optional Edge Package (`backend/`, `edge/`):**
+  - Alembic migrations `20261225_0001` through `20261225_0011` creating **57 normalized PostgreSQL 18 tables** (**53 tables with `FORCE ROW LEVEL SECURITY`**, **64 RLS policies**) and append-only immutable triggers on `audit_logs`, `employee_removal_records`, `stock_movements`, `business_reports`, `ai_tool_executions`, `loyalty_transactions`, `vision_events`, and `billing_events`.
+  - **Identity & Multi-Tenancy (Phases 2–3):** Argon2id auth, email verification, TOTP MFA + recovery codes, step-up re-authentication, CSRF, multi-org switching, 9 system roles, 37 granular permissions, zero-camera equipment onboarding, Employee Management, and **Mandatory-Justification Employee Removal** with session revocation & immutable audit history.
+  - **Café Operations, Inventory, Workforce & BI (Phases 4–7):** Product catalogue + CSV import, public digital menu & server-priced QR ordering, floor plan, reservations & waitlist, inventory + inter-branch transfers, **Restricted Supplier Portal** (zero internal café access), Owner-approved Purchase Orders, private invoice/maintenance storage, factual workforce scheduling, preventive equipment maintenance, and deterministic SQL Business Intelligence.
+  - **AI Platform, Automations, CX & Optional Smart Vision (Phases 8–11):** Provider-independent AI Gateway (defaulting to zero-cost grounded `deterministic_local`), AI Owner Assistant + 9 specialized RBAC-bound agents, idempotent dry-run Automation Engine & Owner Notifications, Loyalty Points Ledger + public feedback triage + consent-only marketing, and **Optional Edge-First Smart Vision** (`Apache-2.0` stack, permanent zero-facial-recognition DB constraint, Morocco Law 09-08 / CNDP gate, human-only Smart Till Check reviews).
+  - **Commercial Subscriptions & Billing Architecture (Phase 12):** 6 configurable commercial plan tiers (`trial`, `basic`, `professional`, `advanced_ai`, `multi_branch`, `enterprise` — final prices pending market validation), real backend quota enforcement (`max_branches`, `max_employees`, `max_camera_channels`, `smart_vision_enabled`), immutable `billing_events` ledger, HMAC-SHA256 verified idempotent webhooks (strictly rejecting raw card numbers), and permanent `data_preservation_locked = TRUE` guaranteeing expired subscriptions never silently delete café data.
 - **Multilingual Frontend & Luxury Editorial Design System (`frontend/`):**
   - Next.js 16.5 + React 19 + TypeScript strict + Tailwind CSS 4.3 + `next-intl` (`fr`, `en`, `ar`, `ary` Moroccan Darija with native RTL mirroring).
-  - Editorial landing showcase, `/register`, `/login`, `/onboarding`, live KPI `/dashboard`, `/analytics`, `/assistant`, `/automations`, `/customers`, `/vision` (optional), `/employees`, `/invitations/accept`, `/operations`, `/menu/[slug]`, `/inventory`, `/supplier-portal`, `/workforce`, `/equipment`, and `/design-system`.
-- **CI Pipeline (`.github/workflows/ci.yml`):** Automated Alembic migrations + live PostgreSQL 18 RLS pytest, `mypy --strict`, `ruff`, `bandit`, frontend lint/typecheck/Vitest/Next.js standalone build, and Gitleaks secret scanning.
+  - Editorial landing showcase, `/register`, `/login`, `/onboarding`, live KPI `/dashboard`, `/analytics`, `/assistant`, `/automations`, `/customers`, `/vision` (optional), `/billing`, `/employees`, `/invitations/accept`, `/operations`, `/menu/[slug]`, `/inventory`, `/supplier-portal`, `/workforce`, `/equipment`, and `/design-system`.
+- **CI Pipeline (`.github/workflows/ci.yml`):** Automated Alembic migrations + live PostgreSQL 18 RLS & edge pytest, `mypy --strict`, `ruff`, `bandit`, frontend lint/typecheck/Vitest/Next.js standalone build, and Gitleaks secret scanning.
 
-### Planned Milestones (Not Yet Implemented)
-- **Phase 12 (Final Milestone):** Commercialization — subscriptions, backend-enforced entitlements, grace-period preservation, approved payment provider architecture (CMI / Payzone / Stripe), backup restoration drills, security & performance verification, and production launch prep.
+### Pre-Commercialization Owner Checklist (External Approvals & Services Required)
+- Provision Staging & Production cloud hosting (Vercel / EU container host, Managed PostgreSQL 18 with PITR, Valkey, Private Cloudflare R2/S3, Sentry).
+- Configure approved merchant credentials for payment gateways (CMI / Payzone Morocco / Stripe), transactional email (Resend / Brevo), and official WhatsApp Business Cloud API.
+- Finalize commercial MAD/EUR subscription pricing after pilot café cost telemetry.
+- Complete formal external Morocco Law 09-08 / CNDP legal review (and real café footage evaluation via CVAT) before activating optional Smart Vision in live venues.
 
 ---
 

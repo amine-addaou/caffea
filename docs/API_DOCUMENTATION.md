@@ -138,5 +138,11 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `POST /api/v1/vision/edge/ingest` (authenticates strictly via `X-Vision-Edge-Token` hashed into `app.vision_ingest_token_hash` RLS GUC — accepts anonymized `people_count`, `occupancy_snapshot`, `counter_eye`, `smart_till_check`, rejects prohibited biometric/raw-frame keys, correlates POS orders server-side without leaking café data back to edge).
 - `GET /api/v1/vision/events`, `GET /api/v1/vision/reviews`, `POST /api/v1/vision/reviews/{review_id}/decision` (`vision.manage` — human-in-the-loop review decisions with mandatory notes and audit logging).
 
-## Planned Endpoint Groups (Phase 12)
-- `/api/v1/subscriptions/*`, `/api/v1/billing/*` (Phase 12)
+## Implemented Endpoints (Phase 12 — Subscriptions, Backend Entitlements & Verified Webhooks)
+- `GET /api/v1/billing/plans` — Public catalog of 6 commercial tiers (with pricing honestly marked `pending_market_validation`) and payment provider readiness (`manual_invoice`, `cmi_morocco`, `payzone_morocco`, `stripe`).
+- `GET /api/v1/billing/subscription` (`org.read`) — Active subscription state, backend-enforced entitlements, live resource usage meters (branches, employees, monthly AI requests, cameras, storage MB), and data-preservation policy.
+- `POST /api/v1/billing/subscription/plan` (`billing.manage`) — Idempotent plan tier & optional add-on switch immediately updating live backend quotas.
+- `POST /api/v1/billing/checkout` (`billing.manage`) — Idempotent tokenized checkout initiation (honestly returning `provider_unconfigured` until approved CMI / Payzone / Stripe credentials are configured).
+- `POST /api/v1/billing/subscription/lifecycle` (`billing.manage`) — Grace-period / suspension / reactivation transitions strictly preserving 100% of business data (`data_preservation_locked = TRUE`).
+- `GET /api/v1/billing/events` (`billing.manage`) — Immutable append-only billing & webhook audit ledger.
+- `POST /api/v1/billing/webhooks` — HMAC-SHA256 signed (`X-Billing-Signature`), idempotent payment provider webhook handler strictly rejecting raw payment card fields (`pan`/`card_number`/`cvv`).

@@ -1,7 +1,13 @@
 # Deployment Architecture — AI CAFÉ INTELLIGENCE
 
 **Official Project Author:** Amine ADDAOU  
-**Status:** Local Docker Compose configured (Phase 1); Preview/Staging/Production deployments planned for subsequent approved milestones.
+**Status:** Full Phases 0–12 Application & Hardened Docker Compose Ready; Preview/Staging/Production Cloud Provisioning Awaits Owner Approval & Accounts.
+
+## Pre-Production Commercial Launch Checklist
+1. **Secrets & Environment Separation:** Generate unique 64+ char `SECRET_KEY`, `BILLING_WEBHOOK_SECRET`, and distinct DB/Valkey credentials per environment (`preview`, `staging`, `production`); verify `SESSION_COOKIE_SECURE=true` and strict `ALLOWED_HOSTS`/`BACKEND_CORS_ORIGINS`.
+2. **Database Role & Backup Readiness:** Run `infrastructure/docker/postgres/01_init_roles.sh`, verify `/api/v1/health/ready` confirms `app_runtime` (`rolsuper=false`, `rolbypassrls=false`), enable Managed PostgreSQL 18 PITR, and execute `scripts/verify_backup_restore.sh` on Staging.
+3. **External Provider Activation (Owner Approved):** Configure CMI / Payzone / Stripe merchant keys & webhook endpoint (`/api/v1/billing/webhooks`), Resend/Brevo transactional email, Official WhatsApp Business Cloud API, and optional LLM API keys.
+4. **Pilot Café Validation & Legal Review:** Run supervised pilot on Staging with synthetic/pilot data, finalize commercial MAD pricing from real telemetry, and complete formal Morocco Law 09-08 / CNDP review before enabling optional Smart Vision in any public café.
 
 ## Four Target Environments
 1. **Local Development:** Docker Compose (`postgres:18-alpine`, `valkey:8-alpine`, optional `minio`), Next.js on `localhost:3000`, FastAPI on `localhost:8000`, synthetic data only.

@@ -9,6 +9,7 @@ from app.models.automation import (
     Notification,
     NotificationPreference,
 )
+from app.models.billing import BillingEvent, Subscription, SubscriptionEntitlement
 from app.models.customers import (
     Customer,
     CustomerFeedback,
@@ -72,6 +73,7 @@ __all__ = [
     "AuthToken",
     "AutomationExecution",
     "AutomationWorkflow",
+    "BillingEvent",
     "Branch",
     "BusinessReport",
     "CafeTable",
@@ -107,6 +109,8 @@ __all__ = [
     "Session",
     "ShiftHandover",
     "StockMovement",
+    "Subscription",
+    "SubscriptionEntitlement",
     "Supplier",
     "SupplierCatalogueItem",
     "SupplierInvoice",
