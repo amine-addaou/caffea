@@ -1,0 +1,15 @@
+# Prevent local secrets, Edge assets, tests, and docs from ever uploading to Vercel
+.env
+.env.*
+**/.env
+**/.env.*
+edge/
+docs/
+scripts/
+infrastructure/
+tests/
+*.sqlite3
+*.pem
+*.key
+*.secret
+.git/

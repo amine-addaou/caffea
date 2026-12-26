@@ -66,16 +66,23 @@ async def liveness_probe() -> LivenessResponse:
 @router.get("/health/ready", response_model=ReadinessResponse)
 async def readiness_probe(response: Response) -> ReadinessResponse:
     """Verify PostgreSQL connectivity and non-superuser RLS enforcement."""
+    settings = get_settings()
     db_ok, db_detail = await check_database_health()
     overall: Literal["ready", "not_ready"] = "ready" if db_ok else "not_ready"
     if not db_ok:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    # Never leak internal DB role names or Python exception types in staging/production
+    safe_detail = (
+        ("connected" if db_ok else "unavailable")
+        if settings.app_env in ("staging", "production")
+        else db_detail
+    )
     return ReadinessResponse(
         status=overall,
         checks={
             "database": ReadinessCheck(
                 status="ok" if db_ok else "degraded",
-                detail=db_detail,
+                detail=safe_detail,
             )
         },
         timestamp=datetime.now(UTC),
@@ -86,11 +93,12 @@ async def readiness_probe(response: Response) -> ReadinessResponse:
 async def platform_metadata() -> PlatformMetaResponse:
     """Return safe, non-sensitive platform capabilities and localization configuration."""
     settings = get_settings()
+    is_strict = settings.app_env in ("staging", "production")
     return PlatformMetaResponse(
         name=settings.app_name,
         version=settings.app_version,
         author=settings.project_author,
-        phase="Phase 1 - Foundation",
+        phase="Production Platform (Phases 0-12)",
         default_locale=settings.default_locale,
         default_currency=settings.default_currency,
         default_timezone=settings.default_timezone,
@@ -103,25 +111,14 @@ async def platform_metadata() -> PlatformMetaResponse:
         ],
         camera_required=False,
         implemented_capabilities=[
-            "foundation_api",
-            "security_headers",
-            "structured_logging",
-            "argon2id_crypto_primitives",
-            "totp_mfa_primitives",
-            "postgres_rls_session_manager",
-            "multilingual_design_system",
+            "multi_tenant_rls",
+            "rbac_permissions",
+            "qr_menu_and_orders",
+            "inventory_and_suppliers",
+            "ai_gateway_agents",
+            "automation_engine_24x7",
+            "optional_edge_smart_vision",
+            "multilingual_rtl_design_system",
         ],
-        planned_milestones=[
-            "phase_2_identity_auth_rls",
-            "phase_3_employee_management_and_removal",
-            "phase_4_cafe_operations_qr_tables",
-            "phase_5_inventory_suppliers_procurement",
-            "phase_6_workforce_equipment_maintenance",
-            "phase_7_business_intelligence",
-            "phase_8_ai_gateway_and_agent_team",
-            "phase_9_automation_engine",
-            "phase_10_customer_intelligence_marketing",
-            "phase_11_optional_smart_vision",
-            "phase_12_subscriptions_production_launch",
-        ],
+        planned_milestones=[] if is_strict else ["pilot_validation", "cndp_field_review"],
     )

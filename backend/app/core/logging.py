@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from typing import Any
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id_ctx", default=None)
 
 REDACTED = "[REDACTED]"
+_URL_CREDENTIALS_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+:[^/\s@]+)@")
 SENSITIVE_KEYS: frozenset[str] = frozenset(
     {
         "password",
@@ -24,22 +26,42 @@ SENSITIVE_KEYS: frozenset[str] = frozenset(
         "authorization",
         "cookie",
         "set-cookie",
+        "x-csrf-token",
+        "x-vision-edge-token",
         "api_key",
         "card_number",
         "cvv",
         "totp_secret",
+        "database_url",
+        "app_runtime_database_url",
+        "database_migration_url",
+        "valkey_url",
+        "rtsp_url",
+        "dsn",
     }
 )
 
 
+def _redact_string_secrets(text: str) -> str:
+    return _URL_CREDENTIALS_RE.sub(r"\1[REDACTED]@", text)
+
+
 def sanitize_log_payload(value: Any) -> Any:
-    """Recursively redact sensitive fields before serialization."""
+    """Recursively redact sensitive fields and inline URL credentials before serialization."""
     if isinstance(value, dict):
         sanitized: dict[str, Any] = {}
         for key, item in value.items():
             key_lower = str(key).lower()
             if key_lower in SENSITIVE_KEYS or any(
-                marker in key_lower for marker in ("password", "secret", "token", "api_key")
+                marker in key_lower
+                for marker in (
+                    "password",
+                    "secret",
+                    "token",
+                    "api_key",
+                    "credential",
+                    "private_key",
+                )
             ):
                 sanitized[str(key)] = REDACTED
             else:
@@ -47,6 +69,8 @@ def sanitize_log_payload(value: Any) -> Any:
         return sanitized
     if isinstance(value, list):
         return [sanitize_log_payload(item) for item in value]
+    if isinstance(value, str):
+        return _redact_string_secrets(value)
     return value
 
 
@@ -58,7 +82,7 @@ class JsonFormatter(logging.Formatter):
             "timestamp": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": _redact_string_secrets(record.getMessage()),
         }
         req_id = request_id_ctx.get()
         if req_id:
@@ -69,7 +93,7 @@ class JsonFormatter(logging.Formatter):
             payload["context"] = sanitize_log_payload(extra_context)
 
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = _redact_string_secrets(self.formatException(record.exc_info))
 
         return json.dumps(payload, default=str)
 

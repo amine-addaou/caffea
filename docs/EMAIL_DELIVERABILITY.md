@@ -104,7 +104,7 @@ EMAIL_REPLY_TO=support@caffea.ma
 **Resend:**
 ```
 EMAIL_PROVIDER=resend
-RESEND_API_KEY=re_xxxxxxxx
+RESEND_API_KEY=<votre-cle-resend-sensitive>
 EMAIL_FROM=Caffea <no-reply@caffea.ma>
 EMAIL_REPLY_TO=support@caffea.ma
 ```

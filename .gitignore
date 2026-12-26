@@ -24,19 +24,22 @@ frontend/AGENTS.md
 
 # Environment & Secrets (NEVER commit real secrets)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-backend/.env
-frontend/.env
-frontend/.env.local
-edge/.env.edge
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+!edge/.env.edge.example
 edge/config.json
+.vercel/
+*.secret
 *.pem
 *.key
 *.crt
 *.p12
+*.jks
+credentials*.json
+service-account*.json
 
 # Local Data, Edge Models, Datasets & Logs
 edge/models/*.onnx

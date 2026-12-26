@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_URL_CREDENTIALS_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+:[^/\s@]+)@")
 
 AppEnvironment = Literal["development", "test", "preview", "staging", "production"]
 SupportedLocale = Literal["fr", "en", "ar", "ary"]
@@ -157,7 +160,19 @@ class Settings(BaseSettings):
             effective_db_url = self.app_runtime_database_url or self.database_url
             if "CHANGE_ME" in effective_db_url:
                 raise ValueError("DATABASE_URL contains placeholder credentials.")
+            if "CHANGE_ME" in self.valkey_url:
+                raise ValueError("VALKEY_URL contains placeholder credentials.")
+            if self.cron_secret is not None:
+                raw_cron = self.cron_secret.get_secret_value()
+                if "CHANGE_ME" in raw_cron or len(raw_cron) < 32:
+                    raise ValueError(
+                        "CRON_SECRET must be at least 32 characters without placeholders."
+                    )
         return self
+
+    def __repr__(self) -> str:
+        raw = super().__repr__()
+        return _URL_CREDENTIALS_RE.sub(r"\1[REDACTED]@", raw)
 
     @property
     def is_production(self) -> bool:
@@ -165,7 +180,7 @@ class Settings(BaseSettings):
 
     @property
     def expose_openapi(self) -> bool:
-        return self.app_env in ("development", "test", "preview")
+        return self.app_env in ("development", "test")
 
 
 @lru_cache(maxsize=1)

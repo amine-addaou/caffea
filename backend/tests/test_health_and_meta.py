@@ -44,6 +44,33 @@ async def test_readiness_probe_returns_503_when_db_degraded(api_client: AsyncCli
     assert payload["checks"]["database"]["status"] == "degraded"
 
 
+async def test_readiness_probe_redacts_internal_db_details_in_production(
+    api_client: AsyncClient,
+) -> None:
+    from pydantic import SecretStr
+
+    from app.core.config import Settings
+
+    prod_settings = Settings(
+        app_env="production",
+        secret_key=SecretStr("p" * 48),
+        session_cookie_secure=True,
+        backend_cors_origins=["https://caffea-ma.vercel.app"],
+        database_url="postgresql+asyncpg://app_runtime:realpass@db.internal:5432/prod",
+    )
+    with (
+        patch("app.api.v1.health.get_settings", return_value=prod_settings),
+        patch(
+            "app.api.v1.health.check_database_health",
+            new=AsyncMock(return_value=(True, "connected (role=app_runtime, rls_enforced=true)")),
+        ),
+    ):
+        response = await api_client.get("/api/v1/health/ready")
+
+    assert response.status_code == 200
+    assert response.json()["checks"]["database"]["detail"] == "connected"
+
+
 async def test_platform_metadata_exposes_locales_and_author(api_client: AsyncClient) -> None:
     response = await api_client.get("/api/v1/meta")
     assert response.status_code == 200

@@ -34,16 +34,16 @@
 
 | Variable | Fournisseur | Statut |
 | --- | --- | --- |
-| `SMTP_HOST` (ou alias `MAIL_SERVER`) | Gmail `smtp.gmail.com` / Brevo / Resend | **Configuré dans `.env`** (commité) — reste à poser sur Vercel |
-| `SMTP_PORT` (ou alias `MAIL_PORT`) | `587` | Configuré dans `.env` |
-| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Adresse Gmail expéditrice (`yassinehatim66@gmail.com`) | Configuré dans `.env` |
-| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Gmail App Password (16 car.) | Configuré dans `.env` (commité à la demande de Youssef) |
-| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <yassinehatim66@gmail.com>` | Configuré dans `.env` |
-| `GEMINI_API_KEY` | Google AI Studio (gratuit) | Alternative — remplacé par OpenRouter ci-dessous |
-| `AI_GATEWAY_PROVIDER` | `openai_compatible` (OpenRouter) | **Configuré localement** |
-| `AI_GATEWAY_BASE_URL` | `https://openrouter.ai/api/v1` | **Configuré localement** |
-| `AI_GATEWAY_API_KEY` | Clé OpenRouter (Sensitive) | **Configuré localement** — reste à poser sur Vercel |
-| `AI_GATEWAY_MODEL` | `google/gemini-2.5-flash-lite` | **Configuré localement** (~0,10 $/M entrée, 0,40 $/M sortie) |
+| `SMTP_HOST` (ou alias `MAIL_SERVER`) | Gmail `smtp.gmail.com` / Brevo / Resend | À configurer en variable **Vercel** (jamais dans Git) |
+| `SMTP_PORT` (ou alias `MAIL_PORT`) | `587` | À configurer en variable **Vercel** |
+| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Adresse expéditrice dédiée | À configurer en variable **Vercel** |
+| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Mot de passe d'application / clé SMTP (**Sensitive**) | **Rotation obligatoire** — Vercel Sensitive uniquement |
+| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `CAFFÉA <no-reply@caffea.ma>` | À configurer en variable **Vercel** |
+| `GEMINI_API_KEY` | Google AI Studio (gratuit) | Option alternative (`provider=gemini`) |
+| `AI_GATEWAY_PROVIDER` | `openai_compatible` (OpenRouter) ou `gemini` | À configurer en variable **Vercel** |
+| `AI_GATEWAY_BASE_URL` | `https://openrouter.ai/api/v1` | À configurer en variable **Vercel** |
+| `AI_GATEWAY_API_KEY` (ou `OPENROUTER_API_KEY`) | Clé OpenRouter (**Sensitive**) | **Rotation obligatoire** — Vercel Sensitive uniquement |
+| `AI_GATEWAY_MODEL` | `google/gemini-2.5-flash-lite` | À configurer en variable **Vercel** |
 | `AI_GATEWAY_COMPLEX_MODEL` | `gemini-2.5-pro` (optionnel) | Optionnel |
 | `VALKEY_URL` | Upstash Redis Free (EU Frankfurt, `rediss://…`) | À créer |
 | `S3_*` | Cloudflare R2 (bucket privé) | Optionnel |
@@ -59,16 +59,16 @@
   - `MAIL_SERVER` → `smtp_host`, `MAIL_PORT` → `smtp_port`, `MAIL_USE_TLS` → `smtp_use_tls` ;
   - `MAIL_USERNAME` → `smtp_username`, `MAIL_PASSWORD` → `smtp_password`, `MAIL_DEFAULT_SENDER` → `email_from`.
   - Les noms canoniques `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_USE_TLS`, `EMAIL_FROM` restent prioritaires et inchangés.
-- [x] **Configuration appliquée** dans `caffea/.env` avec le Gmail App Password fourni par Youssef — fichier commité et poussé sur GitHub à sa demande explicite (26/12/2026).
+- [x] **Politique Zéro Secret dans Git renforcée :** `.env` purgé de l'historique `main`, bloqué par `.gitignore`, `.vercelignore`, CI anti-`.env` et Gitleaks.
 - [x] **Script de validation SMTP** : `scripts/test_smtp.py <destinataire>` envoie un e-mail transactionnel réel et retourne `delivery_status=sent`.
 - [x] **Tests unitaires ajoutés** (`backend/tests/test_email_service.py`) : résolution `auto → smtp` via `MAIL_*`, STARTTLS, login et expédition.
 - [ ] **Vercel → Settings → Environment Variables (Production + Preview, marquer Sensitive)** :
   ```
   SMTP_HOST=smtp.gmail.com
   SMTP_PORT=587
-  SMTP_USERNAME=yassinehatim66@gmail.com
-  SMTP_PASSWORD=<Gmail App Password — Sensitive>
-  EMAIL_FROM=Caffea <yassinehatim66@gmail.com>
+  SMTP_USERNAME=<adresse-expeditrice>
+  SMTP_PASSWORD=<nouveau-mot-de-passe-application — Sensitive>
+  EMAIL_FROM=CAFFÉA <no-reply@caffea.ma>
   ```
   (ou les équivalents `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`).
 - [ ] **Redéployer** puis valider un cycle complet : `/fr/register` → réception de l'e-mail de vérification → saisie du code → compte activé.
