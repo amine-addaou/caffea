@@ -110,6 +110,11 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/analytics/branches` (`reports.operational.read`) — Multi-branch performance comparison bounded to caller's permitted branches.
 - `GET /api/v1/reports`, `POST /api/v1/reports`, `GET /api/v1/reports/{report_id}`, `GET /api/v1/reports/{report_id}/export.csv` (`reports.operational.read`, plus `reports.financial.read` enforced on `financial_summary` snapshots; CSV export neutralizes spreadsheet formula injection and records an audit event).
 
-## Planned Endpoint Groups (Phases 8–12)
-- `/api/v1/ai/*` (Phase 8)
+## Implemented Endpoints (Phase 8 — Provider-Independent AI Gateway & Specialized Agent Team)
+- `GET /api/v1/ai/agents` (`ai.assistant.use`) — Lists all specialized agents, required permissions, capabilities, and `autonomous_mutations_allowed: false`.
+- `POST /api/v1/ai/assistant/ask` (`ai.assistant.use`) — Routes multilingual (`fr`, `en`, `ar`, `ary`) queries through prompt-injection screening, RBAC-checked deterministic backend tools, provider-independent AI Gateway with fallback, append-only tool audit logging, and approval-gated action proposals.
+- `GET /api/v1/ai/conversations` & `GET /api/v1/ai/conversations/{conversation_id}` (`ai.assistant.use` — strictly user- and tenant-scoped).
+- `GET /api/v1/ai/usage` (`ai.assistant.use`) — Monthly organization quota, token & cost metering, active/fallback provider status, and recent append-only tool execution audit trail.
+
+## Planned Endpoint Groups (Phases 9–12)
 - `/api/v1/automations/*`, `/api/v1/notifications/*` (Phase 9)

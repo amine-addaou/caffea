@@ -66,6 +66,16 @@ class Settings(BaseSettings):
     default_currency: str = Field(default="MAD", min_length=3, max_length=3)
     default_timezone: str = "Africa/Casablanca"
 
+    # Provider-independent AI Gateway (zero external keys required in deterministic_local mode)
+    ai_gateway_provider: Literal["deterministic_local", "openai_compatible", "gemini"] = (
+        "deterministic_local"
+    )
+    ai_gateway_model: str = "aci-grounded-v1"
+    ai_gateway_api_key: SecretStr | None = None
+    ai_gateway_base_url: str | None = None
+    ai_monthly_org_quota: int = Field(default=500, ge=1, le=100000)
+    ai_request_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+
     @field_validator("default_currency")
     @classmethod
     def _uppercase_currency(cls, value: str) -> str:

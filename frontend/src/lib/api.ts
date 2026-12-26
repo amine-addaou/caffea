@@ -1808,3 +1808,107 @@ export const generateBusinessReport = (payload: {
 
 export const getReportCsvExportUrl = (reportId: string) =>
   `${API_BASE}/reports/${reportId}/export.csv`;
+
+// ---------------------------------------------------------------------------
+// Phase 8 — Provider-Independent AI Gateway, Owner Assistant & Agent Team
+// ---------------------------------------------------------------------------
+
+export interface AIAgentCatalogData {
+  agent_name: string;
+  required_permissions: string[];
+  capabilities: string[];
+  autonomous_mutations_allowed: boolean;
+}
+
+export interface AIToolExecutionData {
+  id: string;
+  agent_name: string;
+  tool_name: string;
+  required_permission: string;
+  authorized: boolean;
+  latency_ms: number;
+  input_summary: Record<string, unknown>;
+  output_summary: Record<string, unknown>;
+  error_code: string | null;
+  created_at: string;
+}
+
+export interface AIMessageData {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  agent_name: string | null;
+  content: string;
+  response_locale: string;
+  provider_used: string | null;
+  model_used: string | null;
+  prompt_version: string | null;
+  provenance: Record<string, unknown>;
+  suggested_actions: Array<{
+    action_type: string;
+    title: string;
+    detail: string;
+    target_route: string;
+    approval_required: boolean;
+  }>;
+  security_flags: string[];
+  created_at: string;
+}
+
+export interface AIConversationSummaryData {
+  id: string;
+  branch_id: string | null;
+  title: string;
+  response_locale: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIConversationDetailData {
+  conversation: AIConversationSummaryData;
+  messages: AIMessageData[];
+}
+
+export interface AIAssistantAskResponseData {
+  conversation_id: string;
+  routed_agent: string;
+  reply: AIMessageData;
+  tool_executions: AIToolExecutionData[];
+}
+
+export interface AIUsageSummaryData {
+  organization_id: string;
+  monthly_request_count: number;
+  monthly_request_quota: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_estimated_cost_usd: string;
+  active_provider: string;
+  fallback_provider: string;
+  recent_tool_executions: AIToolExecutionData[];
+}
+
+export const fetchAIAgents = (signal?: AbortSignal) =>
+  apiRequest<AIAgentCatalogData[]>("/ai/agents", { signal });
+
+export const fetchAIConversations = (signal?: AbortSignal) =>
+  apiRequest<AIConversationSummaryData[]>("/ai/conversations", { signal });
+
+export const fetchAIConversationDetail = (conversationId: string, signal?: AbortSignal) =>
+  apiRequest<AIConversationDetailData>(`/ai/conversations/${conversationId}`, { signal });
+
+export const fetchAIUsageSummary = (signal?: AbortSignal) =>
+  apiRequest<AIUsageSummaryData>("/ai/usage", { signal });
+
+export const askAIAssistant = (payload: {
+  message: string;
+  conversation_id?: string | null;
+  branch_id?: string | null;
+  preferred_agent?: string | null;
+  response_locale?: "fr" | "en" | "ar" | "ary";
+  period_preset?: "today" | "7d" | "30d";
+}) =>
+  apiRequest<AIAssistantAskResponseData>("/ai/assistant/ask", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });

@@ -325,6 +325,14 @@ export function OwnerDashboardShell() {
             })}
 
             <Link
+              href="/assistant"
+              className="mt-2 flex items-center gap-2.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-sm font-semibold text-primary hover:bg-primary/15 transition-colors"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              <span>AI Assistant</span>
+            </Link>
+
+            <Link
               href="/analytics"
               className="mt-2 flex items-center gap-2.5 rounded-xl border border-brass/30 bg-brass/5 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-brass/15 transition-colors"
             >

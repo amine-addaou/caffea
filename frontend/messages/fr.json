@@ -398,5 +398,14 @@
     },
     "generateReport": "Générer un rapport",
     "exportCsv": "Exporter CSV"
+  },
+  "aiAssistant": {
+    "eyebrow": "CENTRE D'INTELLIGENCE IA · MULTI-AGENTS",
+    "title": "Assistant Propriétaire IA & Équipe d'Agents",
+    "subtitle": "Interrogez vos données réelles en français, anglais, arabe ou darija marocaine. Chaque outil hérite strictement de vos permissions et aucune action sensible n'est exécutée sans validation humaine.",
+    "placeholder": "Posez une question (ventes, stock bas, meilleur fournisseur, marge, maintenance...)",
+    "send": "Interroger",
+    "newChat": "Nouvelle discussion",
+    "approvalGate": "Approbation humaine requise"
   }
 }

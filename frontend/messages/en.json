@@ -398,5 +398,14 @@
     },
     "generateReport": "Generate Report",
     "exportCsv": "Export CSV"
+  },
+  "aiAssistant": {
+    "eyebrow": "AI INTELLIGENCE CENTER · AGENT TEAM",
+    "title": "AI Owner Assistant & Specialized Agents",
+    "subtitle": "Query live PostgreSQL business data in French, English, Arabic, or Moroccan Darija. Every tool strictly inherits your role permissions and sensitive actions always require human approval.",
+    "placeholder": "Ask about sales, low stock, cheapest supplier, margins, or maintenance...",
+    "send": "Ask Assistant",
+    "newChat": "New Conversation",
+    "approvalGate": "Human approval required"
   }
 }
