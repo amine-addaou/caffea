@@ -1,0 +1,127 @@
+# Youssef ALAOUI HICHAMI — Pilotage Cloud, Sécurité & Commercialisation
+
+**Collaborateur · Pôle Pilotage Cloud, Déploiement Production, Gouvernance Sécurité & Commercialisation**
+**Projet :** CAFFÉA — Auteur officiel : Amine ADDAOU
+**Source :** Notion — `07 · Répartition de l'Équipe & Tâches (5 Membres)` → page membre Youssef ALAOUI HICHAMI
+**URL live :** https://caffea-ma.vercel.app
+
+---
+
+## 1. Missions & Principes Non Négociables
+
+- Piloter l'infrastructure **100 % gratuite (0 €/mois)** sur Vercel Services + Neon PostgreSQL 18 jusqu'au premier café pilote, avec supervision 24h/24 · 7j/7.
+- **Zéro secret dans Git :** toutes les clés API, mots de passe SMTP/Redis/R2 et secrets marchands sont stockés uniquement en variables **Sensitive** dans Vercel (Production + Preview).
+- Préparer la commercialisation réelle au Maroc et à l'international sans inventer de faux prix ni stocker de données bancaires brutes.
+
+---
+
+## 2. Variables d'environnement Vercel à administrer
+
+### Déjà configurées & actives
+
+| Variable | Rôle |
+| --- | --- |
+| `NEXT_PUBLIC_API_BASE_URL=/api/v1` | Origine unique (frontend + backend) |
+| `APP_ENV` | Environnement (`production` / `preview`) |
+| `SESSION_COOKIE_SECURE=true` | Cookie de session HTTPS uniquement |
+| `SECRET_KEY` | Clé de signature des sessions / tokens |
+| `ALLOWED_HOSTS`, `BACKEND_CORS_ORIGINS` | Périmètre réseau |
+| `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | Neon PostgreSQL 18 (pooled / direct) |
+| `APP_RUNTIME_DATABASE_URL` | Rôle `app_runtime` (`NOSUPERUSER`, `NOBYPASSRLS`) |
+| `CRON_SECRET` | Authentifie `POST /api/v1/internal/scheduler/tick` (`*/15 * * * *`) |
+
+### À renseigner (0 €/mois)
+
+| Variable | Fournisseur | Statut |
+| --- | --- | --- |
+| `SMTP_HOST` (ou alias `MAIL_SERVER`) | Gmail `smtp.gmail.com` / Brevo / Resend | **Configuré localement** (voir §3) — reste à poser en Sensitive sur Vercel |
+| `SMTP_PORT` (ou alias `MAIL_PORT`) | `587` | Configuré localement |
+| `SMTP_USERNAME` (ou alias `MAIL_USERNAME`) | Gmail App Password | Configuré localement |
+| `SMTP_PASSWORD` (ou alias `MAIL_PASSWORD`) | Gmail App Password (16 car.) | Configuré localement — **jamais commité** |
+| `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <expéditeur@gmail.com>` | Configuré localement |
+| `GEMINI_API_KEY` | Google AI Studio (gratuit) | À créer |
+| `AI_GATEWAY_COMPLEX_MODEL` | `gemini-2.5-pro` (optionnel) | Optionnel |
+| `VALKEY_URL` | Upstash Redis Free (EU Frankfurt, `rediss://…`) | À créer |
+| `S3_*` | Cloudflare R2 (bucket privé) | Optionnel |
+| `SENTRY_DSN` | Sentry Free | À créer |
+
+---
+
+## 3. P0 — Activation Immédiate Cloud Gratuit (15 min · 0 €)
+
+### 3.1 Activer l'envoi réel d'e-mails sur Vercel
+
+- [x] **Support des alias `MAIL_*` ajouté au backend** (`backend/app/core/config.py`) :
+  - `MAIL_SERVER` → `smtp_host`, `MAIL_PORT` → `smtp_port`, `MAIL_USE_TLS` → `smtp_use_tls` ;
+  - `MAIL_USERNAME` → `smtp_username`, `MAIL_PASSWORD` → `smtp_password`, `MAIL_DEFAULT_SENDER` → `email_from`.
+  - Les noms canoniques `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_USE_TLS`, `EMAIL_FROM` restent prioritaires et inchangés.
+- [x] **Configuration locale appliquée** dans `caffea/.env` (fichier ignoré par Git) avec le Gmail App Password fourni par Youssef.
+- [x] **Script de validation SMTP** : `scripts/test_smtp.py <destinataire>` envoie un e-mail transactionnel réel et retourne `delivery_status=sent`.
+- [x] **Tests unitaires ajoutés** (`backend/tests/test_email_service.py`) : résolution `auto → smtp` via `MAIL_*`, STARTTLS, login et expédition.
+- [ ] **Vercel → Settings → Environment Variables (Production + Preview, marquer Sensitive)** :
+  ```
+  SMTP_HOST=smtp.gmail.com
+  SMTP_PORT=587
+  SMTP_USERNAME=yassinehatim66@gmail.com
+  SMTP_PASSWORD=<Gmail App Password — Sensitive>
+  EMAIL_FROM=Caffea <yassinehatim66@gmail.com>
+  ```
+  (ou les équivalents `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`).
+- [ ] **Redéployer** puis valider un cycle complet : `/fr/register` → réception de l'e-mail de vérification → saisie du code → compte activé.
+- [ ] Alternative Brevo (300/jour gratuit) : `smtp-relay.brevo.com:587`.
+
+> **Statut du test SMTP (26/12/2026) :** `smtp.gmail.com:587` + STARTTLS OK, mais Gmail a refusé l'authentification du mot de passe d'application avec `534 5.7.9 WebLoginRequired` (« Please log in with your web browser and then try again »).
+> **Action côté Youssef :** ouvrir Gmail dans un navigateur et se connecter, vérifier que la validation en deux étapes (2FA) est active, supprimer l'ancien mot de passe d'application et en générer un nouveau (myaccount.google.com/apppasswords), mettre à jour `MAIL_PASSWORD` dans Vercel (Sensitive) et dans `caffea/.env`, puis relancer `python scripts/test_smtp.py destinataire@example.com`.
+
+### 3.2 Activer Google Gemini 2.5 Flash gratuit
+
+- [ ] Créer la clé gratuite sur https://aistudio.google.com/apikey.
+- [ ] Ajouter `GEMINI_API_KEY` (Sensitive) et éventuellement `AI_GATEWAY_COMPLEX_MODEL=gemini-2.5-pro` dans Vercel.
+- [ ] Vérifier les réponses multilingues (`FR` / `EN` / `AR` / `Darija`) sur `/fr/assistant`.
+
+### 3.3 Connecter Upstash Redis, Auto-Déploiement GitHub & Monitoring 24/7
+
+- [ ] Créer une base **Upstash Redis Free** (EU Frankfurt) → ajouter `VALKEY_URL` (`rediss://…`, Sensitive) sur Vercel.
+- [ ] Autoriser `amine-addaou/caffea` dans GitHub → Settings → Applications → **Vercel** (redéploiement automatique à chaque push sur `main`).
+- [ ] Configurer **UptimeRobot Free** sur `https://caffea-ma.vercel.app/api/v1/health/ready` (ping toutes les 5 min).
+- [ ] Configurer **Sentry Free** (`SENTRY_DSN`) pour le backend et le frontend.
+
+---
+
+## 4. P2 — Sauvegardes, Tarification MAD, Paiements & Premier Café Pilote
+
+### 4.1 Valider les tarifs finaux MAD & Passerelle de paiement Maroc/International
+
+- [ ] Réaliser l'étude coûts/marché puis valider les prix mensuels en MAD (`backend/app/services/billing_service.py` — `monthly_price_mad: null` → valeur validée).
+- [ ] Vérifier l'éligibilité, les frais et les délais de règlement de **CMI Maroc**, **Payzone Maroc** et **Stripe**.
+- [ ] Ouvrir le compte marchand validé et renseigner les clés dans Vercel (`CMI_MERCHANT_ID`, `PAYZONE_MERCHANT_ID`, `STRIPE_SECRET_KEY`, `BILLING_WEBHOOK_SECRET`) — aucun stockage de carte bancaire (rejet `422` sur PAN/CVV).
+
+### 4.2 Restauration Neon, Domaine `caffea.ma` & 1er Café Pilote
+
+- [ ] Effectuer un test réel de restauration **Neon** sur une branche isolée et consigner le résultat dans `docs/BACKUP_AND_RECOVERY.md`.
+- [ ] Relier le nom de domaine final `caffea.ma`, passer `APP_ENV=production` et vérifier `SESSION_COOKIE_SECURE=true`.
+- [ ] Sélectionner le 1er café pilote (2 à 4 semaines), consolider les retours avant l'ouverture publique.
+
+---
+
+## 5. Critères de validation (Definition of Done)
+
+- [ ] `GET https://caffea-ma.vercel.app/api/v1/health/ready` → `200 OK` avec `rls_enforced=true`, monitoré 24/7.
+- [ ] Inscription + e-mail réel + Gemini 2.5 Flash vérifiés en production.
+- [ ] Exercice de restauration Neon validé et documenté.
+- [ ] Aucun secret dans Git (variables Vercel en Sensitive uniquement ; `.env` gitignored ; Gitleaks CI vert).
+
+---
+
+## 6. Commandes utiles
+
+```bash
+# Test réel SMTP depuis le dépôt (utilise caffea/.env)
+python scripts/test_smtp.py destinataire@example.com
+
+# Tests unitaires du service e-mail
+cd backend && pytest tests/test_email_service.py -q
+
+# Vérifier que .env n'est jamais suivi par Git
+git check-ignore -v .env
+```
