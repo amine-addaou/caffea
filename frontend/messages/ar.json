@@ -503,6 +503,21 @@
     },
     "openPublicMenu": "عرض القائمة للضيوف",
     "importCsv": "استيراد CSV",
+    "posImport": {
+      "title": "استيراد مبيعات نقطة البيع",
+      "description": "استورد المبيعات المدفوعة فقط. استخدم المرجع نفسه لكل تصدير من جهاز نقطة البيع ذاته.",
+      "branch": "الفرع",
+      "register": "مرجع جهاز نقطة البيع",
+      "file": "ملف CSV",
+      "preview": "فحص الملف",
+      "importReady": "استيراد المبيعات الصالحة ({count})",
+      "template": "تنزيل نموذج CSV",
+      "working": "تجري معالجة الملف…",
+      "failure": "تعذرت معالجة ملف المبيعات.",
+      "previewResult": "{count} جاهزة · {duplicates} مكررة · {rejected} مرفوضة",
+      "importResult": "استُوردت {count} · تم تخطي {duplicates} مكررة · رُفضت {rejected}",
+      "rowError": "السطر {row} · العملية {sale} · {detail}"
+    },
     "publicMenu": {
       "allCategories": "كل الأصناف",
       "addToOrder": "إضافة",
@@ -589,7 +604,23 @@
     "dryRun": "اختبار آمن",
     "runLive": "تشغيل الآن",
     "approve": "موافقة",
-    "reject": "رفض"
+    "reject": "رفض",
+    "retry": "إعادة المحاولة",
+    "retrying": "تجري إعادة المحاولة…",
+    "retrySucceeded": "نجحت إعادة المحاولة.",
+    "retryFailed": "فشلت إعادة المحاولة.",
+    "whatsappConsent": "أوافق على تلقي تنبيهات CAFFÉA عبر واتساب على رقم حسابي بالصيغة الدولية.",
+    "whatsappTemplates": {
+      "daily_report": "إرسال إشعار التقرير اليومي عبر واتساب",
+      "critical_stock": "إرسال تنبيه المخزون الحرج عبر واتساب",
+      "purchase_approval": "إرسال طلب الموافقة على الشراء عبر واتساب"
+    },
+    "retryBlocked": {
+      "outside_branch": "لا تملك صلاحية إعادة المحاولة في هذا الفرع.",
+      "not_failed": "لم تعد إعادة محاولة هذا التنفيذ ممكنة.",
+      "workflow_inactive": "فعّل سير العمل قبل إعادة المحاولة.",
+      "unsafe_action": "قد تؤدي إعادة المحاولة إلى تكرار أثر هذا الإجراء."
+    }
   },
   "customers": {
     "eyebrow": "ولاء العملاء والعروض",

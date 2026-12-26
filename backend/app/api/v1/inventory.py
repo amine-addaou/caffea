@@ -11,6 +11,7 @@ from app.api.dependencies import (
     get_current_principal,
     require_permission,
 )
+from app.api.private_files import private_file_response
 from app.core.config import Settings, get_settings
 from app.schemas.phase5 import (
     BranchStockTransferRequest,
@@ -43,6 +44,7 @@ from app.schemas.phase5 import (
     SupplierResponse,
     SupplierUpdateRequest,
 )
+from app.security.file_storage import MAX_INVOICE_DOCUMENT_BYTES
 from app.services import inventory_service, supplier_portal_service
 
 router = APIRouter(tags=["inventory_suppliers_procurement"])
@@ -369,9 +371,13 @@ async def upload_invoice_attachment_cafe(
     file: UploadFile = File(...),
     principal: AuthPrincipal = Depends(require_permission("suppliers.manage")),
 ) -> SupplierInvoiceResponse:
-    data = await file.read()
+    data = await file.read(MAX_INVOICE_DOCUMENT_BYTES + 1)
     return await inventory_service.upload_invoice_attachment_cafe(
-        invoice_id, data=data, filename=file.filename, principal=principal
+        invoice_id,
+        data=data,
+        filename=file.filename,
+        declared_content_type=file.content_type,
+        principal=principal,
     )
 
 
@@ -380,17 +386,10 @@ async def download_invoice_attachment_cafe(
     invoice_id: uuid.UUID,
     principal: AuthPrincipal = Depends(require_permission("inventory.read")),
 ) -> Response:
-    content, content_type, filename = await inventory_service.download_invoice_attachment_cafe(
+    download = await inventory_service.download_invoice_attachment_cafe(
         invoice_id, principal=principal
     )
-    return Response(
-        content=content,
-        media_type=content_type,
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return private_file_response(download)
 
 
 # ---------------------------------------------------------------------------
@@ -567,9 +566,14 @@ async def upload_portal_invoice_attachment(
     file: UploadFile = File(...),
     principal: AuthPrincipal = Depends(get_current_principal),
 ) -> SupplierInvoiceResponse:
-    data = await file.read()
+    data = await file.read(MAX_INVOICE_DOCUMENT_BYTES + 1)
     return await supplier_portal_service.upload_portal_invoice_attachment(
-        supplier_id, invoice_id, data=data, filename=file.filename, principal=principal
+        supplier_id,
+        invoice_id,
+        data=data,
+        filename=file.filename,
+        declared_content_type=file.content_type,
+        principal=principal,
     )
 
 
@@ -579,21 +583,10 @@ async def download_portal_invoice_attachment(
     invoice_id: uuid.UUID,
     principal: AuthPrincipal = Depends(get_current_principal),
 ) -> Response:
-    (
-        content,
-        content_type,
-        filename,
-    ) = await supplier_portal_service.download_portal_invoice_attachment(
+    download = await supplier_portal_service.download_portal_invoice_attachment(
         supplier_id, invoice_id, principal=principal
     )
-    return Response(
-        content=content,
-        media_type=content_type,
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return private_file_response(download)
 
 
 @router.get(

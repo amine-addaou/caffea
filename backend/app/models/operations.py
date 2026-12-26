@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -155,6 +156,15 @@ class Order(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("organization_id", "order_number", name="uq_orders_org_number"),
         Index("ix_orders_org_status_created", "organization_id", "status", "created_at"),
+        Index(
+            "uq_orders_pos_sale_ref",
+            "organization_id",
+            "branch_id",
+            "pos_register_ref",
+            "pos_external_sale_id",
+            unique=True,
+            postgresql_where=text("pos_external_sale_id IS NOT NULL"),
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -187,6 +197,9 @@ class Order(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin):
     order_number: Mapped[str] = mapped_column(String(40), nullable=False)
     order_mode: Mapped[str] = mapped_column(String(24), nullable=False, default="dine_in")
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="qr_menu")
+    pos_register_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pos_external_sale_id: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    pos_import_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     payment_method: Mapped[str] = mapped_column(
         String(32), nullable=False, default="pay_at_counter"

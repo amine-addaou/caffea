@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     step_up_ttl_minutes: int = Field(default=5, ge=1, le=30)
     max_request_body_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
 
+    # Private binaries. The local backend keeps existing development installations usable.
+    private_storage_backend: Literal["local", "r2"] = "local"
+    r2_account_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{32}$")
+    r2_bucket_name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+    r2_access_key_id: SecretStr | None = None
+    r2_secret_access_key: SecretStr | None = None
+    r2_signed_url_ttl_seconds: int = Field(default=300, ge=300, le=600)
+
     # Perimeter allowlists
     backend_cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
@@ -110,6 +118,25 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("EMAIL_REPLY_TO", "MAIL_REPLY_TO"),
     )
 
+    whatsapp_graph_version: str = Field(default="v27.0", pattern=r"^v[0-9]+\.[0-9]+$")
+    whatsapp_business_account_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+    whatsapp_phone_number_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+    whatsapp_access_token: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("WHATSAPP_ACCESS_TOKEN", "WHATSAPP_CLOUD_API_TOKEN"),
+    )
+    whatsapp_app_secret: SecretStr | None = None
+    whatsapp_verify_token: SecretStr | None = None
+    whatsapp_daily_report_template: str | None = Field(
+        default=None, pattern=r"^[a-z0-9_]{1,512}$"
+    )
+    whatsapp_critical_stock_template: str | None = Field(
+        default=None, pattern=r"^[a-z0-9_]{1,512}$"
+    )
+    whatsapp_purchase_approval_template: str | None = Field(
+        default=None, pattern=r"^[a-z0-9_]{1,512}$"
+    )
+
     # Provider-independent AI Gateway (zero external keys required in deterministic_local mode)
     ai_gateway_provider: Literal["deterministic_local", "openai_compatible", "gemini"] = (
         "deterministic_local"
@@ -146,6 +173,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _enforce_production_security_invariants(self) -> Settings:
+        if self.private_storage_backend == "r2" and not self.r2_is_configured:
+            raise ValueError("The R2 storage backend requires the account, bucket and credentials.")
         if self.app_env in ("staging", "production"):
             raw_secret = self.secret_key.get_secret_value()
             if "CHANGE_ME" in raw_secret or len(raw_secret) < 32:
@@ -173,6 +202,17 @@ class Settings(BaseSettings):
     def __repr__(self) -> str:
         raw = super().__repr__()
         return _URL_CREDENTIALS_RE.sub(r"\1[REDACTED]@", raw)
+
+    @property
+    def r2_is_configured(self) -> bool:
+        return bool(
+            self.r2_account_id
+            and self.r2_bucket_name
+            and self.r2_access_key_id
+            and self.r2_access_key_id.get_secret_value().strip()
+            and self.r2_secret_access_key
+            and self.r2_secret_access_key.get_secret_value().strip()
+        )
 
     @property
     def is_production(self) -> bool:

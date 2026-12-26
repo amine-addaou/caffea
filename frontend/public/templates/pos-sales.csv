@@ -1,0 +1,1 @@
+sale_id,line_id,sold_at,currency,payment_method,payment_status,order_mode,product_name,quantity,unit_price_excl_tax,tax_amount,total_amount

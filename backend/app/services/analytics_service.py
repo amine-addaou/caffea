@@ -9,11 +9,13 @@ from __future__ import annotations
 import csv
 import io
 import uuid
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import AuthPrincipal
@@ -689,7 +691,10 @@ async def get_branch_comparison(
 
 
 async def generate_and_persist_report(
-    payload: BusinessReportCreateRequest, *, principal: AuthPrincipal
+    payload: BusinessReportCreateRequest,
+    *,
+    principal: AuthPrincipal,
+    session: AsyncSession | None = None,
 ) -> BusinessReportResponse:
     """Generate and persist a deterministic point-in-time report snapshot."""
     assert principal.organization_id is not None
@@ -744,7 +749,11 @@ async def generate_and_persist_report(
         f"({prov.period_start.isoformat()} -> {prov.period_end.isoformat()})"
     )
 
-    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+    async with (
+        nullcontext(session)
+        if session is not None
+        else tenant_scoped_session(principal.organization_id, user_id=principal.user_id)
+    ) as db:
         rep = BusinessReport(
             organization_id=principal.organization_id,
             branch_id=payload.branch_id,

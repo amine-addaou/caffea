@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -167,6 +168,14 @@ class NotificationPreference(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, Timest
         ],
     )
     opted_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    whatsapp_opt_in_phone: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    @property
+    def whatsapp_opted_in(self) -> bool:
+        return (
+            self.whatsapp_opt_in_phone is not None
+            and self.channels.get("whatsapp_business") is True
+        )
 
 
 class Notification(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
@@ -175,6 +184,13 @@ class Notification(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
     __tablename__ = "notifications"
     __table_args__ = (
         Index("ix_notifications_org_user_read", "organization_id", "recipient_user_id", "is_read"),
+        Index(
+            "ix_notifications_whatsapp_outbox",
+            "organization_id",
+            "delivery_status",
+            "created_at",
+            postgresql_where=text("channel = 'whatsapp_business'"),
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -198,6 +214,11 @@ class Notification(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
     severity: Mapped[str] = mapped_column(String(16), nullable=False, default="info")
     channel: Mapped[str] = mapped_column(String(24), nullable=False, default="in_app")
     delivery_status: Mapped[str] = mapped_column(String(32), nullable=False, default="delivered")
+    whatsapp_template: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    whatsapp_provider_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    whatsapp_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(180), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     locale: Mapped[str] = mapped_column(String(8), nullable=False, default="fr")

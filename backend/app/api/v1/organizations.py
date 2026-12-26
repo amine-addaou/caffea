@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 
 from app.api.dependencies import (
     AuthPrincipal,
     get_current_principal,
     require_permission,
 )
+from app.api.private_files import private_file_response
 from app.schemas.phase2 import (
     AuditLogResponse,
     BranchCreateRequest,
@@ -22,6 +23,7 @@ from app.schemas.phase2 import (
     RoleResponse,
     UpdateOrganizationRequest,
 )
+from app.security.file_storage import MAX_EMPLOYEE_PHOTO_BYTES
 from app.services import organization_service
 
 router = APIRouter(tags=["organizations_and_rbac"])
@@ -52,6 +54,27 @@ async def update_current_organization(
     principal: AuthPrincipal = Depends(require_permission("org.settings.manage")),
 ) -> OrganizationResponse:
     return await organization_service.update_current_organization(payload, principal=principal)
+
+
+@router.put("/organizations/current/logo", response_model=OrganizationResponse)
+async def upload_private_logo(
+    file: UploadFile = File(...),
+    principal: AuthPrincipal = Depends(require_permission("org.settings.manage")),
+) -> OrganizationResponse:
+    return await organization_service.upload_private_organization_logo(
+        data=await file.read(MAX_EMPLOYEE_PHOTO_BYTES + 1),
+        filename=file.filename,
+        declared_content_type=file.content_type,
+        principal=principal,
+    )
+
+
+@router.get("/organizations/current/logo")
+async def download_private_logo(
+    principal: AuthPrincipal = Depends(require_permission("org.read")),
+) -> Response:
+    download = await organization_service.download_private_organization_logo(principal)
+    return private_file_response(download)
 
 
 @router.put("/organizations/current/onboarding", response_model=OrganizationResponse)

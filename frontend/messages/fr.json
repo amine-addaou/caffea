@@ -503,6 +503,21 @@
     },
     "openPublicMenu": "Voir la Carte Client",
     "importCsv": "Importer CSV",
+    "posImport": {
+      "title": "Import des ventes de caisse",
+      "description": "Importez uniquement les tickets déjà encaissés. Utilisez la même référence de caisse à chaque export.",
+      "branch": "Site",
+      "register": "Référence de la caisse",
+      "file": "Fichier CSV",
+      "preview": "Vérifier le fichier",
+      "importReady": "Importer les tickets valides ({count})",
+      "template": "Télécharger le modèle CSV",
+      "working": "Traitement du fichier en cours…",
+      "failure": "Impossible de traiter cet export de caisse.",
+      "previewResult": "{count} à importer · {duplicates} doublons · {rejected} rejetés",
+      "importResult": "{count} importés · {duplicates} doublons ignorés · {rejected} rejetés",
+      "rowError": "Ligne {row} · Ticket {sale} · {detail}"
+    },
     "publicMenu": {
       "allCategories": "Toute la carte",
       "addToOrder": "Ajouter",
@@ -589,7 +604,23 @@
     "dryRun": "Tester sans envoyer",
     "runLive": "Lancer maintenant",
     "approve": "Valider",
-    "reject": "Refuser"
+    "reject": "Refuser",
+    "retry": "Relancer",
+    "retrying": "Relance en cours…",
+    "retrySucceeded": "L’exécution relancée a réussi.",
+    "retryFailed": "La relance a échoué.",
+    "whatsappConsent": "J’accepte de recevoir les alertes CAFFÉA par WhatsApp sur le numéro international de mon compte.",
+    "whatsappTemplates": {
+      "daily_report": "Notifier le rapport quotidien par WhatsApp",
+      "critical_stock": "Envoyer l’alerte de stock critique par WhatsApp",
+      "purchase_approval": "Notifier la demande d’approbation d’achat par WhatsApp"
+    },
+    "retryBlocked": {
+      "outside_branch": "Vous n’avez pas accès à la relance pour ce site.",
+      "not_failed": "Cette exécution ne peut plus être relancée.",
+      "workflow_inactive": "Réactivez le workflow pour relancer cette exécution.",
+      "unsafe_action": "Cette action ne peut pas être répétée sans risque de doublon."
+    }
   },
   "customers": {
     "eyebrow": "FIDÉLITÉ & RELATION CLIENT",

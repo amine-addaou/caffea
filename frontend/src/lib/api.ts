@@ -184,7 +184,8 @@ async function apiRequest<T>(
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
-  if (options.body && !headers.has("Content-Type")) {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
@@ -776,6 +777,29 @@ export async function importProductsCsv(file: File): Promise<CsvImportReport> {
     throw new ApiClientError(response.status, problem);
   }
   return (await response.json()) as CsvImportReport;
+}
+
+export interface PosSalesImportReport {
+  dry_run: boolean;
+  ready: number;
+  imported: number;
+  duplicates: number;
+  rejected: number;
+  errors: { row: number; sale_id: string; detail: string }[];
+}
+
+export function importPosSalesCsv(
+  file: File,
+  branchId: string,
+  registerRef: string,
+  dryRun: boolean
+) {
+  const form = new FormData();
+  form.set("file", file);
+  form.set("branch_id", branchId);
+  form.set("register_ref", registerRef);
+  form.set("dry_run", String(dryRun));
+  return apiRequest<PosSalesImportReport>("/pos/sales/import", { method: "POST", body: form });
 }
 
 export const fetchTables = (signal?: AbortSignal) =>
@@ -1964,6 +1988,7 @@ export interface WorkflowExecutionData {
   completed_at: string | null;
   created_at: string;
   deduplicated: boolean;
+  retry_block_reason?: "outside_branch" | "not_failed" | "workflow_inactive" | "unsafe_action" | null;
 }
 
 export interface NotificationPreferenceData {
@@ -1976,6 +2001,7 @@ export interface NotificationPreferenceData {
   quiet_hours_end: string | null;
   categories: string[];
   opted_out: boolean;
+  whatsapp_opted_in: boolean;
 }
 
 export interface NotificationData {
@@ -2037,6 +2063,12 @@ export const triggerWorkflow = (
 export const fetchWorkflowExecutions = (signal?: AbortSignal) =>
   apiRequest<WorkflowExecutionData[]>("/automations/executions", { signal });
 
+export const retryWorkflowExecution = (executionId: string, expectedAttemptCount: number) =>
+  apiRequest<WorkflowExecutionData>(`/automations/executions/${executionId}/retry`, {
+    method: "POST",
+    body: JSON.stringify({ expected_attempt_count: expectedAttemptCount }),
+  });
+
 export const decideWorkflowExecution = (
   executionId: string,
   decision: "approve" | "reject"
@@ -2058,6 +2090,7 @@ export const updateNotificationPreferences = (
     quiet_hours_start: string | null;
     quiet_hours_end: string | null;
     opted_out: boolean;
+    whatsapp_opt_in: boolean;
   }>
 ) =>
   apiRequest<NotificationPreferenceData>("/notifications/preferences", {

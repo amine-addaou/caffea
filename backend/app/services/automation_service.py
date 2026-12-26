@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from contextlib import suppress
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,6 +18,7 @@ from app.api.dependencies import AuthPrincipal
 from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError
 from app.database.session import db_session, tenant_scoped_session
+from app.integrations import whatsapp_cloud
 from app.models.automation import (
     AutomationExecution,
     AutomationWorkflow,
@@ -22,7 +26,7 @@ from app.models.automation import (
     NotificationPreference,
 )
 from app.models.identity import User
-from app.models.tenant import Branch, OrganizationMembership, Role, RolePermission
+from app.models.tenant import Branch, Organization, OrganizationMembership, Role, RolePermission
 from app.models.vision import CameraDevice
 from app.models.workforce_equipment import EquipmentAsset, WorkforceTask
 from app.schemas.phase7 import BusinessReportCreateRequest
@@ -44,16 +48,61 @@ from app.services.email_service import resolve_email_provider, send_notification
 
 SEVERITY_RANK: dict[str, int] = {"info": 1, "warning": 2, "critical": 3}
 APPROVAL_MANDATORY_ACTIONS: frozenset[str] = frozenset({"draft_purchase_order", "request_approval"})
+DEFAULT_BRIEFING_TIME = time(8)
+DIGEST_PENDING = "pending_digest"
+HIDDEN_NOTIFICATION_STATUSES = (
+    DIGEST_PENDING,
+    "included_in_digest",
+    "suppressed_digest",
+    "suppressed_opted_out",
+    "suppressed_severity",
+    "suppressed_category",
+    "suppressed_quiet_hours",
+    "suppressed_whatsapp_consent",
+    "suppressed_whatsapp_template",
+    "suppressed_whatsapp_recipient",
+)
+DIGEST_COPY = {
+    "fr": ("Récapitulatif des alertes ({count})", "Et {count} autres alertes."),
+    "en": ("Alert digest ({count})", "And {count} more alerts."),
+    "ar": ("ملخص التنبيهات ({count})", "و{count} تنبيهات أخرى."),
+    "ary": ("ملخص التنبيهات ({count})", "و{count} تنبيهات خرين."),
+}
+logger = logging.getLogger(__name__)
 
 
-def _in_quiet_hours(now_utc: datetime, start_hhmm: str | None, end_hhmm: str | None) -> bool:
+def _organization_timezone(tz_name: str, organization_id: uuid.UUID) -> tzinfo:
+    try:
+        return ZoneInfo(tz_name)
+    except (ValueError, ZoneInfoNotFoundError):
+        logger.warning(
+            "Invalid automation timezone for organization %s; using UTC", organization_id
+        )
+        return UTC
+
+
+def _in_quiet_hours(now_local: datetime, start_hhmm: str | None, end_hhmm: str | None) -> bool:
     if not start_hhmm or not end_hhmm:
         return False
-    cur = now_utc.strftime("%H:%M")
+    cur = now_local.strftime("%H:%M")
     if start_hhmm <= end_hhmm:
-        return start_hhmm <= cur <= end_hhmm
+        return start_hhmm <= cur < end_hhmm
     # Overnight window (e.g. 22:00 -> 07:00)
-    return cur >= start_hhmm or cur <= end_hhmm
+    return cur >= start_hhmm or cur < end_hhmm
+
+
+def _noncritical_suppression(
+    pref: NotificationPreference, *, category: str, severity: str
+) -> str | None:
+    if severity == "critical":
+        return None
+    if pref.opted_out:
+        return "suppressed_opted_out"
+    if SEVERITY_RANK.get(severity, 1) < SEVERITY_RANK.get(pref.min_severity, 1):
+        return "suppressed_severity"
+    if category not in pref.categories:
+        return "suppressed_category"
+    return None
 
 
 def _evaluate_conditions(
@@ -140,6 +189,7 @@ async def _create_notification_row(
     body: str,
     is_confidential: bool,
     resource_route: str | None,
+    whatsapp_template: whatsapp_cloud.TemplateKind | None = None,
 ) -> Notification:
     """Enforce recipient authorization, quiet hours, severity, opt-out & honest delivery."""
     if is_confidential and not await _recipient_authorized_for_confidential(
@@ -151,17 +201,21 @@ async def _create_notification_row(
 
     pref = await _get_or_create_pref(db, organization_id=organization_id, user_id=recipient_user_id)
     now = datetime.now(UTC)
+    delivery_status = _noncritical_suppression(pref, category=category, severity=severity)
+    if delivery_status is None and severity != "critical":
+        if pref.frequency in {"hourly_digest", "daily_digest"}:
+            delivery_status = DIGEST_PENDING
+        elif pref.quiet_hours_start and pref.quiet_hours_end:
+            tz_name = (
+                await db.execute(
+                    select(Organization.timezone).where(Organization.id == organization_id)
+                )
+            ).scalar_one()
+            local_now = now.astimezone(_organization_timezone(tz_name, organization_id))
+            if _in_quiet_hours(local_now, pref.quiet_hours_start, pref.quiet_hours_end):
+                delivery_status = "suppressed_quiet_hours"
 
-    delivery_status = "delivered"
-    if pref.opted_out and severity != "critical":
-        delivery_status = "suppressed_opted_out"
-    elif SEVERITY_RANK.get(severity, 1) < SEVERITY_RANK.get(pref.min_severity, 1):
-        delivery_status = "suppressed_severity"
-    elif severity != "critical" and _in_quiet_hours(
-        now, pref.quiet_hours_start, pref.quiet_hours_end
-    ):
-        delivery_status = "suppressed_quiet_hours"
-    elif channel == "email":
+    if delivery_status is None and channel == "email":
         settings = get_settings()
         if resolve_email_provider(settings) == "disabled":
             delivery_status = "queued_external_unconfigured"
@@ -182,9 +236,19 @@ async def _create_notification_row(
                 delivery_status = "delivered" if email_res == "sent" else "failed"
             else:
                 delivery_status = "failed"
-    elif channel != "in_app":
-        # External channels (WhatsApp Business Cloud API, SMS, push) require approved
-        # external provider credentials and must never pretend live external delivery without them.
+    elif delivery_status is None and channel == "whatsapp_business":
+        settings = get_settings()
+        if not whatsapp_cloud.is_configured(settings):
+            delivery_status = "queued_external_unconfigured"
+        elif pref.opted_out or not pref.whatsapp_opted_in:
+            delivery_status = "suppressed_whatsapp_consent"
+        elif whatsapp_template is None or not whatsapp_cloud.template_name(
+            settings, whatsapp_template
+        ):
+            delivery_status = "suppressed_whatsapp_template"
+        else:
+            delivery_status = "whatsapp_pending"
+    elif delivery_status is None and channel != "in_app":
         delivery_status = "queued_external_unconfigured"
 
     notif = Notification(
@@ -194,7 +258,8 @@ async def _create_notification_row(
         category=category,
         severity=severity,
         channel=channel,
-        delivery_status=delivery_status,
+        delivery_status=delivery_status or "delivered",
+        whatsapp_template=whatsapp_template,
         title=title.strip()[:180],
         body=body.strip()[:2000],
         locale=pref.language,
@@ -204,6 +269,101 @@ async def _create_notification_row(
     db.add(notif)
     await db.flush()
     return notif
+
+
+def _whatsapp_workflow_template(
+    workflow: AutomationWorkflow, severity: str
+) -> whatsapp_cloud.TemplateKind | None:
+    configured = workflow.action_config.get("whatsapp_template")
+    if (
+        workflow.trigger_type == "low_inventory"
+        and severity == "critical"
+        and configured == "critical_stock"
+    ):
+        return "critical_stock"
+    return None
+
+
+def _branch_for_notification(
+    workflow: AutomationWorkflow, trigger_payload: dict[str, Any]
+) -> uuid.UUID | None:
+    branch = trigger_payload.get("branch_id")
+    if workflow.branch_id is None and isinstance(branch, str):
+        with suppress(ValueError):
+            return uuid.UUID(branch)
+    return workflow.branch_id
+
+
+def _can_receive_whatsapp_branch(
+    membership: OrganizationMembership, branch_id: uuid.UUID | None
+) -> bool:
+    return membership.all_branches or (
+        branch_id is not None
+        and any(scope.branch_id == branch_id for scope in membership.branch_scopes)
+    )
+
+
+async def _queue_whatsapp_purchase_approval(
+    db: AsyncSession, *, workflow: AutomationWorkflow, execution: AutomationExecution
+) -> None:
+    if (
+        workflow.trigger_type != "low_inventory"
+        or workflow.action_type not in APPROVAL_MANDATORY_ACTIONS
+        or workflow.action_config.get("channel") != "whatsapp_business"
+        or workflow.action_config.get("whatsapp_template") != "purchase_approval"
+    ):
+        return
+    await _queue_whatsapp_owner_template(
+        db,
+        organization_id=execution.organization_id,
+        branch_id=execution.branch_id,
+        kind="purchase_approval",
+    )
+
+
+async def _queue_whatsapp_owner_template(
+    db: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    branch_id: uuid.UUID | None,
+    kind: whatsapp_cloud.TemplateKind,
+) -> None:
+    if not whatsapp_cloud.is_configured(get_settings()):
+        return
+    daily = kind == "daily_report"
+    owners = (
+        await db.scalars(
+            select(OrganizationMembership)
+            .join(Role, Role.id == OrganizationMembership.role_id)
+            .options(selectinload(OrganizationMembership.branch_scopes))
+            .where(
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.status == "active",
+                Role.slug == "owner",
+            )
+        )
+    ).all()
+    for owner in owners:
+        if not _can_receive_whatsapp_branch(owner, branch_id):
+            continue
+        await _create_notification_row(
+            db,
+            organization_id=organization_id,
+            recipient_user_id=owner.user_id,
+            branch_id=branch_id,
+            category="reports" if daily else "procurement",
+            severity="info" if daily else "warning",
+            channel="whatsapp_business",
+            title="Rapport quotidien disponible" if daily else "Achat en attente d'approbation",
+            body=(
+                "Retrouvez le rapport dans CAFFÉA."
+                if daily
+                else "Consultez la demande dans CAFFÉA."
+            ),
+            is_confidential=False,
+            resource_route="/analytics" if daily else "/automations",
+            whatsapp_template=kind,
+        )
 
 
 async def _execute_workflow_action(
@@ -218,20 +378,58 @@ async def _execute_workflow_action(
     cfg = workflow.action_config
 
     if workflow.action_type in ("notify_owner", "request_approval"):
-        # Notify all active owners/admins in this organization
+        channel = str(cfg.get("channel", "in_app"))
+        if workflow.action_type == "request_approval" and channel == "whatsapp_business":
+            # The pending-approval transition owns the WhatsApp notice.
+            channel = "in_app"
+        branch_id = _branch_for_notification(workflow, trigger_payload)
         stmt = (
             select(OrganizationMembership)
             .options(selectinload(OrganizationMembership.role))
-            .where(OrganizationMembership.status == "active")
+            .where(
+                OrganizationMembership.organization_id == principal.organization_id,
+                OrganizationMembership.status == "active",
+            )
         )
+        employee_action = workflow.trigger_type == "employee_action"
+        if employee_action or channel == "whatsapp_business":
+            stmt = stmt.options(selectinload(OrganizationMembership.branch_scopes))
         members = (await db.execute(stmt)).scalars().all()
-        owner_ids = [m.user_id for m in members if m.role.slug in ("owner", "general_manager")]
-        if not owner_ids:
-            owner_ids = [principal.user_id]
+        if employee_action:
+            branch_id = trigger_payload.get("branch_id")
+            actor_user_id = trigger_payload.get("actor_user_id", str(principal.user_id))
+            owner_ids = [
+                member.user_id
+                for member in members
+                if member.role.slug == "owner"
+                and str(member.user_id) != actor_user_id
+                and (
+                    member.all_branches
+                    or any(str(scope.branch_id) == branch_id for scope in member.branch_scopes)
+                )
+            ]
+        else:
+            owner_ids = [
+                m.user_id for m in members if m.role.slug in ("owner", "general_manager")
+            ] or [principal.user_id]
+        if channel == "whatsapp_business":
+            allowed_ids = {
+                m.user_id
+                for m in members
+                if m.role.slug in ("owner", "general_manager")
+                and _can_receive_whatsapp_branch(m, branch_id)
+            }
+            owner_ids = [user_id for user_id in owner_ids if user_id in allowed_ids]
         created_ids: list[str] = []
+        delivery_failed = False
         severity = str(cfg.get("severity", trigger_payload.get("severity", "warning")))
-        channel = str(cfg.get("channel", "in_app"))
         title = str(cfg.get("title", f"Automation: {workflow.name}"))
+        if (
+            workflow.trigger_type == "new_order"
+            and trigger_payload.get("source") == "staff_pos"
+            and title == "Nouvelle commande QR reçue"
+        ):
+            title = "Nouvelle commande au comptoir"
         body = str(
             cfg.get(
                 "body",
@@ -243,7 +441,7 @@ async def _execute_workflow_action(
                 db,
                 organization_id=principal.organization_id,
                 recipient_user_id=uid,
-                branch_id=workflow.branch_id,
+                branch_id=branch_id if channel == "whatsapp_business" else workflow.branch_id,
                 category=str(cfg.get("category", "automation")),
                 severity=severity,
                 channel=channel,
@@ -251,9 +449,18 @@ async def _execute_workflow_action(
                 body=body,
                 is_confidential=bool(cfg.get("is_confidential", False)),
                 resource_route=str(cfg.get("resource_route", "/automations")),
+                whatsapp_template=(
+                    _whatsapp_workflow_template(workflow, severity)
+                    if channel == "whatsapp_business"
+                    else None
+                ),
             )
             created_ids.append(str(row.id))
-        return {"action": workflow.action_type, "notification_ids": created_ids}
+            delivery_failed |= row.delivery_status == "failed"
+        result: dict[str, Any] = {"action": workflow.action_type, "notification_ids": created_ids}
+        if delivery_failed:
+            result["delivery_failed"] = True
+        return result
 
     if workflow.action_type == "create_task":
         target_branch_id = workflow.branch_id
@@ -292,15 +499,34 @@ async def _execute_workflow_action(
         }
 
     if workflow.action_type == "generate_report":
+        report_date = None
+        scheduled_date = trigger_payload.get("date")
+        if workflow.trigger_type == "scheduled" and isinstance(scheduled_date, str):
+            with suppress(ValueError):
+                report_date = date.fromisoformat(scheduled_date)
         rep = await analytics_service.generate_and_persist_report(
             BusinessReportCreateRequest(
                 report_type="operational_summary",
                 title=str(cfg.get("report_title", f"Automated Report: {workflow.name}"))[:180],
-                period_preset="today",
+                period_preset="custom" if report_date is not None else "today",
+                start_date=report_date,
+                end_date=report_date,
                 branch_id=workflow.branch_id,
             ),
             principal=principal,
+            session=db,
         )
+        if (
+            workflow.trigger_type == "scheduled"
+            and cfg.get("channel") == "whatsapp_business"
+            and cfg.get("whatsapp_template") == "daily_report"
+        ):
+            await _queue_whatsapp_owner_template(
+                db,
+                organization_id=principal.organization_id,
+                branch_id=workflow.branch_id,
+                kind="daily_report",
+            )
         return {"action": "generate_report", "report_id": str(rep.id)}
 
     # draft_purchase_order: creates a high-priority approval notification linking to Inventory
@@ -511,6 +737,7 @@ async def trigger_workflow(
             )
             db.add(exec_row)
             await db.flush()
+            await _queue_whatsapp_purchase_approval(db, workflow=wf, execution=exec_row)
             return WorkflowExecutionResponse.model_validate(exec_row)
 
         result_data = await _execute_workflow_action(
@@ -604,11 +831,106 @@ async def list_executions(
     principal: AuthPrincipal, *, workflow_id: uuid.UUID | None = None
 ) -> list[WorkflowExecutionResponse]:
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        stmt = select(AutomationExecution).order_by(AutomationExecution.created_at.desc())
+        stmt = (
+            select(AutomationExecution, AutomationWorkflow)
+            .join(AutomationWorkflow, AutomationWorkflow.id == AutomationExecution.workflow_id)
+            .order_by(AutomationExecution.created_at.desc())
+        )
         if workflow_id is not None:
             stmt = stmt.where(AutomationExecution.workflow_id == workflow_id)
-        rows = (await db.execute(stmt.limit(80))).scalars().all()
-        return [WorkflowExecutionResponse.model_validate(r) for r in rows]
+        rows = (await db.execute(stmt.limit(80))).all()
+        return [_execution_response(execution, workflow, principal) for execution, workflow in rows]
+
+
+def _retry_block_reason(
+    execution: AutomationExecution, workflow: AutomationWorkflow, principal: AuthPrincipal
+) -> str | None:
+    if not principal.all_branches and (
+        workflow.branch_id not in principal.allowed_branch_ids
+        or (
+            execution.branch_id is not None
+            and execution.branch_id not in principal.allowed_branch_ids
+        )
+    ):
+        return "outside_branch"
+    if execution.status != "failed" or execution.mode != "live":
+        return "not_failed"
+    if workflow.status != "active":
+        return "workflow_inactive"
+    if (
+        execution.action_result.get("retryable") is not True
+        or not _allows_automatic_retry(workflow)
+    ):
+        return "unsafe_action"
+    return None
+
+
+def _execution_response(
+    execution: AutomationExecution, workflow: AutomationWorkflow, principal: AuthPrincipal
+) -> WorkflowExecutionResponse:
+    response = WorkflowExecutionResponse.model_validate(execution)
+    if execution.status == "failed":
+        response.retry_block_reason = _retry_block_reason(execution, workflow, principal)
+    return response
+
+
+async def retry_execution(
+    execution_id: uuid.UUID, *, expected_attempt_count: int, principal: AuthPrincipal
+) -> WorkflowExecutionResponse:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        row = (
+            await db.execute(
+                select(AutomationExecution, AutomationWorkflow)
+                .join(AutomationWorkflow, AutomationWorkflow.id == AutomationExecution.workflow_id)
+                .where(
+                    AutomationExecution.organization_id == principal.organization_id,
+                    AutomationExecution.id == execution_id,
+                )
+                .with_for_update(of=AutomationExecution)
+            )
+        ).one_or_none()
+        if row is None:
+            raise AppError(
+                code="execution_not_found",
+                title="Execution Not Found",
+                detail="Automation execution does not exist in your organization.",
+                status_code=404,
+            )
+        execution, workflow = row
+        blocked = _retry_block_reason(execution, workflow, principal)
+        if blocked == "outside_branch":
+            raise ForbiddenError("You cannot retry this execution for its branch.")
+        if blocked is not None or execution.attempt_count != expected_attempt_count:
+            detail = {
+                "not_failed": "Only failed live executions can be retried.",
+                "workflow_inactive": "Activate the workflow before retrying.",
+                "unsafe_action": "The previous action cannot be safely replayed.",
+            }.get(blocked or "", "Another attempt has already started. Refresh the execution.")
+            raise AppError(
+                code="execution_retry_conflict",
+                title="Execution Cannot Be Retried",
+                detail=detail,
+                status_code=409,
+            )
+        already_alerted = execution.action_result.get("failure_alerted") is True
+        execution.attempt_count += 1
+        await _attempt_automated_execution(
+            db, execution=execution, workflow=workflow, principal=principal, now=datetime.now(UTC)
+        )
+        if already_alerted and execution.status == "failed":
+            execution.action_result = {**execution.action_result, "failure_alerted": True}
+        await record_audit_event(
+            db,
+            action="automation.execution_retried",
+            resource_type="automation_execution",
+            resource_id=str(execution.id),
+            organization_id=principal.organization_id,
+            branch_id=execution.branch_id,
+            actor_user_id=principal.user_id,
+            details={"attempt_count": execution.attempt_count, "status": execution.status},
+        )
+        return _execution_response(execution, workflow, principal)
 
 
 # ---------------------------------------------------------------------------
@@ -624,7 +946,13 @@ async def get_my_notification_preferences(
         pref = await _get_or_create_pref(
             db, organization_id=principal.organization_id, user_id=principal.user_id
         )
-        return NotificationPreferenceResponse.model_validate(pref)
+        response = NotificationPreferenceResponse.model_validate(pref)
+        if response.whatsapp_opted_in:
+            phone = await db.scalar(select(User.phone_number).where(User.id == principal.user_id))
+            response.whatsapp_opted_in = (
+                whatsapp_cloud.normalized_phone(phone) == pref.whatsapp_opt_in_phone
+            )
+        return response
 
 
 async def update_my_notification_preferences(
@@ -632,12 +960,35 @@ async def update_my_notification_preferences(
 ) -> NotificationPreferenceResponse:
     assert principal.organization_id is not None
     updates = payload.model_dump(exclude_unset=True)
+    whatsapp_consent = updates.pop("whatsapp_opt_in", None)
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         pref = await _get_or_create_pref(
             db, organization_id=principal.organization_id, user_id=principal.user_id
         )
         for k, v in updates.items():
+            if k == "channels" and v is None:
+                continue
             setattr(pref, k, v)
+        if whatsapp_consent is True:
+            phone = await db.scalar(
+                select(User.phone_number).where(
+                    User.id == principal.user_id, User.is_active.is_(True)
+                )
+            )
+            normalized = whatsapp_cloud.normalized_phone(phone)
+            if normalized is None:
+                raise AppError(
+                    code="whatsapp_phone_required",
+                    title="WhatsApp Phone Required",
+                    detail="Set your account phone number in international +country code format.",
+                    status_code=422,
+                )
+            pref.whatsapp_opt_in_phone = normalized
+            pref.channels = {**pref.channels, "whatsapp_business": True}
+        elif whatsapp_consent is False or pref.channels.get("whatsapp_business") is not True:
+            pref.whatsapp_opt_in_phone = None
+            if whatsapp_consent is False:
+                pref.channels = {**pref.channels, "whatsapp_business": False}
         await db.flush()
         return NotificationPreferenceResponse.model_validate(pref)
 
@@ -683,7 +1034,10 @@ async def list_my_notifications(principal: AuthPrincipal) -> list[NotificationRe
             (
                 await db.execute(
                     select(Notification)
-                    .where(Notification.recipient_user_id == principal.user_id)
+                    .where(
+                        Notification.recipient_user_id == principal.user_id,
+                        Notification.delivery_status.not_in(HIDDEN_NOTIFICATION_STATUSES),
+                    )
                     .order_by(Notification.created_at.desc())
                     .limit(60)
                 )
@@ -703,6 +1057,7 @@ async def mark_notification_read(
                 select(Notification).where(
                     Notification.id == notification_id,
                     Notification.recipient_user_id == principal.user_id,
+                    Notification.delivery_status.not_in(HIDDEN_NOTIFICATION_STATUSES),
                 )
             )
         ).scalar_one_or_none()
@@ -742,9 +1097,27 @@ def _build_architecture_workflow_blueprints(
             "trigger_type": "scheduled",
             "conditions": {},
             "action_type": "generate_report",
-            "action_config": {"report_title": "Briefing Quotidien Automatique 24/7"},
+            "action_config": {
+                "report_title": "Briefing Quotidien Automatique 24/7",
+                "local_time": "08:00",
+            },
             "requires_approval": False,
-        }
+        },
+        {
+            "name": "Suivi des actions sur les employés",
+            "description": "Alerte les autres propriétaires autorisés du café.",
+            "trigger_type": "employee_action",
+            "conditions": {},
+            "action_type": "notify_owner",
+            "action_config": {
+                "category": "automation",
+                "severity": "warning",
+                "channel": "in_app",
+                "title": "Accès employé modifié",
+                "resource_route": "/employees",
+            },
+            "requires_approval": False,
+        },
     ]
 
     if enabled_modules.get("inventory", True):
@@ -914,49 +1287,9 @@ async def provision_architecture_workflows(
     return created
 
 
-async def emit_business_event(
-    db: AsyncSession,
-    *,
-    organization_id: uuid.UUID,
-    trigger_type: str,
-    idempotency_key: str,
-    trigger_payload: dict[str, Any],
-    branch_id: uuid.UUID | None = None,
-    actor_user_id: uuid.UUID | None = None,
-) -> int:
-    """Evaluate & execute matching active workflows inside the active tenant RLS transaction."""
-    workflows = (
-        (
-            await db.execute(
-                select(AutomationWorkflow).where(
-                    AutomationWorkflow.trigger_type == trigger_type,
-                    AutomationWorkflow.status == "active",
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not workflows:
-        return 0
-
-    # Resolve acting principal inside tenant scope (prefer caller or active org owner)
-    resolved_user_id = actor_user_id
-    if resolved_user_id is None:
-        owner_member = (
-            await db.execute(
-                select(OrganizationMembership)
-                .options(selectinload(OrganizationMembership.role))
-                .where(OrganizationMembership.status == "active")
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if owner_member is None:
-            return 0
-        resolved_user_id = owner_member.user_id
-
-    system_principal = AuthPrincipal(
-        user_id=resolved_user_id,
+def _automation_principal(organization_id: uuid.UUID, user_id: uuid.UUID) -> AuthPrincipal:
+    return AuthPrincipal(
+        user_id=user_id,
         session_id=uuid.uuid4(),
         email="scheduler@caffea.internal",
         full_name="CAFFÉA 24/7 Automation Engine",
@@ -980,13 +1313,122 @@ async def emit_business_event(
         user_agent="caffea-automation-engine/24x7",
     )
 
+
+def _briefing_time(workflow: AutomationWorkflow) -> time:
+    value = workflow.action_config.get("local_time")
+    if isinstance(value, str) and len(value) == 5 and value[2] == ":":
+        try:
+            return time.fromisoformat(value)
+        except ValueError:
+            pass
+    return DEFAULT_BRIEFING_TIME
+
+
+def _allows_automatic_retry(workflow: AutomationWorkflow) -> bool:
+    """Only replay effects that are rolled back with the attempt's database savepoint."""
+    if workflow.requires_approval:
+        return False
+    if workflow.action_type == "notify_owner":
+        return str(workflow.action_config.get("channel", "in_app")) == "in_app"
+    return workflow.action_type in {"create_task", "generate_report"}
+
+
+async def _attempt_automated_execution(
+    db: AsyncSession,
+    *,
+    execution: AutomationExecution,
+    workflow: AutomationWorkflow,
+    principal: AuthPrincipal,
+    now: datetime,
+) -> None:
+    retryable = _allows_automatic_retry(workflow)
+    try:
+        async with db.begin_nested():
+            result = await _execute_workflow_action(
+                db,
+                workflow=workflow,
+                trigger_payload=execution.trigger_payload,
+                principal=principal,
+            )
+    except Exception as exc:
+        logger.warning("Automation execution %s failed (%s)", execution.id, type(exc).__name__)
+        execution.error_message = f"Automation action failed ({type(exc).__name__})."
+        result = {"retryable": retryable}
+        if retryable:
+            delay = timedelta(minutes=15 * 2 ** min(execution.attempt_count - 1, 4))
+            result["retry_after"] = (now + delay).isoformat()
+        execution.status = "failed"
+    else:
+        if result.get("delivery_failed"):
+            execution.error_message = "External notification delivery could not be confirmed."
+            result["retryable"] = False
+            execution.status = "failed"
+        else:
+            execution.error_message = None
+            execution.status = "completed"
+    execution.action_result = result
+    execution.completed_at = now
+
+
+async def emit_business_event(
+    db: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    trigger_type: str,
+    idempotency_key: str,
+    trigger_payload: dict[str, Any],
+    branch_id: uuid.UUID | None = None,
+    actor_user_id: uuid.UUID | None = None,
+    scheduled_local_time: time | None = None,
+) -> int:
+    """Evaluate & execute matching active workflows inside the active tenant RLS transaction."""
+    workflows = (
+        (
+            await db.execute(
+                select(AutomationWorkflow)
+                .where(
+                    AutomationWorkflow.organization_id == organization_id,
+                    AutomationWorkflow.trigger_type == trigger_type,
+                    AutomationWorkflow.status == "active",
+                )
+                .order_by(AutomationWorkflow.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not workflows:
+        return 0
+
+    # Resolve acting principal inside tenant scope (prefer caller or active org owner)
+    resolved_user_id = actor_user_id
+    if resolved_user_id is None:
+        owner_member = (
+            await db.execute(
+                select(OrganizationMembership)
+                .options(selectinload(OrganizationMembership.role))
+                .where(OrganizationMembership.status == "active")
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if owner_member is None:
+            return 0
+        resolved_user_id = owner_member.user_id
+
+    system_principal = _automation_principal(organization_id, resolved_user_id)
+
     now = datetime.now(UTC)
     payload_with_branch = dict(trigger_payload)
     if branch_id is not None and "branch_id" not in payload_with_branch:
         payload_with_branch["branch_id"] = str(branch_id)
+    if trigger_type == "employee_action" and actor_user_id is not None:
+        payload_with_branch["actor_user_id"] = str(actor_user_id)
 
     executed = 0
     for wf in workflows:
+        if scheduled_local_time is not None and scheduled_local_time < _briefing_time(wf):
+            continue
         wf_idem_key = f"{wf.id.hex[:12]}:{idempotency_key}"[:128]
         dup = (
             await db.execute(
@@ -1003,43 +1445,42 @@ async def emit_business_event(
 
         wf.last_triggered_at = now
         if wf.requires_approval:
-            db.add(
-                AutomationExecution(
-                    organization_id=organization_id,
-                    branch_id=branch_id or wf.branch_id,
-                    workflow_id=wf.id,
-                    idempotency_key=wf_idem_key,
-                    mode="live",
-                    status="pending_approval",
-                    trigger_payload=payload_with_branch,
-                    conditions_matched=True,
-                    action_result={"awaiting_owner_approval": True},
-                    triggered_by_user_id=resolved_user_id,
-                )
-            )
-            executed += 1
-            continue
-
-        result_data = await _execute_workflow_action(
-            db,
-            workflow=wf,
-            trigger_payload=payload_with_branch,
-            principal=system_principal,
-        )
-        db.add(
-            AutomationExecution(
+            execution = AutomationExecution(
                 organization_id=organization_id,
                 branch_id=branch_id or wf.branch_id,
                 workflow_id=wf.id,
                 idempotency_key=wf_idem_key,
                 mode="live",
-                status="completed",
+                status="pending_approval",
                 trigger_payload=payload_with_branch,
                 conditions_matched=True,
-                action_result=result_data,
+                action_result={"awaiting_owner_approval": True},
                 triggered_by_user_id=resolved_user_id,
-                completed_at=now,
             )
+            db.add(execution)
+            await _queue_whatsapp_purchase_approval(db, workflow=wf, execution=execution)
+            executed += 1
+            continue
+
+        execution = AutomationExecution(
+            organization_id=organization_id,
+            branch_id=branch_id or wf.branch_id,
+            workflow_id=wf.id,
+            idempotency_key=wf_idem_key,
+            mode="live",
+            status="failed",
+            trigger_payload=payload_with_branch,
+            conditions_matched=True,
+            triggered_by_user_id=resolved_user_id,
+        )
+        db.add(execution)
+        await db.flush()
+        await _attempt_automated_execution(
+            db,
+            execution=execution,
+            workflow=wf,
+            principal=system_principal,
+            now=now,
         )
         executed += 1
 
@@ -1048,12 +1489,200 @@ async def emit_business_event(
     return executed
 
 
+async def _process_failed_executions(
+    db: AsyncSession, *, organization_id: uuid.UUID, owner_user_id: uuid.UUID, now: datetime
+) -> tuple[int, int]:
+    result = AutomationExecution.action_result
+    retry_after = result["retry_after"].as_string()
+    rows = (
+        await db.execute(
+            select(AutomationExecution, AutomationWorkflow)
+            .join(AutomationWorkflow, AutomationWorkflow.id == AutomationExecution.workflow_id)
+            .where(
+                AutomationExecution.organization_id == organization_id,
+                AutomationExecution.status == "failed",
+                AutomationExecution.mode == "live",
+                AutomationWorkflow.status == "active",
+                result["failure_alerted"].as_boolean().is_not(True),
+                or_(
+                    retry_after.is_(None),
+                    retry_after <= now.isoformat(),
+                    AutomationExecution.attempt_count > AutomationWorkflow.max_retries,
+                ),
+            )
+            .order_by(
+                func.coalesce(AutomationExecution.completed_at, AutomationExecution.created_at)
+            )
+            .limit(50)
+            .with_for_update(of=AutomationExecution, skip_locked=True)
+        )
+    ).all()
+    principal = _automation_principal(organization_id, owner_user_id)
+    retried = alerted = 0
+    for execution, workflow in rows:
+        if (
+            execution.action_result.get("retryable") is True
+            and _allows_automatic_retry(workflow)
+            and execution.attempt_count <= workflow.max_retries
+        ):
+            execution.attempt_count += 1
+            await _attempt_automated_execution(
+                db, execution=execution, workflow=workflow, principal=principal, now=now
+            )
+            retried += 1
+
+        if execution.status != "failed":
+            continue
+        if (
+            execution.action_result.get("retryable") is True
+            and _allows_automatic_retry(workflow)
+            and execution.attempt_count <= workflow.max_retries
+        ):
+            continue
+        await _create_notification_row(
+            db,
+            organization_id=organization_id,
+            recipient_user_id=owner_user_id,
+            branch_id=execution.branch_id,
+            category="automation",
+            severity="critical",
+            channel="in_app",
+            title="Échec définitif d'une automatisation",
+            body=f"Consultez l'exécution {execution.id} dans les automatisations.",
+            is_confidential=False,
+            resource_route="/automations",
+        )
+        execution.action_result = {**execution.action_result, "failure_alerted": True}
+        alerted += 1
+    return retried, alerted
+
+
+async def _deliver_notification_digests(
+    db: AsyncSession, *, organization_id: uuid.UUID, local_now: datetime
+) -> int:
+    """Deliver one in-app digest per recipient and period, including any quiet-hours backlog."""
+    hour_start = local_now.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0, fold=0).astimezone(UTC)
+    pending = (
+        select(Notification.id)
+        .where(
+            Notification.organization_id == organization_id,
+            Notification.recipient_user_id == NotificationPreference.user_id,
+            Notification.delivery_status == DIGEST_PENDING,
+            or_(
+                (NotificationPreference.frequency == "daily_digest")
+                & (Notification.created_at < day_start),
+                (NotificationPreference.frequency != "daily_digest")
+                & (Notification.created_at < hour_start),
+            ),
+        )
+        .exists()
+    )
+    recipients = (
+        await db.execute(
+            select(NotificationPreference, OrganizationMembership)
+            .join(
+                OrganizationMembership,
+                (OrganizationMembership.organization_id == NotificationPreference.organization_id)
+                & (OrganizationMembership.user_id == NotificationPreference.user_id),
+            )
+            .options(selectinload(OrganizationMembership.branch_scopes))
+            .where(
+                NotificationPreference.organization_id == organization_id,
+                OrganizationMembership.status == "active",
+                pending,
+            )
+            .order_by(NotificationPreference.id)
+            .with_for_update(of=NotificationPreference, skip_locked=True)
+        )
+    ).all()
+
+    delivered = 0
+    for pref, membership in recipients:
+        if not pref.opted_out and _in_quiet_hours(
+            local_now, pref.quiet_hours_start, pref.quiet_hours_end
+        ):
+            continue
+        daily = pref.frequency == "daily_digest"
+        cutoff = day_start if daily else hour_start
+        period_key = (
+            f"daily:{local_now.date().isoformat()}" if daily else f"hourly:{cutoff.isoformat()}"
+        )
+        digest_id = uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"caffea:notification-digest:{organization_id}:{pref.user_id}:{period_key}",
+        )
+        if await db.get(Notification, digest_id) is not None:
+            continue
+        queued = (
+            await db.scalars(
+                select(Notification)
+                .where(
+                    Notification.organization_id == organization_id,
+                    Notification.recipient_user_id == pref.user_id,
+                    Notification.delivery_status == DIGEST_PENDING,
+                    Notification.created_at < cutoff,
+                )
+                .order_by(Notification.created_at, Notification.id)
+            )
+        ).all()
+        branch_access = {scope.branch_id for scope in membership.branch_scopes}
+        can_read_confidential = any(n.is_confidential for n in queued) and (
+            await _recipient_authorized_for_confidential(db, recipient_user_id=pref.user_id)
+        )
+        included: list[Notification] = []
+        for notification in queued:
+            if (
+                _noncritical_suppression(
+                    pref, category=notification.category, severity=notification.severity
+                )
+                or (notification.is_confidential and not can_read_confidential)
+                or (
+                    notification.branch_id is not None
+                    and not membership.all_branches
+                    and notification.branch_id not in branch_access
+                )
+            ):
+                notification.delivery_status = "suppressed_digest"
+            else:
+                notification.delivery_status = "included_in_digest"
+                included.append(notification)
+
+        if not included:
+            continue
+        title, remaining = DIGEST_COPY.get(pref.language, DIGEST_COPY["fr"])
+        lines = [f"• {n.title}\n{n.body.strip()[:110]}" for n in included[:6]]
+        if len(included) > len(lines):
+            lines.append(remaining.format(count=len(included) - len(lines)))
+        db.add(
+            Notification(
+                id=digest_id,
+                organization_id=organization_id,
+                recipient_user_id=pref.user_id,
+                category="automation",
+                severity=max((n.severity for n in included), key=lambda s: SEVERITY_RANK.get(s, 1)),
+                channel="in_app",
+                delivery_status="delivered",
+                title=title.format(count=len(included)),
+                body="\n".join(lines),
+                locale=pref.language,
+                is_confidential=any(n.is_confidential for n in included),
+            )
+        )
+        delivered += 1
+    await db.flush()
+    return delivered
+
+
 async def run_scheduled_automation_tick() -> dict[str, Any]:
     """24/7 multi-tenant autonomous tick executed by Vercel Schedules / external Cron.
 
     Discovers active organizations via SECURITY DEFINER helper, then processes each
     tenant inside its own strict PostgreSQL FORCE RLS transaction.
     """
+    from app.services.whatsapp_delivery_service import dispatch_queued_whatsapp
+
+    settings = get_settings()
     now = datetime.now(UTC)
     today_iso = now.date().isoformat()
     hour_bucket = now.strftime("%Y-%m-%dT%H")
@@ -1073,20 +1702,27 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
         "ran_at": now.isoformat(),
         "tenants_scanned": len(tenant_rows),
         "scheduled_executions": 0,
+        "retried_executions": 0,
+        "failure_alerts": 0,
+        "notification_digests": 0,
+        "whatsapp_attempts": 0,
         "maintenance_alerts": 0,
         "camera_offline_alerts": 0,
     }
 
     for org_id, owner_user_id, tz_name in tenant_rows:
         async with tenant_scoped_session(org_id, user_id=owner_user_id) as db:
-            # 1. Daily scheduled briefings / reports (idempotent once per UTC day)
+            timezone = _organization_timezone(tz_name, org_id)
+            local_now = now.astimezone(timezone)
+            local_date = local_now.date().isoformat()
             sched_count = await emit_business_event(
                 db,
                 organization_id=org_id,
                 trigger_type="scheduled",
-                idempotency_key=f"daily:{today_iso}",
-                trigger_payload={"date": today_iso, "timezone": str(tz_name), "severity": "info"},
+                idempotency_key=f"daily:{local_date}",
+                trigger_payload={"date": local_date, "timezone": str(timezone), "severity": "info"},
                 actor_user_id=owner_user_id,
+                scheduled_local_time=local_now.time(),
             )
             summary["scheduled_executions"] += sched_count
 
@@ -1151,5 +1787,19 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
                     actor_user_id=owner_user_id,
                 )
                 summary["camera_offline_alerts"] += c_cnt
+
+            retried, alerted = await _process_failed_executions(
+                db, organization_id=org_id, owner_user_id=owner_user_id, now=now
+            )
+            summary["retried_executions"] += retried
+            summary["failure_alerts"] += alerted
+            summary["notification_digests"] += await _deliver_notification_digests(
+                db, organization_id=org_id, local_now=local_now
+            )
+
+        if whatsapp_cloud.is_configured(settings):
+            summary["whatsapp_attempts"] += await dispatch_queued_whatsapp(
+                settings, organization_id=org_id, owner_id=owner_user_id, local_now=local_now
+            )
 
     return summary

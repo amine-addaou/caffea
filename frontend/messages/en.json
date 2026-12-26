@@ -503,6 +503,21 @@
     },
     "openPublicMenu": "Open Guest Menu",
     "importCsv": "Import CSV",
+    "posImport": {
+      "title": "Import POS sales",
+      "description": "Import only settled sales. Use the same register reference for every export from that till.",
+      "branch": "Branch",
+      "register": "Register reference",
+      "file": "CSV file",
+      "preview": "Check file",
+      "importReady": "Import valid sales ({count})",
+      "template": "Download CSV template",
+      "working": "Processing the file…",
+      "failure": "This POS export could not be processed.",
+      "previewResult": "{count} ready · {duplicates} duplicates · {rejected} rejected",
+      "importResult": "{count} imported · {duplicates} duplicates skipped · {rejected} rejected",
+      "rowError": "Row {row} · Sale {sale} · {detail}"
+    },
     "publicMenu": {
       "allCategories": "Full Menu",
       "addToOrder": "Add",
@@ -589,7 +604,23 @@
     "dryRun": "Test Safely",
     "runLive": "Run Now",
     "approve": "Approve",
-    "reject": "Reject"
+    "reject": "Reject",
+    "retry": "Retry",
+    "retrying": "Retrying…",
+    "retrySucceeded": "The retry succeeded.",
+    "retryFailed": "The retry failed.",
+    "whatsappConsent": "I agree to receive CAFFÉA alerts on my account’s international phone number via WhatsApp.",
+    "whatsappTemplates": {
+      "daily_report": "Send the daily report notice via WhatsApp",
+      "critical_stock": "Send the critical stock alert via WhatsApp",
+      "purchase_approval": "Send the purchase approval request via WhatsApp"
+    },
+    "retryBlocked": {
+      "outside_branch": "You cannot retry executions for this branch.",
+      "not_failed": "This execution can no longer be retried.",
+      "workflow_inactive": "Activate the workflow before retrying.",
+      "unsafe_action": "Retrying this action could duplicate its effects."
+    }
   },
   "customers": {
     "eyebrow": "GUEST LOYALTY & OFFERS",
