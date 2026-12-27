@@ -922,29 +922,37 @@ export function OwnerDashboardShell() {
             </div>
           ) : null}
 
-          {/* 4 Live Verified KPI Cards with Staggered Motion */}
+          {/* 4 Live Verified KPI Cards with Editorial Typography & Staggered Motion */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {kpiCards.map((card) => (
               <Card
                 key={card.key}
                 className={cn(
                   card.delayClass,
-                  "transition-all duration-300 hover:-translate-y-1 hover:border-brass/60 hover:shadow-[0_14px_34px_rgba(74,25,12,0.08)]"
+                  "group relative overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:border-brass/65 hover:shadow-[0_16px_38px_rgba(74,25,12,0.1)]"
                 )}
               >
-                <CardHeader className="pb-2">
+                <div
+                  aria-hidden="true"
+                  className="h-[3px] w-full bg-linear-to-r from-espresso/60 via-brass to-espresso/60 opacity-70 transition-opacity group-hover:opacity-100"
+                />
+                <CardHeader className="pb-2 pt-4">
                   <div className="flex items-center justify-between gap-2">
-                    <CardDescription className="text-xs font-medium uppercase tracking-wider">
+                    <CardDescription className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                       {t(`kpis.${card.key}.label`)}
                     </CardDescription>
-                    <Badge variant={card.badgeVariant}>{t(`kpis.${card.key}.badge`)}</Badge>
+                    <Badge variant={card.badgeVariant} className="shrink-0">
+                      {t(`kpis.${card.key}.badge`)}
+                    </Badge>
                   </div>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between gap-2 pt-1">
-                  <span className="font-mono text-2xl font-semibold tabular-nums-clean text-foreground">
+                  <span className="font-editorial text-3xl font-semibold tracking-tight tabular-nums-clean text-foreground whitespace-nowrap">
                     {card.value}
                   </span>
-                  <span className="font-mono text-xs font-semibold text-sage">{card.sub}</span>
+                  <span className="font-mono text-xs font-semibold text-sage whitespace-nowrap">
+                    {card.sub}
+                  </span>
                 </CardContent>
               </Card>
             ))}
