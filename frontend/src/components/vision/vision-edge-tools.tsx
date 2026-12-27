@@ -218,6 +218,11 @@ export function CameraZoneBlueprintSvg({
   }>({ occupancy: 0, capacity: 24, queue: 0, waitSec: 0, tillInteractions: 0, confidence: 0.85 });
 
   const [liveOn, setLiveOn] = React.useState(false);
+  const [darkCameraWarning, setDarkCameraWarning] = React.useState(false);
+  const [uploadedMediaUrl, setUploadedMediaUrl] = React.useState<string | null>(null);
+  const [uploadedMediaType, setUploadedMediaType] = React.useState<"video" | "image" | null>(null);
+  const uploadedImgRef = React.useRef<HTMLImageElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [modelState, setModelState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
   const [videoDims, setVideoDims] = React.useState<string | null>(null);
   const [devices, setDevices] = React.useState<Array<{ deviceId: string; label: string }>>([]);
@@ -254,14 +259,21 @@ export function CameraZoneBlueprintSvg({
     }
     if (videoRef.current) {
       videoRef.current.srcObject = null;
+      videoRef.current.removeAttribute("src");
+    }
+    if (uploadedMediaUrl) {
+      URL.revokeObjectURL(uploadedMediaUrl);
+      setUploadedMediaUrl(null);
+      setUploadedMediaType(null);
     }
     prevTotalRef.current = 0;
     pendingInRef.current = 0;
     pendingOutRef.current = 0;
     setDetections([]);
     setVideoDims(null);
+    setDarkCameraWarning(false);
     setLiveOn(false);
-  }, []);
+  }, [uploadedMediaUrl]);
 
   React.useEffect(() => {
     return () => {
@@ -352,12 +364,32 @@ export function CameraZoneBlueprintSvg({
 
     const analyzeInterval = window.setInterval(() => {
       const video = videoRef.current;
+      const img = uploadedImgRef.current;
       const model = modelRef.current;
-      if (!video || !model || detectingRef.current || video.readyState < 2 || video.videoWidth === 0) {
-        return;
-      }
+      if (!model || detectingRef.current) return;
+
+      const usingImage = uploadedMediaType === "image" && img && img.complete && img.naturalWidth > 0;
+      const usingVideo =
+        uploadedMediaType !== "image" && video && video.readyState >= 2 && video.videoWidth > 0;
+      if (!usingImage && !usingVideo) return;
+
       detectingRef.current = true;
-      ctx.drawImage(video, 0, 0, W, H);
+      if (usingImage && img) {
+        ctx.drawImage(img, 0, 0, W, H);
+      } else if (video) {
+        ctx.drawImage(video, 0, 0, W, H);
+      }
+
+      // Check if webcam feed is completely black (e.g. closed laptop shutter / privacy switch)
+      const sample = ctx.getImageData(0, Math.floor(H * 0.2), W, Math.floor(H * 0.7)).data;
+      let lumaSum = 0;
+      let sampleCount = 0;
+      for (let i = 0; i < sample.length; i += 32) {
+        lumaSum += 0.299 * (sample[i] ?? 0) + 0.587 * (sample[i + 1] ?? 0) + 0.114 * (sample[i + 2] ?? 0);
+        sampleCount += 1;
+      }
+      const avgLuma = sampleCount > 0 ? lumaSum / sampleCount : 0;
+      setDarkCameraWarning(!usingImage && avgLuma < 4.5);
 
       // Paint Law 09-08 street privacy masks pure black BEFORE AI inference
       ctx.fillStyle = "#000000";
@@ -513,6 +545,21 @@ export function CameraZoneBlueprintSvg({
           metadata_json: { source: "browser_coco_ssd", privacy_mask_applied: true },
         });
       }
+      if (camera.enabled_modules.includes("smart_till_check") && m.tillInteractions > 0) {
+        const tillObs = m.tillInteractions;
+        latestMetricsRef.current.tillInteractions = 0;
+        payloads.push({
+          event_type: "smart_till_check",
+          zone_id: String(tillZone?.zone_id ?? "z_till"),
+          zone_name: String(tillZone?.name ?? "Zone Caisse"),
+          observed_till_interactions: tillObs,
+          window_minutes: 5,
+          confidence: m.confidence,
+          model_name: "coco-ssd-browser-ai",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_coco_ssd", privacy_mask_applied: true },
+        });
+      }
 
       if (payloads.length === 0) return;
 
@@ -536,7 +583,43 @@ export function CameraZoneBlueprintSvg({
       window.clearInterval(analyzeInterval);
       window.clearInterval(emitInterval);
     };
-  }, [liveOn, canSendTelemetry, camera.id, camera.enabled_modules, zones, masks, onTelemetrySent]);
+  }, [
+    liveOn,
+    uploadedMediaType,
+    canSendTelemetry,
+    camera.id,
+    camera.enabled_modules,
+    zones,
+    masks,
+    onTelemetrySent,
+  ]);
+
+  const handleSelectTestFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+    if (uploadedMediaUrl) {
+      URL.revokeObjectURL(uploadedMediaUrl);
+    }
+    const url = URL.createObjectURL(file);
+    const isImg = file.type.startsWith("image/");
+    setCamError(null);
+    setDarkCameraWarning(false);
+    setUploadedMediaUrl(url);
+    setUploadedMediaType(isImg ? "image" : "video");
+    if (!isImg && videoRef.current) {
+      videoRef.current.srcObject = null;
+      videoRef.current.src = url;
+      videoRef.current.loop = true;
+      videoRef.current.muted = true;
+      void videoRef.current.play().catch(() => undefined);
+    }
+    setLiveOn(true);
+    e.target.value = "";
+  };
 
   const startStream = React.useCallback(async (deviceId?: string) => {
     setCamError(null);
@@ -551,7 +634,7 @@ export function CameraZoneBlueprintSvg({
     try {
       const videoConstraint: MediaTrackConstraints = deviceId
         ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        : { width: { ideal: 1280 }, height: { ideal: 720 } };
+        : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
       const stream = await navigator.mediaDevices.getUserMedia({
         video: videoConstraint,
         audio: false,
@@ -625,6 +708,20 @@ export function CameraZoneBlueprintSvg({
               ))}
             </select>
           ) : null}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/*,image/*"
+            onChange={handleSelectTestFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:border-brass/60 cursor-pointer"
+          >
+            <span>Tester avec une vidéo / photo</span>
+          </button>
           <button
             type="button"
             onClick={() => void handleToggleLiveCamera()}
@@ -656,6 +753,16 @@ export function CameraZoneBlueprintSvg({
         </p>
       ) : null}
 
+      {darkCameraWarning ? (
+        <p className="rounded-lg border border-brass/50 bg-brass/15 px-3 py-2 text-xs text-foreground">
+          <strong>⚠️ Image noire détectée sur votre webcam :</strong> le cache physique de la caméra
+          de votre PC est peut-être fermé (ou la touche confidentialité caméra <code>F8</code> est
+          activée). Ouvrez-le, choisissez une autre caméra, utilisez{" "}
+          <strong>Tester avec une vidéo / photo</strong>, ou ouvrez cette page directement sur votre{" "}
+          <strong>téléphone</strong> !
+        </p>
+      ) : null}
+
       {camError ? (
         <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-1.5 text-[11px] text-terracotta">
           {camError}
@@ -677,9 +784,25 @@ export function CameraZoneBlueprintSvg({
             void v.play().catch(() => undefined);
           }}
           className={`absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300 ${
-            liveOn ? "opacity-100" : "opacity-0 pointer-events-none"
+            liveOn && uploadedMediaType !== "image"
+              ? "opacity-100"
+              : "opacity-0 pointer-events-none"
           }`}
         />
+
+        {liveOn && uploadedMediaType === "image" && uploadedMediaUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            ref={uploadedImgRef}
+            src={uploadedMediaUrl}
+            alt="Aperçu test IA"
+            onLoad={(e) => {
+              const im = e.currentTarget;
+              setVideoDims(`${im.naturalWidth}×${im.naturalHeight}`);
+            }}
+            className="absolute inset-0 z-0 h-full w-full object-cover"
+          />
+        ) : null}
 
         {liveOn ? (
           <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
