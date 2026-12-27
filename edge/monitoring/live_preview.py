@@ -26,13 +26,19 @@ class EdgeLivePreviewHub:
         self._lock = threading.Lock()
         self._latest_jpeg: bytes | None = None
         self._latest_by_cam: dict[str, bytes] = {}
+        self._latest_dets_by_cam: dict[str, list[Any]] = {}
         self._server: ThreadingHTTPServer | None = None
+
+    def update_detections(self, camera_id: str, detections: list[Any]) -> None:
+        """Cache latest RT-DETR detections to overlay on high-FPS live video frames."""
+        with self._lock:
+            self._latest_dets_by_cam[camera_id] = list(detections)
 
     def update_frame(
         self,
         camera_id: str,
         raw_buffer: Any,
-        detections: list[Any],
+        detections: list[Any] | None = None,
     ) -> None:
         if raw_buffer is None:
             return
@@ -41,15 +47,20 @@ class EdgeLivePreviewHub:
         except Exception:
             return
 
+        if detections is not None:
+            self.update_detections(camera_id, detections)
+        with self._lock:
+            active_dets = list(self._latest_dets_by_cam.get(camera_id, ()))
+
         try:
             canvas = raw_buffer.copy()
             h, w = canvas.shape[:2]
-            if w > 960:
-                scale = 960.0 / float(w)
-                canvas = cv2.resize(canvas, (960, max(1, int(h * scale))))
+            if w > 720:
+                scale = 720.0 / float(w)
+                canvas = cv2.resize(canvas, (720, max(1, int(h * scale))))
                 h, w = canvas.shape[:2]
 
-            for det in detections:
+            for det in active_dets:
                 label = str(getattr(det, "label", "person"))
                 conf = float(getattr(det, "confidence", 0.0))
                 xc = float(getattr(det, "x_center", 0.0))
@@ -81,7 +92,7 @@ class EdgeLivePreviewHub:
                     cv2.LINE_AA,
                 )
 
-            ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+            ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
             if not ok:
                 return
             jpg_bytes = bytes(encoded.tobytes())
@@ -157,7 +168,7 @@ class EdgeLivePreviewHub:
                                 )
                                 self.wfile.write(header + jpg + b"\r\n")
                                 self.wfile.flush()
-                            time.sleep(0.25)
+                            time.sleep(0.065)
                     except OSError:
                         return
 

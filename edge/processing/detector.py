@@ -107,7 +107,7 @@ class ONNXCafeDetector:
         *,
         model_name: str = "rtdetr-r18-apache2-onnx",
         input_size: int = 640,
-        conf_threshold: float = 0.40,
+        conf_threshold: float = 0.55,
         class_map: dict[int, AllowedObjectClass] | None = None,
     ) -> None:
         self.model_path = Path(model_path)
@@ -221,7 +221,10 @@ class ONNXCafeDetector:
         tracks = self.tracker.update(raw_dets, captured_at=frame.captured_at)
         boxes: list[DetectionBox] = []
         for tr in tracks:
-            if tr.label in ("person", "cup_tray", "till_interaction"):
+            if (
+                tr.label in ("person", "cup_tray", "till_interaction")
+                and tr.confidence >= self.conf_threshold
+            ):
                 boxes.append(
                     DetectionBox(
                         label=tr.label,  # type: ignore[arg-type]

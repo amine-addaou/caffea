@@ -43,7 +43,10 @@ logger = logging.getLogger("caffea.edge.runner")
 
 
 def _build_camera_pipeline(
-    cam: EdgeCameraConfig, *, dry_run: bool
+    cam: EdgeCameraConfig,
+    *,
+    dry_run: bool,
+    preview_hub: EdgeLivePreviewHub | None = None,
 ) -> tuple[FrameSource, EdgeDetector]:
     if dry_run or not cam.rtsp_url or not cam.model_path:
         source: FrameSource = SyntheticFrameSource(privacy_masks=cam.privacy_masks)
@@ -68,11 +71,17 @@ def _build_camera_pipeline(
         if cam.model_class_profile == "caffea_finetuned"
         else COCO_CLASS_MAP
     )
+    on_live_frame = (
+        (lambda buf: preview_hub.update_frame(cam.camera_id, buf))
+        if preview_hub is not None
+        else None
+    )
     return (
         OpenCVRTSPFrameSource(
             rtsp_url=cam.rtsp_url,
             target_fps=cam.target_fps,
             privacy_masks=cam.privacy_masks,
+            on_live_frame=on_live_frame,
         ),
         ONNXCafeDetector(model_path=cam.model_path, class_map=class_map),
     )
@@ -103,7 +112,7 @@ def run_camera_cycle(
         edge_node_id=f"{node_cfg.edge_node_id}:{cam.camera_id}",
         software_version=node_cfg.software_version,
     )
-    source, detector = _build_camera_pipeline(cam, dry_run=dry_run)
+    source, detector = _build_camera_pipeline(cam, dry_run=dry_run, preview_hub=preview_hub)
     analytics = CafeZoneAnalytics(zones=cam.zones, model_name=detector.model_name)
 
     last_sync = 0.0
@@ -116,8 +125,8 @@ def run_camera_cycle(
             break
 
         dets = detector.detect(frame)
-        if preview_hub is not None and frame.has_raw_buffer and frame.raw_buffer is not None:
-            preview_hub.update_frame(cam.camera_id, frame.raw_buffer, dets)
+        if preview_hub is not None:
+            preview_hub.update_detections(cam.camera_id, dets)
         emitted_now: list[dict[str, object]] = []
         if "occupancy_intelligence" in enabled:
             emitted_now.extend(analytics.analyze_occupancy(frame, dets))
