@@ -69,24 +69,52 @@ def export_model_to_onnx(
     image_size: int = 640,
 ) -> Path:
     """Export an in-memory PyTorch RT-DETR model to opset-17 ONNX for Edge deployment."""
+    import inspect
+
     import torch  # type: ignore[import-not-found]
+
+    class _RTDetrOnnxWrapper(torch.nn.Module):  # type: ignore[misc]
+        def __init__(self, inner: Any) -> None:
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, pixel_values: Any) -> tuple[Any, Any]:
+            outputs = self.inner(pixel_values=pixel_values)
+            return outputs.logits, outputs.pred_boxes
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     model_cpu = model.to("cpu")
     model_cpu.eval()
+    wrapper = _RTDetrOnnxWrapper(model_cpu)
+    wrapper.eval()
 
     dummy_input = torch.randn(1, 3, image_size, image_size)
-    torch.onnx.export(
-        model_cpu,
-        (dummy_input,),
-        str(out),
-        input_names=["pixel_values"],
-        output_names=["logits", "pred_boxes"],
-        dynamic_axes={"pixel_values": {0: "batch"}, "logits": {0: "batch"}},
-        opset_version=17,
+    export_kwargs: dict[str, Any] = {
+        "input_names": ["pixel_values"],
+        "output_names": ["logits", "pred_boxes"],
+        "dynamic_axes": {
+            "pixel_values": {0: "batch"},
+            "logits": {0: "batch"},
+            "pred_boxes": {0: "batch"},
+        },
+        "opset_version": 17,
+        "do_constant_folding": True,
+    }
+    if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+        export_kwargs["dynamo"] = False
+
+    with torch.no_grad():
+        torch.onnx.export(wrapper, (dummy_input,), str(out), **export_kwargs)
+
+    if not out.exists() or out.stat().st_size == 0:
+        raise RuntimeError(f"ONNX export failed to produce a non-empty file at {out}")
+
+    logger.info(
+        "Exported Apache-2.0 ONNX model cleanly to %s (%.1f MB)",
+        out,
+        out.stat().st_size / (1024 * 1024),
     )
-    logger.info("Exported Apache-2.0 ONNX model cleanly to %s", out)
     return out
 
 

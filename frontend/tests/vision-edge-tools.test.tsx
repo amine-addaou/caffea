@@ -3,6 +3,8 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   buildEdgeConfigJson,
+  buildLinuxOneClickInstaller,
+  buildWindowsOneClickInstaller,
   CndpSignagePrintModal,
   DEFAULT_CAFE_ZONES,
   DEFAULT_STREET_PRIVACY_MASK,
@@ -68,5 +70,19 @@ describe("Vision Edge Tools & CNDP Print Modal", () => {
     expect(screen.getByText(/Loi marocaine n° 09-08/i)).toBeInTheDocument();
     expect(screen.getByText(/بدون أي تقنية للتعرف على الوجوه/)).toBeInTheDocument();
     expect(screen.getAllByText(/CNDP-MA-2026-001/)).toHaveLength(2);
+  });
+
+  it("generates zero-secret 1-click Windows and Linux camera installers", () => {
+    const winScript = buildWindowsOneClickInstaller(SAMPLE_CAMERA);
+    const linuxScript = buildLinuxOneClickInstaller(SAMPLE_CAMERA);
+
+    expect(winScript).toContain("config.json");
+    expect(winScript).toContain("CAM_1_EDGE_TOKEN=");
+    expect(winScript).not.toContain("vis_abc123");
+
+    expect(linuxScript).toContain("#!/usr/bin/env bash");
+    expect(linuxScript).toContain(SAMPLE_CAMERA.id);
+    expect(linuxScript).toContain("chmod 600 .env.edge");
+    expect(linuxScript).not.toContain("vis_abc123");
   });
 });
