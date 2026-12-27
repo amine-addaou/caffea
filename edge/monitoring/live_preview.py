@@ -158,7 +158,7 @@ class EdgeLivePreviewHub:
                                 self.wfile.write(header + jpg + b"\r\n")
                                 self.wfile.flush()
                             time.sleep(0.25)
-                    except (BrokenPipeError, ConnectionResetError, OSError):
+                    except OSError:
                         return
 
                 self.send_response(404)
