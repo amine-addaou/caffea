@@ -222,6 +222,14 @@ export function CameraZoneBlueprintSvg({
   const [edgePreviewOn, setEdgePreviewOn] = React.useState(false);
   const [edgePreviewError, setEdgePreviewError] = React.useState(false);
   const [edgeStreamNonce, setEdgeStreamNonce] = React.useState(0);
+  const [showZonesOverlay, setShowZonesOverlay] = React.useState(false);
+  const [edgeLiveStats, setEdgeLiveStats] = React.useState<{
+    personsNow: number;
+    entriesTotal: number;
+    lastSync: string | null;
+  }>({ personsNow: 0, entriesTotal: 0, lastSync: null });
+  const lastSyncedEntriesRef = React.useRef<number>(0);
+  const lastSyncedExitsRef = React.useRef<number>(0);
   const [darkCameraWarning, setDarkCameraWarning] = React.useState(false);
   const [uploadedMediaUrl, setUploadedMediaUrl] = React.useState<string | null>(null);
   const [uploadedMediaType, setUploadedMediaType] = React.useState<"video" | "image" | null>(null);
@@ -674,14 +682,101 @@ export function CameraZoneBlueprintSvg({
     }
   }, []);
 
-  // Auto-refresh dashboard KPIs every 10s while watching the live S21 / IP Edge stream
+  // Poll live RT-DETR counts from 127.0.0.1:8765/stats.json and sync automatically via owner session
   React.useEffect(() => {
-    if (!edgePreviewOn || !onTelemetrySent) return;
-    const t = window.setInterval(() => {
-      onTelemetrySent();
-    }, 10000);
-    return () => window.clearInterval(t);
-  }, [edgePreviewOn, onTelemetrySent]);
+    if (!edgePreviewOn) return;
+    let cancelled = false;
+    let lastEmitAt = 0;
+
+    const seatingZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "seating_area"
+    ) as Record<string, unknown> | undefined;
+    const seatingCapacity = Math.max(1, Number(seatingZone?.capacity ?? 24));
+
+    const poll = async () => {
+      try {
+        const res = await fetch("http://127.0.0.1:8765/stats.json", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          persons_now?: number;
+          entries_total?: number;
+          exits_total?: number;
+          confidence?: number;
+          model_name?: string;
+        };
+        if (cancelled) return;
+
+        const personsNow = Number(data.persons_now ?? 0);
+        const entriesTotal = Number(data.entries_total ?? 0);
+        const exitsTotal = Number(data.exits_total ?? 0);
+        const conf = Number(data.confidence ?? 0.85) || 0.85;
+        const modelName = String(data.model_name || "rtdetr-r18-apache2-onnx");
+
+        setEdgeLiveStats((prev) => ({ ...prev, personsNow, entriesTotal }));
+
+        const nowMs = Date.now();
+        if (!canSendTelemetry || nowMs - lastEmitAt < 8000) return;
+        lastEmitAt = nowMs;
+
+        const inDelta = Math.max(0, entriesTotal - lastSyncedEntriesRef.current);
+        const outDelta = Math.max(0, exitsTotal - lastSyncedExitsRef.current);
+        lastSyncedEntriesRef.current = entriesTotal;
+        lastSyncedExitsRef.current = exitsTotal;
+
+        const payloads: BrowserVisionIngestPayload[] = [];
+        if (camera.enabled_modules.includes("occupancy_intelligence")) {
+          payloads.push({
+            event_type: "occupancy_snapshot",
+            zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+            zone_name: String(seatingZone?.name ?? "Salle Principale"),
+            occupancy_count: Math.min(seatingCapacity, personsNow),
+            occupancy_capacity: seatingCapacity,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+        if (camera.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
+          payloads.push({
+            event_type: "people_count",
+            zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+            zone_name: String(seatingZone?.name ?? "Salle Principale"),
+            people_in: inDelta,
+            people_out: outDelta,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+
+        if (payloads.length > 0) {
+          await Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)));
+          if (!cancelled) {
+            setEdgeLiveStats((prev) => ({
+              ...prev,
+              lastSync: new Date().toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              }),
+            }));
+            onTelemetrySent?.();
+          }
+        }
+      } catch {
+        // Ignore transient loopback poll errors
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [edgePreviewOn, canSendTelemetry, camera.id, camera.enabled_modules, zones, onTelemetrySent]);
 
   const handleToggleEdgePreview = () => {
     if (edgePreviewOn) {
@@ -733,6 +828,15 @@ export function CameraZoneBlueprintSvg({
                 </option>
               ))}
             </select>
+          ) : null}
+          {liveOn || edgePreviewOn ? (
+            <button
+              type="button"
+              onClick={() => setShowZonesOverlay((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
+            >
+              <span>{showZonesOverlay ? "Masquer les zones" : "Afficher les zones"}</span>
+            </button>
           ) : null}
           <input
             ref={fileInputRef}
@@ -846,10 +950,16 @@ export function CameraZoneBlueprintSvg({
             <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>FLUX DIRECT S21 / IP · IA RT-DETR ACTIVE (0 vidéo envoyée au cloud)</span>
+                <span>
+                  IA RT-DETR EN DIRECT · {edgeLiveStats.personsNow} personne
+                  {edgeLiveStats.personsNow > 1 ? "s" : ""} · Passages : +
+                  {edgeLiveStats.entriesTotal}
+                </span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
-                Mise à jour auto toutes les 10s
+                {edgeLiveStats.lastSync
+                  ? `Synchronisé à ${edgeLiveStats.lastSync} · 0 vidéo au cloud`
+                  : "Synchronisation auto · 0 vidéo au cloud"}
               </span>
             </div>
           </>
@@ -934,47 +1044,51 @@ export function CameraZoneBlueprintSvg({
             </pattern>
           </defs>
 
-          {/* Subtle reference grid */}
-          <line
-            x1="0"
-            y1="90"
-            x2="320"
-            y2="90"
-            stroke="rgba(255,255,255,0.12)"
-            strokeDasharray="4 4"
-          />
-          <line
-            x1="160"
-            y1="0"
-            x2="160"
-            y2="180"
-            stroke="rgba(255,255,255,0.10)"
-            strokeDasharray="4 4"
-          />
+          {/* Subtle reference grid & zones: hidden during live video unless user clicks "Afficher les zones" */}
+          {(!liveOn && !edgePreviewOn) || showZonesOverlay ? (
+            <>
+              <line
+                x1="0"
+                y1="90"
+                x2="320"
+                y2="90"
+                stroke="rgba(255,255,255,0.12)"
+                strokeDasharray="4 4"
+              />
+              <line
+                x1="160"
+                y1="0"
+                x2="160"
+                y2="180"
+                stroke="rgba(255,255,255,0.10)"
+                strokeDasharray="4 4"
+              />
 
-          {/* Operational Zones */}
-          {zones.map((z, idx) => {
-            const zObj = z as Record<string, unknown>;
-            const pts = toSvgPoints(zObj.polygon ?? zObj.points);
-            if (!pts) return null;
-            const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
-            const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
-            const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
-            const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
-            return (
-              <g key={String(zObj.zone_id ?? idx)}>
-                <polygon
-                  points={pts}
-                  fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
-                  stroke={colors.stroke}
-                  strokeWidth="1.5"
-                />
-                <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
-                  {String(zObj.name ?? zObj.zone_id ?? "Zone")}
-                </text>
-              </g>
-            );
-          })}
+              {/* Operational Zones */}
+              {zones.map((z, idx) => {
+                const zObj = z as Record<string, unknown>;
+                const pts = toSvgPoints(zObj.polygon ?? zObj.points);
+                if (!pts) return null;
+                const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
+                const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
+                const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
+                const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
+                return (
+                  <g key={String(zObj.zone_id ?? idx)}>
+                    <polygon
+                      points={pts}
+                      fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
+                      stroke={colors.stroke}
+                      strokeWidth="1.5"
+                    />
+                    <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
+                      {String(zObj.name ?? zObj.zone_id ?? "Zone")}
+                    </text>
+                  </g>
+                );
+              })}
+            </>
+          ) : null}
 
           {/* Real-time AI Person Bounding Boxes (Anonymous silhouettes, 0 facial recognition) */}
           {liveOn

@@ -191,7 +191,7 @@ class OpenCVRTSPFrameSource:
 
                     apply_privacy_masks_in_ram(frame_bgr, self.privacy_masks)
                     now_m = time.monotonic()
-                    if self.on_live_frame is not None and (now_m - last_preview) >= 0.065:
+                    if self.on_live_frame is not None and (now_m - last_preview) >= 0.032:
                         self.on_live_frame(frame_bgr)
                         last_preview = now_m
                     with frame_lock:

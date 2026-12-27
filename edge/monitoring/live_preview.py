@@ -9,6 +9,7 @@ Strict Law 09-08 / CNDP compliance:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -27,12 +28,50 @@ class EdgeLivePreviewHub:
         self._latest_jpeg: bytes | None = None
         self._latest_by_cam: dict[str, bytes] = {}
         self._latest_dets_by_cam: dict[str, list[Any]] = {}
+        self._prev_person_count: int = 0
+        self._entries_total: int = 0
+        self._exits_total: int = 0
+        self._latest_stats: dict[str, Any] = {
+            "persons_now": 0,
+            "entries_total": 0,
+            "exits_total": 0,
+            "confidence": 0.0,
+            "model_name": "rtdetr-r18-apache2-onnx",
+            "updated_at": 0.0,
+        }
         self._server: ThreadingHTTPServer | None = None
 
     def update_detections(self, camera_id: str, detections: list[Any]) -> None:
-        """Cache latest RT-DETR detections to overlay on high-FPS live video frames."""
+        """Cache latest RT-DETR detections and live counts for 30 FPS overlay & /stats.json."""
+        persons = [d for d in detections if str(getattr(d, "label", "")) == "person"]
+        count = len(persons)
+        avg_conf = (
+            round(
+                sum(float(getattr(d, "confidence", 0.0)) for d in persons) / count,
+                3,
+            )
+            if count > 0
+            else 0.0
+        )
         with self._lock:
             self._latest_dets_by_cam[camera_id] = list(detections)
+            if count > self._prev_person_count:
+                self._entries_total += count - self._prev_person_count
+            elif count < self._prev_person_count:
+                self._exits_total += self._prev_person_count - count
+            self._prev_person_count = count
+            self._latest_stats = {
+                "persons_now": count,
+                "entries_total": self._entries_total,
+                "exits_total": self._exits_total,
+                "confidence": avg_conf,
+                "model_name": "rtdetr-r18-apache2-onnx",
+                "updated_at": time.time(),
+            }
+
+    def get_stats(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._latest_stats)
 
     def update_frame(
         self,
@@ -55,9 +94,9 @@ class EdgeLivePreviewHub:
         try:
             canvas = raw_buffer.copy()
             h, w = canvas.shape[:2]
-            if w > 720:
-                scale = 720.0 / float(w)
-                canvas = cv2.resize(canvas, (720, max(1, int(h * scale))))
+            if w > 640:
+                scale = 640.0 / float(w)
+                canvas = cv2.resize(canvas, (640, max(1, int(h * scale))))
                 h, w = canvas.shape[:2]
 
             for det in active_dets:
@@ -92,7 +131,7 @@ class EdgeLivePreviewHub:
                     cv2.LINE_AA,
                 )
 
-            ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+            ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
             if not ok:
                 return
             jpg_bytes = bytes(encoded.tobytes())
@@ -135,6 +174,16 @@ class EdgeLivePreviewHub:
                     self.wfile.write(body)
                     return
 
+                if path == "/stats.json":
+                    body = json.dumps(hub.get_stats()).encode("utf-8")
+                    self.send_response(200)
+                    self._send_cors_headers()
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+
                 if path == "/snapshot.jpg":
                     jpg = hub.get_latest()
                     if not jpg:
@@ -168,7 +217,7 @@ class EdgeLivePreviewHub:
                                 )
                                 self.wfile.write(header + jpg + b"\r\n")
                                 self.wfile.flush()
-                            time.sleep(0.065)
+                            time.sleep(0.032)
                     except OSError:
                         return
 
