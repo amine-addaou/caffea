@@ -2418,9 +2418,16 @@ export interface VisionAlertReviewData {
   updated_at: string;
 }
 
-export const fetchVisionOverview = (branchId?: string, signal?: AbortSignal) => {
-  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
-  return apiRequest<VisionOverviewData>(`/vision/overview${qs}`, { signal });
+export const fetchVisionOverview = (
+  branchId?: string,
+  signal?: AbortSignal,
+  since?: string
+) => {
+  const qs = new URLSearchParams();
+  if (branchId) qs.set("branch_id", branchId);
+  if (since) qs.set("since", since);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<VisionOverviewData>(`/vision/overview${suffix}`, { signal });
 };
 
 export const fetchVisionCameras = (signal?: AbortSignal) =>
@@ -2496,12 +2503,13 @@ export const deleteVisionCamera = (cameraId: string) =>
   });
 
 export const fetchVisionEvents = (
-  params?: { event_type?: string; limit?: number },
+  params?: { event_type?: string; limit?: number; since?: string },
   signal?: AbortSignal
 ) => {
   const qs = new URLSearchParams();
   if (params?.event_type) qs.set("event_type", params.event_type);
   if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.since) qs.set("since", params.since);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiRequest<VisionEventData[]>(`/vision/events${suffix}`, { signal });
 };

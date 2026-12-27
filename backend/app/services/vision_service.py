@@ -146,13 +146,19 @@ async def _get_camera_or_404(
 
 
 async def get_vision_overview(
-    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
+    principal: AuthPrincipal,
+    *,
+    branch_id: uuid.UUID | None = None,
+    since: datetime | None = None,
 ) -> VisionOverviewResponse:
     assert principal.organization_id is not None
     if branch_id is not None:
         _assert_branch_access(principal, branch_id)
 
     cutoff_24h = datetime.now(UTC) - timedelta(hours=24)
+    if since is not None:
+        since_utc = since if since.tzinfo is not None else since.replace(tzinfo=UTC)
+        cutoff_24h = max(cutoff_24h, since_utc)
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
@@ -195,7 +201,10 @@ async def get_vision_overview(
         # Latest Occupancy Snapshot
         occ_stmt = (
             select(VisionEvent)
-            .where(VisionEvent.event_type == "occupancy_snapshot")
+            .where(
+                VisionEvent.event_type == "occupancy_snapshot",
+                VisionEvent.captured_at >= cutoff_24h,
+            )
             .order_by(VisionEvent.captured_at.desc())
             .limit(1)
         )
@@ -799,6 +808,7 @@ async def list_vision_events(
     *,
     event_type: str | None = None,
     camera_id: uuid.UUID | None = None,
+    since: datetime | None = None,
     limit: int = 50,
 ) -> list[VisionEventResponse]:
     assert principal.organization_id is not None
@@ -811,6 +821,9 @@ async def list_vision_events(
             stmt = stmt.where(VisionEvent.event_type == event_type)
         if camera_id:
             stmt = stmt.where(VisionEvent.camera_id == camera_id)
+        if since is not None:
+            since_utc = since if since.tzinfo is not None else since.replace(tzinfo=UTC)
+            stmt = stmt.where(VisionEvent.captured_at >= since_utc)
         rows = list((await db.execute(stmt)).scalars().all())
         return [VisionEventResponse.model_validate(row) for row in rows]
 

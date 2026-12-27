@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import uuid
 
 from fastapi import APIRouter, Depends, Header, Query, status
@@ -30,9 +31,10 @@ router = APIRouter(prefix="/vision", tags=["optional_smart_vision"])
 @router.get("/overview", response_model=VisionOverviewResponse)
 async def get_vision_overview(
     branch_id: uuid.UUID | None = Query(default=None),
+    since: datetime | None = Query(default=None),
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> VisionOverviewResponse:
-    return await svc.get_vision_overview(principal, branch_id=branch_id)
+    return await svc.get_vision_overview(principal, branch_id=branch_id, since=since)
 
 
 @router.get("/cameras", response_model=list[CameraResponse])
@@ -131,11 +133,12 @@ async def ingest_edge_heartbeat(
 async def list_vision_events(
     event_type: str | None = Query(default=None),
     camera_id: uuid.UUID | None = Query(default=None),
+    since: datetime | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> list[VisionEventResponse]:
     return await svc.list_vision_events(
-        principal, event_type=event_type, camera_id=camera_id, limit=limit
+        principal, event_type=event_type, camera_id=camera_id, since=since, limit=limit
     )
 
 

@@ -201,8 +201,29 @@ export function VisionWorkspace() {
     Record<string, "verified_benign" | "pos_sync_gap" | "escalated_audit" | "dismissed">
   >({});
 
+  const [statsSince, setStatsSince] = React.useState<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    return window.localStorage.getItem("caffea.vision.statsSince") || undefined;
+  });
   const [refreshTick, setRefreshTick] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
+
+  const handleResetStatsZero = () => {
+    const nowIso = new Date().toISOString();
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("caffea.vision.statsSince", nowIso);
+    }
+    setStatsSince(nowIso);
+    setNotice("Compteurs remis à 0 ! Les nouvelles détections en direct apparaîtront ici dès maintenant.");
+  };
+
+  const handleRestore24hStats = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("caffea.vision.statsSince");
+    }
+    setStatsSince(undefined);
+    setNotice("Historique complet des 24 dernières heures restauré.");
+  };
 
   React.useEffect(() => {
     let active = true;
@@ -219,9 +240,9 @@ export function VisionWorkspace() {
         }
         const [branchList, ov, camList, evList, revList] = await Promise.all([
           fetchBranches(controller.signal),
-          fetchVisionOverview(undefined, controller.signal),
+          fetchVisionOverview(undefined, controller.signal, statsSince),
           fetchVisionCameras(controller.signal),
-          fetchVisionEvents({ limit: 80 }, controller.signal),
+          fetchVisionEvents({ limit: 80, since: statsSince }, controller.signal),
           fetchVisionReviews(controller.signal),
         ]);
         if (!active) return;
@@ -252,7 +273,7 @@ export function VisionWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, statsSince]);
 
   const toggleModule = (mod: VisionModuleKey) => {
     setCamModules((prev) => {
@@ -409,6 +430,25 @@ export function VisionWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              type="button"
+              onClick={handleResetStatsZero}
+              title="Remettre les compteurs et la courbe à zéro pour un nouveau test"
+            >
+              <span>Remettre à 0</span>
+            </Button>
+            {statsSince ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                type="button"
+                onClick={handleRestore24hStats}
+              >
+                <span>Voir 24h</span>
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
