@@ -112,7 +112,7 @@ class EdgeLivePreviewHub:
                 self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
                 self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 path = self.path.split("?")[0]
                 if path == "/health":
                     body = b'{"status":"ok","mode":"loopback_mjpeg"}'
