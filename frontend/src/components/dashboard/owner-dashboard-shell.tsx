@@ -74,6 +74,40 @@ const RevenueChart = dynamic(
   }
 );
 
+function formatAuditAction(action: string): string {
+  const map: Record<string, string> = {
+    "auth.login": "Connexion réussie",
+    "auth.logout": "Déconnexion",
+    "auth.register": "Compte créé",
+    "auth.mfa_enabled": "Double protection activée",
+    "vision.camera_created": "Caméra ajoutée",
+    "vision.camera_updated": "Caméra mise à jour",
+    "vision.camera_activated": "Suivi caméra activé",
+    "vision.cndp_acknowledged": "Conformité CNDP validée",
+    "vision.token_rotated": "Clé caméra renouvelée",
+    "branch.created": "Établissement ajouté",
+    "organization.created": "Café configuré",
+    "employee.invited": "Collaborateur invité",
+    "employee.removed": "Accès employé révoqué",
+    "product.created": "Produit ajouté à la carte",
+    "order.created": "Nouvelle commande",
+  };
+  return map[action] ?? action.replaceAll(".", " · ").replaceAll("_", " ");
+}
+
+function formatAuditResource(resource: string): string {
+  const map: Record<string, string> = {
+    camera_device: "Caméra",
+    user: "Compte",
+    organization: "Café",
+    branch: "Établissement",
+    employee_profile: "Équipe",
+    product: "Carte",
+    order: "Commande",
+  };
+  return map[resource] ?? resource.replaceAll("_", " ");
+}
+
 function getInitials(name: string): string {
   const parts = name
     .trim()
@@ -426,7 +460,7 @@ export function OwnerDashboardShell() {
     <nav aria-label="Navigation principale" className="space-y-5">
       {navGroups.map((group) => (
         <div key={group.groupKey} className="space-y-1">
-          <p className="px-3 text-[10px] font-mono font-semibold uppercase tracking-[0.2em] text-brass-soft/75">
+          <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/70 dark:text-brass-soft/75">
             {t(`navGroups.${group.groupKey}`)}
           </p>
           {group.items.map((item) => {
@@ -437,17 +471,19 @@ export function OwnerDashboardShell() {
                 href={item.href}
                 onClick={() => setMobileNavOpen(false)}
                 className={cn(
-                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2.5 text-[13.5px] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
                   item.active
-                    ? "bg-linear-to-r from-brass to-[#B87C38] text-[#180A04] font-semibold shadow-[0_8px_24px_rgba(200,146,76,0.36)]"
-                    : "text-cream/80 hover:bg-white/[0.08] hover:text-cream hover:translate-x-1 rtl:hover:-translate-x-1"
+                    ? "bg-linear-to-r from-espresso to-[#6A2812] text-cream font-semibold shadow-[0_8px_22px_rgba(74,25,12,0.22)] dark:from-brass dark:to-[#B87C38] dark:text-[#180A04] dark:shadow-[0_8px_24px_rgba(200,146,76,0.36)]"
+                    : "text-foreground/80 hover:bg-espresso/[0.06] hover:text-foreground hover:translate-x-1 rtl:hover:-translate-x-1 dark:text-cream/80 dark:hover:bg-white/[0.08] dark:hover:text-cream"
                 )}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
                     className={cn(
                       "h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110",
-                      item.active ? "text-[#180A04]" : "text-brass-soft/85 group-hover:text-brass-soft"
+                      item.active
+                        ? "text-brass-soft dark:text-[#180A04]"
+                        : "text-primary/80 group-hover:text-primary dark:text-brass-soft/85 dark:group-hover:text-brass-soft"
                     )}
                     aria-hidden="true"
                   />
@@ -456,10 +492,10 @@ export function OwnerDashboardShell() {
                 {item.badge ? (
                   <span
                     className={cn(
-                      "rounded-full border px-2 py-0.5 text-[9px] font-mono uppercase tracking-wider shrink-0",
+                      "rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider shrink-0",
                       item.active
-                        ? "border-[#180A04]/25 bg-[#180A04]/10 text-[#180A04]"
-                        : "border-brass/35 bg-brass/12 text-brass-soft"
+                        ? "border-cream/30 bg-cream/15 text-cream dark:border-[#180A04]/25 dark:bg-[#180A04]/10 dark:text-[#180A04]"
+                        : "border-brass/40 bg-brass/10 text-primary dark:border-brass/35 dark:bg-brass/12 dark:text-brass-soft"
                     )}
                   >
                     {item.badge}
@@ -476,33 +512,28 @@ export function OwnerDashboardShell() {
   return (
     <WorkspaceBackdrop>
       <div className="flex min-h-screen text-foreground">
-        {/* Desktop Luxury Photographic Espresso Sidebar */}
-        <aside className="relative hidden lg:flex w-72 shrink-0 flex-col justify-between overflow-y-auto overflow-x-hidden border-e border-brass/25 bg-[#160804] p-5 text-cream shadow-[8px_0_40px_rgba(20,7,3,0.18)]">
+        {/* Desktop Theme-Adaptive Luxury Sidebar (Light Cream-Linen & Dark Espresso) */}
+        <aside className="sidebar-scroll relative hidden lg:flex w-72 shrink-0 flex-col justify-between overflow-y-auto overflow-x-hidden border-e border-border/70 bg-linear-to-b from-[#FBF7F0] via-[#F6EEE2] to-[#EFE4D4] p-5 text-foreground shadow-[4px_0_28px_rgba(74,25,12,0.05)] dark:border-brass/25 dark:from-[#1A0A05] dark:via-[#150804] dark:to-[#100502] dark:text-cream dark:shadow-[8px_0_40px_rgba(20,7,3,0.22)]">
           <Image
             src="/images/hero/chapter-2-espresso.jpg"
             alt=""
             fill
             sizes="300px"
             aria-hidden="true"
-            className="pointer-events-none object-cover object-center opacity-15 animate-ken-burns"
+            className="pointer-events-none object-cover object-center opacity-[0.04] dark:opacity-15 animate-ken-burns"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-linear-to-b from-[#1A0A05]/92 via-[#150804]/95 to-[#100502]/98"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-16 -end-16 h-52 w-52 rounded-full bg-brass/20 blur-3xl animate-ambient-orb"
+            className="pointer-events-none absolute -top-16 -end-16 h-52 w-52 rounded-full bg-brass/15 dark:bg-brass/20 blur-3xl animate-ambient-orb"
           />
 
           <div className="relative z-10 space-y-6">
             <Link
               href="/"
-              className="block rounded-2xl border border-cream/10 bg-white/[0.04] p-3 backdrop-blur-md transition-all hover:border-brass/45 hover:bg-white/[0.07]"
+              className="block rounded-2xl border border-border/70 bg-card/80 p-3 backdrop-blur-md transition-all hover:border-brass/50 hover:shadow-xs dark:border-cream/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]"
             >
               <BrandLogo
                 size="sm"
-                onDark
                 title={org ? org.name : tBrand("name")}
                 subtitle={authMe.user.full_name}
               />
@@ -510,30 +541,34 @@ export function OwnerDashboardShell() {
             {renderSidebarNav()}
           </div>
 
-          <div className="relative z-10 space-y-3 pt-5 border-t border-cream/12 mt-6">
+          <div className="relative z-10 space-y-3 pt-5 border-t border-border/70 dark:border-cream/12 mt-6">
             <button
               type="button"
               onClick={handleLogout}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-cream/18 bg-white/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cream transition-all hover:border-brass/50 hover:bg-white/[0.12] cursor-pointer"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card/85 px-3.5 py-2.5 text-xs font-semibold text-foreground transition-all hover:border-brass/55 hover:bg-card dark:border-cream/18 dark:bg-white/[0.06] dark:text-cream dark:hover:bg-white/[0.12] cursor-pointer"
             >
-              <LogOut className="h-3.5 w-3.5 text-brass-soft" aria-hidden="true" />
+              <LogOut className="h-3.5 w-3.5 text-primary dark:text-brass-soft" aria-hidden="true" />
               <span>{tAuth("logout")}</span>
             </button>
 
-            <div className="rounded-xl border border-cream/12 bg-white/[0.05] p-3 text-xs backdrop-blur-md space-y-1">
+            <div className="rounded-xl border border-border/70 bg-card/75 p-3 text-xs backdrop-blur-md dark:border-cream/12 dark:bg-white/[0.05] space-y-1">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-cream/70">{t("backendStatusLabel")}</span>
+                <span className="font-medium text-muted-foreground dark:text-cream/70">
+                  {t("backendStatusLabel")}
+                </span>
                 <span
                   className={cn(
                     "inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold",
-                    backendOnline ? "text-emerald-400" : "text-cream/65"
+                    backendOnline
+                      ? "text-sage dark:text-emerald-400"
+                      : "text-muted-foreground dark:text-cream/65"
                   )}
                 >
                   <span
                     className={cn(
                       "h-2 w-2 rounded-full",
                       backendOnline === true
-                        ? "bg-emerald-400 animate-pulse"
+                        ? "bg-sage dark:bg-emerald-400 animate-pulse"
                         : backendOnline === false
                           ? "bg-terracotta"
                           : "bg-brass animate-pulse"
@@ -542,23 +577,25 @@ export function OwnerDashboardShell() {
                   {backendOnline ? t("backendOnline") : t("backendOffline")}
                 </span>
               </div>
-              <p className="text-[11px] text-cream/55">{tBrand("shortName")}</p>
+              <p className="text-[11px] text-muted-foreground dark:text-cream/55">
+                {tBrand("shortName")}
+              </p>
             </div>
           </div>
         </aside>
 
         {/* Mobile Navigation Drawer */}
         {mobileNavOpen ? (
-          <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/70 backdrop-blur-sm">
-            <div className="relative flex h-full w-72 flex-col justify-between overflow-y-auto bg-[#160804] p-5 text-cream shadow-2xl">
+          <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/65 backdrop-blur-sm">
+            <div className="sidebar-scroll relative flex h-full w-72 flex-col justify-between overflow-y-auto bg-linear-to-b from-[#FBF7F0] to-[#EFE4D4] p-5 text-foreground shadow-2xl dark:from-[#1A0A05] dark:to-[#100502] dark:text-cream">
               <div className="space-y-5">
                 <div className="flex items-center justify-between">
-                  <BrandLogo size="sm" onDark title={org ? org.name : tBrand("name")} />
+                  <BrandLogo size="sm" title={org ? org.name : tBrand("name")} />
                   <button
                     type="button"
                     onClick={() => setMobileNavOpen(false)}
                     aria-label="Fermer"
-                    className="rounded-lg p-1.5 text-cream/80 hover:bg-white/10 cursor-pointer"
+                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted dark:text-cream/80 dark:hover:bg-white/10 cursor-pointer"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -568,9 +605,9 @@ export function OwnerDashboardShell() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-cream/18 bg-white/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cream hover:bg-white/[0.12] cursor-pointer"
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground dark:border-cream/18 dark:bg-white/[0.06] dark:text-cream cursor-pointer"
               >
-                <LogOut className="h-3.5 w-3.5 text-brass-soft" aria-hidden="true" />
+                <LogOut className="h-3.5 w-3.5 text-primary dark:text-brass-soft" aria-hidden="true" />
                 <span>{tAuth("logout")}</span>
               </button>
             </div>
@@ -1014,46 +1051,46 @@ export function OwnerDashboardShell() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Link
                     href="/operations"
                     className={cn(
                       buttonVariants({ variant: "secondary", size: "sm" }),
-                      "justify-between"
+                      "justify-between px-4"
                     )}
                   >
-                    <span>{t("quickActions.openMenu")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Carte &amp; QR</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/inventory"
                     className={cn(
                       buttonVariants({ variant: "secondary", size: "sm" }),
-                      "justify-between"
+                      "justify-between px-4"
                     )}
                   >
-                    <span>{t("quickActions.openStock")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Stocks</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/employees"
                     className={cn(
                       buttonVariants({ variant: "secondary", size: "sm" }),
-                      "justify-between"
+                      "justify-between px-4"
                     )}
                   >
-                    <span>{t("quickActions.openTeam")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Équipe</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/assistant"
                     className={cn(
                       buttonVariants({ variant: "primary", size: "sm" }),
-                      "justify-between btn-sheen"
+                      "justify-between px-4 btn-sheen"
                     )}
                   >
-                    <span>{t("quickActions.openAdvisor")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Conseiller</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                 </div>
               </CardContent>
@@ -1078,7 +1115,7 @@ export function OwnerDashboardShell() {
                       onClick={() => setShowAddBranch((v) => !v)}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>+</span>
+                      <span>Ajouter</span>
                     </Button>
                   ) : null}
                 </CardHeader>
@@ -1162,13 +1199,15 @@ export function OwnerDashboardShell() {
                     auditLogs.map((entry) => (
                       <div
                         key={entry.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2.5 text-xs transition-colors hover:border-brass/40"
                       >
                         <div className="flex items-center gap-2">
                           <Badge variant={entry.status === "success" ? "sage" : "terracotta"}>
-                            {entry.action}
+                            {formatAuditAction(entry.action)}
                           </Badge>
-                          <span className="text-muted-foreground">{entry.resource_type}</span>
+                          <span className="font-medium text-muted-foreground">
+                            {formatAuditResource(entry.resource_type)}
+                          </span>
                         </div>
                         <span className="font-mono text-[11px] text-muted-foreground">
                           {new Date(entry.created_at).toLocaleString()}
