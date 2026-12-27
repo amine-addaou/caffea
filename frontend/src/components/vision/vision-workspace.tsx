@@ -39,6 +39,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspaceBackdrop, WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   acknowledgeCameraCndp,
@@ -68,11 +69,70 @@ type VisionModuleKey =
   | "smart_till_check";
 
 const ALL_MODULES: ReadonlyArray<{ key: VisionModuleKey; label: string }> = [
-  { key: "people_counting", label: "People Counting" },
-  { key: "occupancy_intelligence", label: "Occupancy Intelligence" },
-  { key: "counter_eye", label: "Counter Eye" },
-  { key: "smart_till_check", label: "Smart Till Check" },
+  { key: "people_counting", label: "Comptage clients" },
+  { key: "occupancy_intelligence", label: "Occupation des tables" },
+  { key: "counter_eye", label: "Attente au comptoir" },
+  { key: "smart_till_check", label: "Contrôle caisse assisté" },
 ];
+
+type CameraBrandPreset = "hikvision" | "dahua" | "tapo" | "reolink" | "uniview" | "custom";
+
+const CAMERA_BRAND_PRESETS: ReadonlyArray<{
+  key: CameraBrandPreset;
+  label: string;
+  buildUrl: (ip: string, user: string, pass: string) => string;
+}> = [
+  {
+    key: "hikvision",
+    label: "Hikvision",
+    buildUrl: (ip, u, p) =>
+      `rtsp://${encodeURIComponent(u || "admin")}:${encodeURIComponent(p)}@${ip}:554/Streaming/Channels/101`,
+  },
+  {
+    key: "dahua",
+    label: "Dahua",
+    buildUrl: (ip, u, p) =>
+      `rtsp://${encodeURIComponent(u || "admin")}:${encodeURIComponent(p)}@${ip}:554/cam/realmonitor?channel=1&subtype=0`,
+  },
+  {
+    key: "tapo",
+    label: "TP-Link Tapo",
+    buildUrl: (ip, u, p) =>
+      `rtsp://${encodeURIComponent(u || "admin")}:${encodeURIComponent(p)}@${ip}:554/stream1`,
+  },
+  {
+    key: "reolink",
+    label: "Reolink",
+    buildUrl: (ip, u, p) =>
+      `rtsp://${encodeURIComponent(u || "admin")}:${encodeURIComponent(p)}@${ip}:554/h264Preview_01_main`,
+  },
+  {
+    key: "uniview",
+    label: "Uniview",
+    buildUrl: (ip, u, p) =>
+      `rtsp://${encodeURIComponent(u || "admin")}:${encodeURIComponent(p)}@${ip}:554/unicast/c1/s0/live`,
+  },
+  {
+    key: "custom",
+    label: "Autre / Manuel",
+    buildUrl: () => "",
+  },
+];
+
+const MODULE_LABELS_FR: Record<string, string> = {
+  people_counting: "Comptage clients",
+  occupancy_intelligence: "Occupation tables",
+  counter_eye: "Attente comptoir",
+  smart_till_check: "Contrôle caisse",
+};
+
+const ROLE_LABELS_FR: Record<string, string> = {
+  entrance: "Entrée",
+  seating: "Salle & tables",
+  counter: "Comptoir",
+  till_area: "Caisse",
+  multi_purpose: "Polyvalente",
+};
 
 export function VisionWorkspace() {
   const t = useTranslations("vision");
@@ -101,6 +161,10 @@ export function VisionWorkspace() {
     "entrance" | "seating" | "counter" | "till_area" | "multi_purpose"
   >("multi_purpose");
   const [camRtsp, setCamRtsp] = React.useState("");
+  const [camBrand, setCamBrand] = React.useState<CameraBrandPreset>("hikvision");
+  const [camIp, setCamIp] = React.useState("");
+  const [camUser, setCamUser] = React.useState("admin");
+  const [camPass, setCamPass] = React.useState("");
   const [camRetention, setCamRetention] = React.useState("0");
   const [applyDefaultZones, setApplyDefaultZones] = React.useState(true);
   const [camModules, setCamModules] = React.useState<VisionModuleKey[]>([
@@ -288,8 +352,8 @@ export function VisionWorkspace() {
   const counterEvents = events.filter((e) => e.event_type === "counter_eye");
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-30 border-b border-border bg-card/85 px-5 py-4 backdrop-blur-md sm:px-8">
+    <WorkspaceBackdrop>
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-card/85 px-5 py-3.5 backdrop-blur-xl sm:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
@@ -297,17 +361,14 @@ export function VisionWorkspace() {
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Dashboard</span>
+              <span>Tableau de bord</span>
             </Link>
-            <div>
-              <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-primary">
-                {t("eyebrow")}
-              </p>
-              <h1 className="font-editorial text-2xl font-semibold sm:text-3xl">{t("title")}</h1>
-            </div>
+            <span className="hidden sm:inline font-editorial text-lg font-semibold text-foreground">
+              {t("title")}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="secondary"
@@ -320,8 +381,7 @@ export function VisionWorkspace() {
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Affiche CNDP (FR/AR)</span>
             </Button>
-            <Badge variant="brass">{t("optionalBadge")}</Badge>
-            <Button size="sm" variant="secondary" onClick={refresh}>
+            <Button size="sm" variant="secondary" onClick={refresh} title="Actualiser">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
             <LocaleSwitcher />
@@ -331,64 +391,76 @@ export function VisionWorkspace() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 p-5 sm:p-8">
-        {/* Privacy & Optional Module Notice */}
-        <Card className="border-brass/40 bg-brass/5">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-              <span>{t("cndpGateTitle")}</span>
-            </CardTitle>
-            <CardDescription>{t("subtitle")}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-xs text-muted-foreground md:grid-cols-2">
-            <div className="rounded-xl border border-border bg-card p-3.5">
-              <p className="font-semibold text-foreground">Zero Facial Recognition & Law 09-08</p>
-              <p className="mt-1">
-                {overview?.privacy_notice ??
-                  "Facial recognition is disabled at the database level. CNDP review & visible customer signage are mandatory before camera activation."}
-              </p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-3.5">
-              <p className="font-semibold text-foreground">
-                Commercial-Safe Edge Stack (Apache-2.0 / MIT)
-              </p>
-              <p className="mt-1">
-                {overview?.validation_notice ??
-                  "OpenCV + RF-DETR/RT-DETR (Apache-2.0) + ByteTrack (MIT). Real café footage evaluation is required before production reliance."}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Cinematic Photographic Header Banner */}
+        <WorkspacePhotoBanner
+          imageSrc="/images/hero/chapter-2-espresso.jpg"
+          eyebrow={
+            <>
+              <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("eyebrow")}</span>
+            </>
+          }
+          title={t("title")}
+          subtitle="Connectez vos caméras existantes en 3 clics simples : comptage clients, occupation des tables et temps d'attente au comptoir — sans jamais stocker de vidéos ni reconnaître de visages."
+          badges={
+            <>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                <span>Zéro reconnaissance faciale · Loi 09-08</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
+                <span>100 % optionnel · Fonctionne avec vos caméras IP</span>
+              </span>
+            </>
+          }
+          actions={
+            <Button
+              size="md"
+              variant="gold"
+              type="button"
+              className="btn-sheen"
+              onClick={() => {
+                setPrintCndpRef(cameras[0]?.cndp_declaration_reference ?? null);
+                setCndpModalOpen(true);
+              }}
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              <span>Imprimer l&apos;affiche légale</span>
+            </Button>
+          }
+        />
 
         {notice ? (
-          <div className="rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
+          <div className="animate-pop-spring rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
             {notice}
           </div>
         ) : null}
         {error ? (
           <div
             role="alert"
-            className="rounded-xl border border-terracotta/40 bg-terracotta/10 px-4 py-3 text-sm text-terracotta"
+            className="animate-pop-spring rounded-xl border border-terracotta/40 bg-terracotta/10 px-4 py-3 text-sm text-terracotta"
           >
             {error}
           </div>
         ) : null}
 
         {issuedToken ? (
-          <Card className="border-sage/50 bg-sage/5">
+          <Card className="animate-pop-spring border-sage/50 bg-sage/8">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base text-sage">
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
-                <span>One-Time Edge Ingest Token — {issuedToken.cameraName}</span>
+                <span>Clé d&apos;accès unique — {issuedToken.cameraName}</span>
               </CardTitle>
-              <CardDescription>{issuedToken.securityNotice}</CardDescription>
+              <CardDescription>
+                Copiez cette clé maintenant : l&apos;assistant d&apos;installation en 1 clic vous la demandera une seule fois.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               <pre className="overflow-x-auto rounded-xl border border-border bg-background p-3 font-mono text-xs select-all">
-                {`X-Vision-Edge-Token: ${issuedToken.token}`}
+                {issuedToken.token}
               </pre>
               <Button size="sm" variant="secondary" onClick={() => setIssuedToken(null)}>
-                Hide Token
+                Masquer la clé
               </Button>
             </CardContent>
           </Card>
@@ -421,9 +493,9 @@ export function VisionWorkspace() {
           <>
             {/* KPI Summary Row */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card>
+              <Card className="animate-hero-enter transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
-                  <CardDescription className="text-xs uppercase">Edge Cameras</CardDescription>
+                  <CardDescription className="text-xs uppercase">Caméras actives</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
                   <span className="font-mono text-2xl font-semibold">
@@ -433,24 +505,24 @@ export function VisionWorkspace() {
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="animate-hero-enter-delay-1 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
                   <CardDescription className="text-xs uppercase">
-                    People Counting (24h)
+                    Clients comptés (24h)
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
                   <span className="font-mono text-2xl font-semibold">
                     +{overview?.people_in_24h ?? 0} / -{overview?.people_out_24h ?? 0}
                   </span>
-                  <Badge variant="outline">Anonymized</Badge>
+                  <Badge variant="outline">Anonyme</Badge>
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="animate-hero-enter-delay-2 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
                   <CardDescription className="text-xs uppercase">
-                    Latest Occupancy & Wait
+                    Occupation &amp; attente
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
@@ -463,16 +535,16 @@ export function VisionWorkspace() {
                   <Badge variant="brass">
                     {overview?.avg_counter_wait_seconds_24h !== null &&
                     overview?.avg_counter_wait_seconds_24h !== undefined
-                      ? `${overview.avg_counter_wait_seconds_24h}s wait`
-                      : "No wait data"}
+                      ? `${overview.avg_counter_wait_seconds_24h}s d'attente`
+                      : "En attente"}
                   </Badge>
                 </CardContent>
               </Card>
 
-              <Card>
+              <Card className="animate-hero-enter-delay-3 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
                   <CardDescription className="text-xs uppercase">
-                    Pending Human Reviews
+                    Vérifications caisse
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
@@ -482,7 +554,7 @@ export function VisionWorkspace() {
                   <Badge
                     variant={(overview?.pending_human_reviews ?? 0) > 0 ? "terracotta" : "sage"}
                   >
-                    Human Only
+                    Revue humaine
                   </Badge>
                 </CardContent>
               </Card>
@@ -519,15 +591,14 @@ export function VisionWorkspace() {
                   <CardHeader>
                     <CardTitle>{t("registerCamera")}</CardTitle>
                     <CardDescription>
-                      RTSP credentials are encrypted at rest and never exposed in UI. Frame
-                      retention defaults to 0 days (in-memory edge discard).
+                      Choisissez simplement la marque de votre caméra et ce que vous souhaitez suivre. Aucune vidéo n&apos;est conservée (0 jour).
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <form onSubmit={handleRegisterCamera} className="space-y-3.5">
+                    <form onSubmit={handleRegisterCamera} className="space-y-4">
                       <div>
                         <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                          Branch
+                          Établissement
                         </label>
                         <select
                           value={camBranchId}
@@ -542,24 +613,27 @@ export function VisionWorkspace() {
                         </select>
                       </div>
 
-                      <Input
-                        label="Camera Name"
-                        required
-                        value={camName}
-                        onChange={(e) => setCamName(e.target.value)}
-                        placeholder="Main Entrance Edge Cam"
-                      />
-                      <Input
-                        label="Physical Location"
-                        required
-                        value={camLocation}
-                        onChange={(e) => setCamLocation(e.target.value)}
-                        placeholder="Front Door / Espresso Bar"
-                      />
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Input
+                          label="Nom de la caméra"
+                          required
+                          value={camName}
+                          onChange={(e) => setCamName(e.target.value)}
+                          placeholder="Caméra Entrée"
+                        />
+                        <Input
+                          label="Emplacement dans le café"
+                          required
+                          value={camLocation}
+                          onChange={(e) => setCamLocation(e.target.value)}
+                          placeholder="Porte principale / Comptoir"
+                        />
+                      </div>
+
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                            Role
+                            Zone surveillée
                           </label>
                           <select
                             value={camRole}
@@ -575,15 +649,15 @@ export function VisionWorkspace() {
                             }
                             className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="entrance">Entrance</option>
-                            <option value="seating">Seating</option>
-                            <option value="counter">Counter</option>
-                            <option value="till_area">Till Area</option>
-                            <option value="multi_purpose">Multi-Purpose</option>
+                            <option value="entrance">Entrée</option>
+                            <option value="seating">Salle &amp; tables</option>
+                            <option value="counter">Comptoir</option>
+                            <option value="till_area">Zone caisse</option>
+                            <option value="multi_purpose">Tout le café</option>
                           </select>
                         </div>
                         <Input
-                          label="Retention Cap (0-90 days)"
+                          label="Conservation vidéo (jours)"
                           type="number"
                           min={0}
                           max={90}
@@ -592,16 +666,91 @@ export function VisionWorkspace() {
                         />
                       </div>
 
-                      <Input
-                        label="Local LAN RTSP URL (Optional, Encrypted)"
-                        value={camRtsp}
-                        onChange={(e) => setCamRtsp(e.target.value)}
-                        placeholder="rtsp://user:pass@192.168.1.50:554/stream1"
-                      />
+                      {/* 1-Click Camera Brand Selector (Zero RTSP syntax for clients!) */}
+                      <div className="space-y-2.5 rounded-xl border border-border bg-muted/25 p-3.5">
+                        <p className="text-xs font-semibold text-foreground">
+                          Marque de votre caméra (configuration automatique)
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CAMERA_BRAND_PRESETS.map((preset) => (
+                            <button
+                              key={preset.key}
+                              type="button"
+                              onClick={() => {
+                                setCamBrand(preset.key);
+                                if (preset.key !== "custom" && camIp.trim()) {
+                                  setCamRtsp(preset.buildUrl(camIp.trim(), camUser, camPass));
+                                }
+                              }}
+                              className={`rounded-full border px-3 py-1 text-xs transition-all cursor-pointer ${
+                                camBrand === preset.key
+                                  ? "border-primary bg-primary text-primary-foreground font-semibold shadow-xs"
+                                  : "border-border bg-background text-muted-foreground hover:border-brass/60"
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {camBrand !== "custom" ? (
+                          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
+                            <Input
+                              label="Adresse IP locale"
+                              value={camIp}
+                              onChange={(e) => {
+                                const ip = e.target.value;
+                                setCamIp(ip);
+                                const preset = CAMERA_BRAND_PRESETS.find((p) => p.key === camBrand);
+                                if (preset && ip.trim()) {
+                                  setCamRtsp(preset.buildUrl(ip.trim(), camUser, camPass));
+                                } else {
+                                  setCamRtsp("");
+                                }
+                              }}
+                              placeholder="192.168.1.50"
+                            />
+                            <Input
+                              label="Identifiant"
+                              value={camUser}
+                              onChange={(e) => {
+                                const u = e.target.value;
+                                setCamUser(u);
+                                const preset = CAMERA_BRAND_PRESETS.find((p) => p.key === camBrand);
+                                if (preset && camIp.trim()) {
+                                  setCamRtsp(preset.buildUrl(camIp.trim(), u, camPass));
+                                }
+                              }}
+                              placeholder="admin"
+                            />
+                            <Input
+                              label="Mot de passe"
+                              type="password"
+                              value={camPass}
+                              onChange={(e) => {
+                                const p = e.target.value;
+                                setCamPass(p);
+                                const preset = CAMERA_BRAND_PRESETS.find((b) => b.key === camBrand);
+                                if (preset && camIp.trim()) {
+                                  setCamRtsp(preset.buildUrl(camIp.trim(), camUser, p));
+                                }
+                              }}
+                              placeholder="••••••"
+                            />
+                          </div>
+                        ) : (
+                          <Input
+                            label="Lien vidéo local (optionnel, chiffré)"
+                            value={camRtsp}
+                            onChange={(e) => setCamRtsp(e.target.value)}
+                            placeholder="rtsp://user:pass@192.168.1.50:554/stream1"
+                          />
+                        )}
+                      </div>
 
                       <div className="space-y-1.5">
                         <p className="text-xs font-medium text-muted-foreground">
-                          Enabled Vision Modules
+                          Fonctions à activer sur cette caméra
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {ALL_MODULES.map((m) => {
@@ -611,10 +760,10 @@ export function VisionWorkspace() {
                                 key={m.key}
                                 type="button"
                                 onClick={() => toggleModule(m.key)}
-                                className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                                className={`rounded-full border px-3 py-1 text-xs transition-all cursor-pointer ${
                                   selected
                                     ? "border-primary bg-primary/15 font-semibold text-primary"
-                                    : "border-border bg-background text-muted-foreground"
+                                    : "border-border bg-background text-muted-foreground hover:border-brass/60"
                                 }`}
                               >
                                 {m.label}
@@ -624,7 +773,7 @@ export function VisionWorkspace() {
                         </div>
                       </div>
 
-                      <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3 text-xs">
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sage/35 bg-sage/8 p-3 text-xs">
                         <input
                           type="checkbox"
                           checked={applyDefaultZones}
@@ -633,13 +782,13 @@ export function VisionWorkspace() {
                         />
                         <span className="text-muted-foreground">
                           <strong className="text-foreground">
-                            Pré-configurer le masque rue Loi 09-08 &amp; 3 zones café
+                            Protection automatique rue &amp; zones café (Recommandé)
                           </strong>{" "}
-                          (bandeau rue noirci en RAM + Salle / Retrait / Caisse)
+                          — masque la rue extérieure (Loi 09-08) et configure Salle, Comptoir et Caisse automatiquement.
                         </span>
                       </label>
 
-                      <Button type="submit" variant="primary" className="w-full">
+                      <Button type="submit" variant="primary" className="w-full btn-sheen">
                         {t("registerCamera")}
                       </Button>
                     </form>
@@ -648,30 +797,28 @@ export function VisionWorkspace() {
 
                 <Card className="lg:col-span-7">
                   <CardHeader>
-                    <CardTitle>Registered Edge Cameras ({cameras.length})</CardTitle>
+                    <CardTitle>Caméras connectées ({cameras.length})</CardTitle>
                     <CardDescription>
-                      Activate only after confirming Morocco Law 09-08 / CNDP review and public
-                      signage.
+                      Cliquez sur « Installer (1 clic) » pour relier une caméra à votre PC ou boîtier café sans aucune manipulation technique.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {cameras.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                        No cameras configured. Your café operates at 100% core functionality without
-                        vision hardware.
+                        Aucune caméra ajoutée. Votre café fonctionne à 100 % sans matériel vidéo.
                       </p>
                     ) : (
                       cameras.map((cam) => (
                         <div
                           key={cam.id}
-                          className="space-y-3 rounded-xl border border-border bg-background p-4"
+                          className="space-y-3 rounded-2xl border border-border bg-background/90 p-4 transition-all hover:border-brass/50 hover:shadow-sm"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <p className="font-semibold text-foreground">{cam.name}</p>
                               <p className="text-xs text-muted-foreground">
-                                {cam.location_label} · {cam.camera_role} · Retention:{" "}
-                                {cam.retention_days}d · Token: {cam.ingest_token_prefix ?? "—"}…
+                                {cam.location_label} · {ROLE_LABELS_FR[cam.camera_role] ?? cam.camera_role} · Conservation :{" "}
+                                {cam.retention_days} j
                               </p>
                               {cam.rtsp_host_masked ? (
                                 <p className="font-mono text-[11px] text-muted-foreground">
@@ -681,13 +828,13 @@ export function VisionWorkspace() {
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Badge variant={cam.status === "active" ? "sage" : "brass"}>
-                                {cam.status}
+                                {cam.status === "active" ? "Active" : "Prête à activer"}
                               </Badge>
                               <EdgeHeartbeatBadge
                                 lastHeartbeatAt={cam.last_heartbeat_at}
                                 softwareVersion={cam.edge_software_version}
                               />
-                              <Badge variant="outline">No Face ID</Badge>
+                              <Badge variant="outline">Sans visage</Badge>
                             </div>
                           </div>
 
@@ -696,7 +843,7 @@ export function VisionWorkspace() {
                           <div className="flex flex-wrap gap-1.5">
                             {cam.enabled_modules.map((m) => (
                               <Badge key={m} variant="default">
-                                {m}
+                                {MODULE_LABELS_FR[m] ?? m}
                               </Badge>
                             ))}
                           </div>
@@ -985,6 +1132,6 @@ export function VisionWorkspace() {
         cafeName={branches[0]?.name ?? "Votre Café CAFFÉA"}
         cndpReference={printCndpRef}
       />
-    </div>
+    </WorkspaceBackdrop>
   );
 }

@@ -44,6 +44,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspaceBackdrop, WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   createBranch,
@@ -466,9 +467,10 @@ export function OwnerDashboardShell() {
   );
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop Categorized Luxury Sidebar */}
-      <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-border bg-card/95 p-5 overflow-y-auto">
+    <WorkspaceBackdrop>
+      <div className="flex min-h-screen text-foreground">
+        {/* Desktop Categorized Luxury Sidebar */}
+        <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-border/80 bg-card/85 backdrop-blur-xl p-5 overflow-y-auto shadow-[4px_0_30px_rgba(74,25,12,0.04)]">
         <div className="space-y-6">
           <Link href="/" className="block">
             <BrandLogo
@@ -686,52 +688,38 @@ export function OwnerDashboardShell() {
 
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-5 sm:p-8">
           {/* ============================================================
-              PERSONALIZED ANIMATED MAHOGANY WELCOME COMMAND BANNER
+              PERSONALIZED ANIMATED PHOTOGRAPHIC COMMAND BANNER
           ============================================================ */}
-          <section className="relative overflow-hidden rounded-[24px] border border-brass/40 bg-[#1A0A05] text-cream shadow-[0_20px_55px_rgba(26,10,5,0.22)] animate-hero-enter">
-            <Image
-              src="/images/hero/chapter-4-lounge.jpg"
-              alt=""
-              fill
-              sizes="1200px"
-              aria-hidden="true"
-              className="object-cover object-center opacity-20 animate-ken-burns"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-linear-to-r from-[#170803]/97 via-[#291108]/90 to-[#140703]/94"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-16 end-8 h-56 w-56 rounded-full bg-brass/25 blur-3xl animate-ambient-orb"
-            />
-            <div
-              aria-hidden="true"
-              className="relative z-10 h-[2px] w-full bg-linear-to-r from-espresso via-brass-soft to-espresso animate-gold-beam"
-            />
-
-            <div className="relative z-10 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-brass-soft">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{org ? org.name : t("eyebrow")}</span>
-                  <span className="text-cream/35">·</span>
-                  <span className="capitalize text-cream/75">{formattedDate}</span>
-                </div>
-                <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-cream">
-                  {t(`welcome.${greetingKey}`, { name: firstName })}
-                </h1>
-                <p className="text-xs sm:text-sm text-cream/75 max-w-xl">
-                  {org ? t("welcome.subtitleReady") : t("welcome.subtitleSetup")}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <WorkspacePhotoBanner
+            imageSrc="/images/hero/chapter-4-lounge.jpg"
+            eyebrow={
+              <>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{org ? org.name : t("eyebrow")}</span>
+                <span className="text-cream/35">·</span>
+                <span className="capitalize text-cream/85">{formattedDate}</span>
+              </>
+            }
+            title={t(`welcome.${greetingKey}`, { name: firstName })}
+            subtitle={org ? t("welcome.subtitleReady") : t("welcome.subtitleSetup")}
+            badges={
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    backendOnline ? "bg-emerald-400 animate-pulse" : "bg-brass animate-pulse"
+                  )}
+                />
+                <span>{backendOnline ? t("backendOnline") : t("backendOffline")}</span>
+              </span>
+            }
+            actions={
+              <>
                 <Link
                   href={org ? "/operations" : "/onboarding"}
                   className={cn(
                     buttonVariants({ variant: "gold", size: "md" }),
-                    "btn-sheen shadow-[0_8px_24px_rgba(200,146,76,0.35)]"
+                    "btn-sheen shadow-[0_10px_28px_rgba(200,146,76,0.42)]"
                   )}
                 >
                   <span>{org ? t("welcome.primaryAction") : t("welcome.setupAction")}</span>
@@ -739,13 +727,87 @@ export function OwnerDashboardShell() {
                 </Link>
                 <Link
                   href="/profile"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-cream hover:bg-white/14 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/30 bg-white/10 px-4 py-2.5 text-xs font-semibold text-cream backdrop-blur-md hover:bg-white/20 transition-all"
                 >
                   <UserCircle2 className="h-4 w-4 text-brass-soft" aria-hidden="true" />
                   <span>{t("nav.profile")}</span>
                 </Link>
-              </div>
-            </div>
+              </>
+            }
+          />
+
+          {/* INTERACTIVE PHOTOGRAPHIC QUICK-ACCESS SHOWCASE */}
+          <section
+            aria-label="Accès rapide par espace"
+            className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 animate-hero-enter-delay-1"
+          >
+            {(
+              [
+                {
+                  href: "/operations",
+                  img: "/images/hero/chapter-1-cream.jpg",
+                  title: t("nav.menu"),
+                  desc: "Carte digitale, QR tables & commandes en direct",
+                  icon: QrCode,
+                },
+                {
+                  href: "/inventory",
+                  img: "/images/hero/chapter-2-espresso.jpg",
+                  title: t("nav.inventory"),
+                  desc: "Stocks ingrédients, alertes & fournisseurs",
+                  icon: Boxes,
+                },
+                {
+                  href: "/assistant",
+                  img: "/images/hero/chapter-3-olive.jpg",
+                  title: t("nav.advisor"),
+                  desc: "Vos chiffres clés et réponses instantanées",
+                  icon: MessageSquareText,
+                },
+                {
+                  href: "/vision",
+                  img: "/images/hero/chapter-4-lounge.jpg",
+                  title: t("nav.vision"),
+                  desc: "Affluence en salle & caméras en 1 clic",
+                  icon: Camera,
+                },
+              ] as const
+            ).map((tile) => {
+              const Icon = tile.icon;
+              return (
+                <Link
+                  key={tile.href}
+                  href={tile.href}
+                  className="group relative flex min-h-[124px] flex-col justify-end overflow-hidden rounded-2xl border border-brass/30 bg-[#1B0C06] p-4 text-cream shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-brass hover:shadow-[0_18px_36px_rgba(44,14,6,0.22)]"
+                >
+                  <Image
+                    src={tile.img}
+                    alt=""
+                    fill
+                    sizes="320px"
+                    aria-hidden="true"
+                    className="object-cover object-center opacity-50 transition-transform duration-700 ease-out group-hover:scale-110"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-linear-to-t from-[#140703]/95 via-[#1C0B05]/65 to-[#140703]/25"
+                  />
+                  <div className="relative z-10 flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-brass-soft">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        <span className="text-sm font-semibold text-cream">{tile.title}</span>
+                      </div>
+                      <p className="text-[11px] leading-snug text-cream/80">{tile.desc}</p>
+                    </div>
+                    <ArrowRight
+                      className="mt-1 h-4 w-4 shrink-0 text-brass-soft transition-transform duration-300 group-hover:translate-x-1 rtl:rotate-180 rtl:group-hover:-translate-x-1"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </Link>
+              );
+            })}
           </section>
 
           {/* SMART GUIDED 4-STEP LAUNCH CHECKLIST (AUTO-TRACKED) */}
@@ -1081,6 +1143,7 @@ export function OwnerDashboardShell() {
           ) : null}
         </main>
       </div>
-    </div>
+      </div>
+    </WorkspaceBackdrop>
   );
 }

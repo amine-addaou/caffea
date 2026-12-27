@@ -91,7 +91,13 @@ export function LoginView() {
         }
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Authentication failed.");
+      if (err instanceof ApiClientError && err.status === 401) {
+        setError(
+          "Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie ou utilisez « Mot de passe oublié »."
+        );
+      } else {
+        setError(err instanceof ApiClientError ? err.detail : "Échec de la connexion.");
+      }
     } finally {
       setLoading(false);
     }

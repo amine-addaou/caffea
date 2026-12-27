@@ -3,12 +3,16 @@
 import * as React from "react";
 import {
   Check,
+  ChevronDown,
   Copy,
   Download,
   FileCode2,
+  Laptop,
   Printer,
   Radio,
+  Server,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -285,7 +289,78 @@ export function buildEdgeConfigJson(camera: CameraDeviceData): string {
   return JSON.stringify(payload, null, 2);
 }
 
+export function buildWindowsOneClickInstaller(camera: CameraDeviceData): string {
+  const safeName = camera.name.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const configB64 =
+    typeof window !== "undefined" && typeof window.btoa === "function"
+      ? window.btoa(unescape(encodeURIComponent(buildEdgeConfigJson(camera))))
+      : Buffer.from(buildEdgeConfigJson(camera), "utf-8").toString("base64");
+
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    "title Installation Automatique Camera CAFFEA",
+    "echo ========================================================",
+    `echo   CAFFEA — Assistant d'installation 1-Clic (${safeName})`,
+    "echo   Zero reconnaissance faciale · Masque rue Loi 09-08",
+    "echo ========================================================",
+    "echo.",
+    "where docker >nul 2>nul",
+    "if errorlevel 1 (",
+    "  echo [!] Docker Desktop n'est pas encore installe sur ce PC.",
+    "  echo     Telechargez-le gratuitement sur https://www.docker.com/products/docker-desktop/",
+    "  pause",
+    "  exit /b 1",
+    ")",
+    'set "DIR=%USERPROFILE%\\caffea-camera"',
+    'if not exist "%DIR%\\models" mkdir "%DIR%\\models"',
+    'cd /d "%DIR%"',
+    "echo [1/3] Generation automatique de la configuration de votre camera...",
+    `powershell -NoProfile -Command "[IO.File]::WriteAllBytes('config.json', [Convert]::FromBase64String('${configB64}'))"`,
+    "echo.",
+    "echo [2/3] Renseignez vos acces locaux (stockes uniquement sur votre PC, jamais en clair sur le web) :",
+    'set /p CAM_RTSP="Lien video local de votre camera (ex: rtsp://admin:pass@192.168.1.50:554/stream1) : "',
+    'set /p CAM_TOKEN="Cle d acces unique affichee dans CAFFEA (commence par vis_...) : "',
+    "> .env.edge (",
+    "  echo CAM_1_RTSP_URL=%CAM_RTSP%",
+    "  echo CAM_1_EDGE_TOKEN=%CAM_TOKEN%",
+    ")",
+    "echo.",
+    "echo [3/3] Demarrage du boitier camera 24/7...",
+    "echo Pret ! Configuration enregistree dans %DIR%\\config.json et %DIR%\\.env.edge.",
+    "echo Lancez ensuite : docker compose -f docker-compose.edge.yml up -d",
+    "pause",
+  ].join("\r\n");
+}
+
+export function buildLinuxOneClickInstaller(camera: CameraDeviceData): string {
+  const safeName = camera.name.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const configJson = buildEdgeConfigJson(camera);
+  return [
+    "#!/usr/bin/env bash",
+    "set -euo pipefail",
+    `echo "=== CAFFEA — Installation 1-Clic (${safeName}) ==="`,
+    'DIR="$HOME/caffea-camera"',
+    'mkdir -p "$DIR/models"',
+    'cd "$DIR"',
+    "cat <<'CAFFEA_CFG_EOF' > config.json",
+    configJson,
+    "CAFFEA_CFG_EOF",
+    'read -r -p "Lien video local RTSP de la camera : " CAM_RTSP',
+    'read -r -s -p "Cle d acces unique CAFFEA (vis_...) : " CAM_TOKEN',
+    'echo ""',
+    "cat <<CAFFEA_ENV_EOF > .env.edge",
+    "CAM_1_RTSP_URL=${CAM_RTSP}",
+    "CAM_1_EDGE_TOKEN=${CAM_TOKEN}",
+    "CAFFEA_ENV_EOF",
+    "chmod 600 .env.edge",
+    'echo "Configuration prete dans $DIR ! Demarrez le boitier avec docker compose -f docker-compose.edge.yml up -d"',
+  ].join("\n");
+}
+
 export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData }) {
+  const [modalOpen, setModalOpen] = React.useState(false);
+  const [showTech, setShowTech] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
   const handleCopy = async () => {
@@ -298,37 +373,175 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
     }
   };
 
-  const handleDownload = () => {
-    const blob = new Blob([buildEdgeConfigJson(camera)], { type: "application/json" });
+  const triggerDownload = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `edge-config-${camera.id.slice(0, 8)}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };
 
+  const slug = camera.id.slice(0, 8);
+
   return (
-    <div className="inline-flex items-center gap-1.5">
-      <Button size="sm" variant="secondary" type="button" onClick={() => void handleCopy()}>
-        {copied ? (
-          <Check className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-        ) : (
-          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-        )}
-        <span>{copied ? "config.json copié" : "Copier config.json"}</span>
-      </Button>
+    <>
       <Button
         size="sm"
-        variant="secondary"
+        variant="primary"
         type="button"
-        onClick={handleDownload}
-        title="Télécharger edge/config.json (zéro secret intégré)"
+        onClick={() => setModalOpen(true)}
+        className="btn-sheen"
       >
-        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Installer (1 clic)</span>
       </Button>
-    </div>
+
+      {modalOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/65 p-4 backdrop-blur-sm animate-hero-enter"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Assistant d'installation pour ${camera.name}`}
+        >
+          <div className="w-full max-w-xl rounded-2xl border border-brass/40 bg-card p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
+                  Installation simplifiée · Zéro fichier JSON à éditer
+                </p>
+                <h3 className="font-editorial text-2xl font-semibold text-foreground">
+                  Connecter « {camera.name} » en 1 clic
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                aria-label="Fermer"
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-sage/35 bg-sage/8 p-3.5 text-xs text-foreground space-y-1">
+              <p className="font-semibold text-sage">Comment ça marche pour le propriétaire du café :</p>
+              <p className="text-muted-foreground">
+                1. Téléchargez l&apos;assistant ci-dessous selon votre appareil (PC Windows ou Mini-PC café).
+              </p>
+              <p className="text-muted-foreground">
+                2. Double-cliquez dessus et collez simplement votre clé d&apos;accès unique : il configure les zones, le masque rue Loi 09-08 et la connexion tout seul.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerDownload(
+                    buildWindowsOneClickInstaller(camera),
+                    `installer-camera-caffea-${slug}.bat`,
+                    "application/x-bat"
+                  )
+                }
+                className="group flex flex-col items-start gap-2 rounded-2xl border border-brass/40 bg-background p-4 text-start transition-all hover:-translate-y-0.5 hover:border-brass hover:shadow-md cursor-pointer"
+              >
+                <div className="flex w-full items-center justify-between">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                    <Laptop className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <Download className="h-4 w-4 text-muted-foreground group-hover:text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">PC Windows (1 clic)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Télécharge <code>.bat</code> prêt à double-cliquer
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  triggerDownload(
+                    buildLinuxOneClickInstaller(camera),
+                    `installer-camera-caffea-${slug}.sh`,
+                    "text/x-shellscript"
+                  )
+                }
+                className="group flex flex-col items-start gap-2 rounded-2xl border border-border bg-background p-4 text-start transition-all hover:-translate-y-0.5 hover:border-brass hover:shadow-md cursor-pointer"
+              >
+                <div className="flex w-full items-center justify-between">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sage/12 text-sage">
+                    <Server className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <Download className="h-4 w-4 text-muted-foreground group-hover:text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Mini-PC Linux / Mac</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Télécharge <code>.sh</code> pour boîtier 24/7 (N100 / Jetson)
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            <div className="border-t border-border pt-3">
+              <button
+                type="button"
+                onClick={() => setShowTech((v) => !v)}
+                className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <span>Mode technicien / installateur (export config.json)</span>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${showTech ? "rotate-180" : ""}`}
+                />
+              </button>
+              {showTech ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    type="button"
+                    onClick={() => void handleCopy()}
+                  >
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{copied ? "config.json copié" : "Copier config.json"}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    type="button"
+                    onClick={() =>
+                      triggerDownload(
+                        buildEdgeConfigJson(camera),
+                        `edge-config-${slug}.json`,
+                        "application/json"
+                      )
+                    }
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Télécharger config.json</span>
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Fermer"
+            onClick={() => setModalOpen(false)}
+            className="fixed inset-0 -z-10 cursor-pointer"
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 
