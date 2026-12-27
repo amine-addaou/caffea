@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfoNotFoundError
 
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -45,6 +48,7 @@ from app.services.email_service import resolve_email_provider, send_notification
 
 SEVERITY_RANK: dict[str, int] = {"info": 1, "warning": 2, "critical": 3}
 APPROVAL_MANDATORY_ACTIONS: frozenset[str] = frozenset({"draft_purchase_order", "request_approval"})
+logger = logging.getLogger(__name__)
 
 
 def _in_quiet_hours(now_utc: datetime, start_hhmm: str | None, end_hhmm: str | None) -> bool:
@@ -1059,6 +1063,9 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
     Discovers active organizations via SECURITY DEFINER helper, then processes each
     tenant inside its own strict PostgreSQL FORCE RLS transaction.
     """
+    # The scanner uses this module's notification delivery and preference rules.
+    from app.ai.anomalies import scan_organization
+
     now = datetime.now(UTC)
     today_iso = now.date().isoformat()
     hour_bucket = now.strftime("%Y-%m-%dT%H")
@@ -1080,9 +1087,31 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
         "scheduled_executions": 0,
         "maintenance_alerts": 0,
         "camera_offline_alerts": 0,
+        "anomaly_scans": 0,
+        "anomaly_scans_skipped": 0,
+        "anomaly_scan_errors": 0,
+        "anomaly_findings": 0,
+        "anomaly_notifications": 0,
     }
 
     for org_id, owner_user_id, tz_name in tenant_rows:
+        try:
+            scan = await scan_organization(org_id, publish=True, now=now)
+        except (SQLAlchemyError, ValueError, ZoneInfoNotFoundError) as exc:
+            # The scan rolls back independently and will be retried on the next tick.
+            summary["anomaly_scan_errors"] += 1
+            logger.warning(
+                "anomaly_scheduler_scan_failed",
+                extra={"organization_id": str(org_id), "error_type": type(exc).__name__},
+            )
+        else:
+            if scan.already_scanned:
+                summary["anomaly_scans_skipped"] += 1
+            else:
+                summary["anomaly_scans"] += 1
+                summary["anomaly_findings"] += scan.findings
+                summary["anomaly_notifications"] += scan.notifications
+
         async with tenant_scoped_session(org_id, user_id=owner_user_id) as db:
             # 1. Daily scheduled briefings / reports (idempotent once per UTC day)
             sched_count = await emit_business_event(

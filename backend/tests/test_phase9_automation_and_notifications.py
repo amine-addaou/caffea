@@ -8,14 +8,18 @@ import uuid
 from asyncio import gather
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
+from sqlalchemy import select
 
-from app.ai.anomalies import scan_organization
+from app.ai.anomalies import SCAN_ACTION, scan_organization
 from app.core.config import Settings
-from app.database.session import tenant_scoped_session
+from app.database.session import db_session, tenant_scoped_session
 from app.main import create_app
+from app.models.audit import AuditLog
 from app.models.inventory import (
     InventoryItem,
     PurchaseOrder,
@@ -25,6 +29,7 @@ from app.models.inventory import (
     SupplierCatalogueItem,
 )
 from app.models.operations import Order, OrderItem, Product
+from app.models.tenant import Organization
 from app.models.workforce_equipment import EquipmentAsset, MaintenanceRecord
 
 requires_live_pg = pytest.mark.skipif(
@@ -61,8 +66,9 @@ async def _register_cafe(client: AsyncClient, *, name: str, org_name: str) -> tu
 
 
 @requires_live_pg
+@pytest.mark.parametrize("via_scheduler", [False, True], ids=["manual", "scheduled"])
 async def test_daily_anomaly_scan_with_local_ledgers(
-    api_client: AsyncClient, test_settings: Settings,
+    api_client: AsyncClient, test_settings: Settings, via_scheduler: bool,
 ) -> None:
     csrf, branch, user = await _register_cafe(
         api_client, name="Anomaly Owner", org_name="Anomaly Local Test"
@@ -70,7 +76,7 @@ async def test_daily_anomaly_scan_with_local_ledgers(
     me = (await api_client.get("/api/v1/auth/me")).json()
     tenant_id = uuid.UUID(me["active_organization_id"])
     branch_id, user_id = uuid.UUID(branch), uuid.UUID(user)
-    clock = datetime(2026, 12, 23, 12, tzinfo=UTC)
+    clock = datetime.now(UTC) if via_scheduler else datetime(2026, 12, 23, 12, tzinfo=UTC)
     before = clock - timedelta(days=10)
     after = clock - timedelta(days=3)
     prefs = await api_client.put(
@@ -136,13 +142,64 @@ async def test_daily_anomaly_scan_with_local_ledgers(
     assert (dry_run.findings, dry_run.notifications) == (4, 0)
     assert (await api_client.get("/api/v1/notifications")).json() == []
 
-    first, duplicate = await gather(*(
-        scan_organization(tenant_id, now=clock, publish=True) for _ in range(2)
-    ))
-    assert sorted((first.notifications, duplicate.notifications)) == [0, 4]
-    assert first.already_scanned or duplicate.already_scanned
-    next_day = await scan_organization(tenant_id, now=clock + timedelta(days=1), publish=True)
-    assert (next_day.findings, next_day.notifications) == (4, 0)
+    if via_scheduler:
+        async with AsyncClient(
+            transport=ASGITransport(app=create_app(test_settings)), base_url="http://testserver"
+        ) as opted_out:
+            await _register_cafe(opted_out, name="Opted-out Owner", org_name="Anomaly Opt-out")
+            opted_out_id = uuid.UUID(
+                (await opted_out.get("/api/v1/auth/me")).json()["active_organization_id"]
+            )
+        async with tenant_scoped_session(opted_out_id) as db:
+            disabled_org = await db.get(Organization, opted_out_id)
+            assert disabled_org is not None
+            disabled_org.enabled_modules = {
+                **disabled_org.enabled_modules, "automation_engine": False,
+            }
+
+        # Scheduler discovery does not let the runtime read tenant rows directly.
+        async with db_session() as db:
+            visible_org = await db.scalar(
+                select(Organization.id).where(Organization.id == tenant_id)
+            )
+            assert visible_org is None
+
+        explicit_secret = "test-only-scheduler"
+        test_settings.cron_secret = SecretStr(explicit_secret)
+        tick_path = "/api/v1/internal/scheduler/tick"
+        assert (await api_client.post(tick_path)).status_code == 401
+        rejected = await api_client.get(tick_path, headers={"Authorization": "Bearer bad"})
+        assert rejected.status_code == 401
+        assert (await api_client.get("/api/v1/notifications")).json() == []
+
+        headers = {"Authorization": f"Bearer {explicit_secret}"}
+        tick = await api_client.post(tick_path, headers=headers)
+        assert tick.status_code == 200, tick.text
+        assert tick.json()["anomaly_scans"] >= 1
+        assert tick.json()["anomaly_findings"] >= 4
+        assert tick.json()["anomaly_notifications"] >= 4
+        assert tick.json()["anomaly_scan_errors"] == 0
+        replay = await api_client.get(tick_path, headers=headers)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["anomaly_scans_skipped"] >= 1
+        assert replay.json()["anomaly_notifications"] == 0
+        async with tenant_scoped_session(tenant_id, user_id=user_id) as db:
+            org = await db.get(Organization, tenant_id)
+            assert org is not None
+            assert await db.scalar(
+                select(AuditLog.resource_id).where(AuditLog.action == SCAN_ACTION)
+            ) == clock.astimezone(ZoneInfo(org.timezone)).date().isoformat()
+        async with tenant_scoped_session(opted_out_id) as db:
+            scan_id = await db.scalar(select(AuditLog.id).where(AuditLog.action == SCAN_ACTION))
+            assert scan_id is None
+    else:
+        first, duplicate = await gather(*(
+            scan_organization(tenant_id, now=clock, publish=True) for _ in range(2)
+        ))
+        assert sorted((first.notifications, duplicate.notifications)) == [0, 4]
+        assert first.already_scanned or duplicate.already_scanned
+        next_day = await scan_organization(tenant_id, now=clock + timedelta(days=1), publish=True)
+        assert (next_day.findings, next_day.notifications) == (4, 0)
 
     inbox = (await api_client.get("/api/v1/notifications")).json()
     by_kind = {item["category"]: item for item in inbox}
