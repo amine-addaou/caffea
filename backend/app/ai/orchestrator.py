@@ -9,7 +9,7 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
@@ -35,6 +35,7 @@ from app.models.ai import AIConversation, AIMessage, AIToolExecution, AIUsageLed
 from app.models.identity import User
 from app.models.inventory import PurchaseOrder, Supplier, SupplierCatalogueItem
 from app.models.tenant import Branch, Organization
+from app.schemas.phase7 import PeriodPreset
 from app.schemas.phase8 import (
     AgentName,
     AIAgentCatalogItem,
@@ -57,6 +58,12 @@ from app.services import (
 from app.services.audit_service import record_audit_event
 
 logger = logging.getLogger(__name__)
+_RECENT_DAYS = re.compile(
+    r"\b(?:last|past|previous)\s+(\d+)\s+days?\b"
+    r"|\b(\d+)\s+derniers?\s+jours?\b"
+    r"|\b(?:آخر|اخر|خلال)\s+(\d+)\s+(?:يوم\w*|أيام|ايام|نهار)\b",
+    re.IGNORECASE,
+)
 AGENT_CATALOG: tuple[AIAgentCatalogItem, ...] = (
     AIAgentCatalogItem(
         agent_name="owner_assistant",
@@ -433,8 +440,26 @@ class _AgentToolResult:
     provenance: dict[str, Any]
 
 
+def _reporting_period(
+    payload: AIAssistantAskRequest, *, today: date
+) -> tuple[PeriodPreset, date | None, date | None]:
+    match = _RECENT_DAYS.search(payload.message)
+    if match is None:
+        return payload.period_preset, None, None
+    days = int(next(value for value in match.groups() if value is not None))
+    if not 1 <= days <= 366:
+        raise AppError(
+            code="invalid_period",
+            title="Invalid Reporting Period",
+            detail="Ask for a reporting period of 1 to 366 days.",
+            status_code=422,
+        )
+    return "custom", today - timedelta(days=days - 1), today
+
+
 async def _collect_agent_facts(
-    routed_agent: AgentName, payload: AIAssistantAskRequest, principal: AuthPrincipal
+    routed_agent: AgentName, payload: AIAssistantAskRequest, principal: AuthPrincipal, *,
+    today: date,
 ) -> _AgentToolResult:
     facts: dict[str, Any] = {}
     denied_permissions: list[str] = []
@@ -460,11 +485,15 @@ async def _collect_agent_facts(
                 )
             )
         else:
+            preset, start, end = _reporting_period(payload, today=today)
             fin = await analytics_service.get_financial_summary(
                 principal,
-                period_preset=payload.period_preset,
+                period_preset=preset,
+                start_date=start,
+                end_date=end,
                 branch_id=payload.branch_id,
             )
+            provenance["period_preset"] = preset
             facts["financial"] = {
                 "period_start": fin.provenance.period_start.isoformat(),
                 "period_end": fin.provenance.period_end.isoformat(),
@@ -489,7 +518,7 @@ async def _collect_agent_facts(
                     required_permission=req_perm,
                     authorized=True,
                     latency_ms=int((time.perf_counter() - t0) * 1000),
-                    input_summary={"period": payload.period_preset},
+                    input_summary={"period": preset},
                     output_summary={"gross_sales": str(fin.gross_sales_revenue)},
                 )
             )
@@ -746,11 +775,15 @@ async def _collect_agent_facts(
                 )
             )
         else:
+            preset, start, end = _reporting_period(payload, today=today)
             ov = await analytics_service.get_analytics_overview(
                 principal,
-                period_preset=payload.period_preset,
+                period_preset=preset,
+                start_date=start,
+                end_date=end,
                 branch_id=payload.branch_id,
             )
+            provenance["period_preset"] = preset
             facts["overview"] = {
                 "period_start": ov.provenance.period_start.isoformat(),
                 "period_end": ov.provenance.period_end.isoformat(),
@@ -800,7 +833,7 @@ async def _collect_agent_facts(
                     required_permission=req_perm,
                     authorized=True,
                     latency_ms=int((time.perf_counter() - t0) * 1000),
-                    input_summary={"period": payload.period_preset},
+                    input_summary={"period": preset},
                     output_summary={"orders_count": ov.orders_count},
                 )
             )
@@ -935,7 +968,7 @@ async def _run_reserved_turn(
         tool_result = (
             _AgentToolResult({}, [], [], [], {})
             if security_flags
-            else await _collect_agent_facts(agent, payload, principal)
+            else await _collect_agent_facts(agent, payload, principal, today=now.date())
         )
         denied_permissions.extend(tool_result.denied_permissions)
         tool_drafts.extend(

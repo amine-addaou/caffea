@@ -106,6 +106,7 @@ async def test_invoice_ocr_prefills_a_reviewed_receipt_only(
     def gemini_mock(request: Request) -> Response:
         provider = json.loads(request.content)
         assert request.url.path.endswith(":generateContent")
+        assert request.headers["x-goog-api-key"] == "local-mock-key"
         assert "tools" not in provider
         assert provider["generationConfig"]["responseMimeType"] == "application/json"
         inline = provider["contents"][0]["parts"][0]["inlineData"]
@@ -126,7 +127,10 @@ async def test_invoice_ocr_prefills_a_reviewed_receipt_only(
     files = {"file": ("invoice.pdf", pdf, "application/pdf")}
     assert (await api_client.post(url, headers=auth, files=files)).status_code == 503
     assert not sends
-    test_settings.ai_gateway_provider = "gemini"
+    test_settings.ai_gateway_provider = "openai_compatible"
+    test_settings.ai_gateway_api_key = SecretStr("non-gemini-mock-key")
+    assert (await api_client.post(url, headers=auth, files=files)).status_code == 503
+    assert not sends
     test_settings.gemini_api_key = SecretStr("local-mock-key")
 
     mismatch = await api_client.post(
