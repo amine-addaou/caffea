@@ -529,6 +529,188 @@ async def rotate_camera_ingest_token(
         )
 
 
+async def _record_vision_event_for_camera(
+    db: AsyncSession,
+    camera: CameraDevice,
+    payload: EdgeVisionIngestRequest,
+    *,
+    now: datetime,
+    captured_at: datetime,
+    software_version: str | None = None,
+) -> EdgeVisionIngestAckResponse:
+    """Validate Law 09-08 gates, persist anonymized vision event, and emit human-review alerts."""
+    if camera.status != "active":
+        raise ForbiddenError(
+            f"Camera '{camera.name}' is currently '{camera.status}' and "
+            "not accepting telemetry."
+        )
+    if not (camera.cndp_review_acknowledged and camera.public_signage_confirmed):
+        raise ForbiddenError(
+            "Camera lacks confirmed Law 09-08 / CNDP review and signage attestation."
+        )
+
+    required_module = EVENT_TO_MODULE_MAP[payload.event_type]
+    if required_module not in camera.enabled_modules:
+        raise ForbiddenError(
+            f"Vision module '{required_module}' is not enabled on camera '{camera.name}'."
+        )
+
+    camera.last_heartbeat_at = now
+    if software_version:
+        camera.edge_software_version = software_version[:64]
+
+    pos_orders_matched: int | None = None
+    discrepancy_delta: int | None = None
+    review_alert: VisionAlertReview | None = None
+
+    if payload.event_type == "smart_till_check":
+        observed = payload.observed_till_interactions or 0
+        window_start = captured_at - timedelta(minutes=payload.window_minutes)
+        pos_count_stmt = select(func.count(Order.id)).where(
+            Order.branch_id == camera.branch_id,
+            Order.created_at >= window_start,
+            Order.created_at <= captured_at + timedelta(minutes=1),
+            Order.status != "cancelled",
+        )
+        pos_orders_matched = int((await db.execute(pos_count_stmt)).scalar_one() or 0)
+        discrepancy_delta = observed - pos_orders_matched
+
+    event = VisionEvent(
+        organization_id=camera.organization_id,
+        branch_id=camera.branch_id,
+        camera_id=camera.id,
+        event_type=payload.event_type,
+        captured_at=captured_at,
+        zone_id=payload.zone_id,
+        zone_name=payload.zone_name,
+        people_in=payload.people_in,
+        people_out=payload.people_out,
+        occupancy_count=payload.occupancy_count,
+        occupancy_capacity=payload.occupancy_capacity,
+        counter_stage=payload.counter_stage,
+        queue_length=payload.queue_length,
+        avg_wait_seconds=payload.avg_wait_seconds,
+        observed_till_interactions=payload.observed_till_interactions,
+        pos_orders_matched=pos_orders_matched,
+        discrepancy_delta=discrepancy_delta,
+        confidence=payload.confidence,
+        model_name=payload.model_name,
+        edge_node_id=payload.edge_node_id,
+        metadata_json=dict(payload.metadata_json),
+    )
+    db.add(event)
+    await db.flush()
+
+    # Neutral, strictly human-review alert generation (NEVER accuses employees)
+    if (
+        payload.event_type == "smart_till_check"
+        and discrepancy_delta is not None
+        and discrepancy_delta >= 2
+    ):
+        review_alert = VisionAlertReview(
+            organization_id=camera.organization_id,
+            branch_id=camera.branch_id,
+            camera_id=camera.id,
+            vision_event_id=event.id,
+            alert_type="smart_till_discrepancy",
+            severity="high" if discrepancy_delta >= 4 else "warning",
+            summary=(
+                f"Smart Till Check observed {payload.observed_till_interactions} counter "
+                f"interactions vs {pos_orders_matched} recorded POS orders in a "
+                f"{payload.window_minutes}-minute window (delta +{discrepancy_delta}). "
+                "Human POS reconciliation required; visual detection cannot confirm misconduct."
+            ),
+            status="pending_human_review",
+        )
+    elif (
+        payload.event_type == "counter_eye"
+        and payload.avg_wait_seconds is not None
+        and payload.avg_wait_seconds >= 420
+    ):
+        review_alert = VisionAlertReview(
+            organization_id=camera.organization_id,
+            branch_id=camera.branch_id,
+            camera_id=camera.id,
+            vision_event_id=event.id,
+            alert_type="counter_bottleneck",
+            severity="warning",
+            summary=(
+                f"Counter Eye ({payload.counter_stage or 'counter'}) estimated average wait "
+                f"of {payload.avg_wait_seconds}s with queue length {payload.queue_length or 0}."
+            ),
+            status="pending_human_review",
+        )
+    elif (
+        payload.event_type == "occupancy_snapshot"
+        and payload.occupancy_count is not None
+        and payload.occupancy_capacity
+        and payload.occupancy_count / payload.occupancy_capacity >= 0.95
+    ):
+        review_alert = VisionAlertReview(
+            organization_id=camera.organization_id,
+            branch_id=camera.branch_id,
+            camera_id=camera.id,
+            vision_event_id=event.id,
+            alert_type="occupancy_high",
+            severity="info",
+            summary=(
+                f"Zone '{payload.zone_name or payload.zone_id or 'seating'}' reached "
+                f"{payload.occupancy_count}/{payload.occupancy_capacity} estimated occupancy."
+            ),
+            status="pending_human_review",
+        )
+
+    if review_alert is not None:
+        db.add(review_alert)
+        await db.flush()
+        from app.services.automation_service import emit_business_event
+
+        await emit_business_event(
+            db,
+            organization_id=camera.organization_id,
+            trigger_type="unusual_activity",
+            idempotency_key=f"vision_alert:{review_alert.id.hex[:16]}",
+            trigger_payload={
+                "camera_id": str(camera.id),
+                "alert_type": review_alert.alert_type,
+                "severity": review_alert.severity,
+                "summary": review_alert.summary,
+            },
+            branch_id=camera.branch_id,
+        )
+
+    return EdgeVisionIngestAckResponse(
+        event_id=event.id,
+        captured_at=event.captured_at,
+        review_alert_created=review_alert is not None,
+    )
+
+
+async def ingest_browser_live_event(
+    camera_id: uuid.UUID,
+    payload: EdgeVisionIngestRequest,
+    *,
+    principal: AuthPrincipal,
+) -> EdgeVisionIngestAckResponse:
+    """Zero-installation browser live AI ingestion using the owner's authenticated session."""
+    assert principal.organization_id is not None
+    now = datetime.now(UTC)
+    captured_at = payload.captured_at or now
+    if captured_at.tzinfo is None:
+        captured_at = captured_at.replace(tzinfo=UTC)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        return await _record_vision_event_for_camera(
+            db,
+            camera,
+            payload,
+            now=now,
+            captured_at=captured_at,
+            software_version="browser-ai-1.0",
+        )
+
+
 async def ingest_edge_event(
     payload: EdgeVisionIngestRequest, *, raw_edge_token: str | None
 ) -> EdgeVisionIngestAckResponse:
@@ -556,151 +738,14 @@ async def ingest_edge_event(
         if camera is None:
             raise UnauthorizedError("Invalid or revoked edge ingest token.")
 
-        if camera.status != "active":
-            raise ForbiddenError(
-                f"Camera '{camera.name}' is currently '{camera.status}' and "
-                "not accepting telemetry."
-            )
-        if not (camera.cndp_review_acknowledged and camera.public_signage_confirmed):
-            raise ForbiddenError(
-                "Camera lacks confirmed Law 09-08 / CNDP review and signage attestation."
-            )
-
-        required_module = EVENT_TO_MODULE_MAP[payload.event_type]
-        if required_module not in camera.enabled_modules:
-            raise ForbiddenError(
-                f"Vision module '{required_module}' is not enabled on camera '{camera.name}'."
-            )
-
         # 2. Switch into camera's own organization RLS context server-side to record event
         await apply_rls_tenant_scope(db, camera.organization_id)
-        camera.last_heartbeat_at = now
-
-        pos_orders_matched: int | None = None
-        discrepancy_delta: int | None = None
-        review_alert: VisionAlertReview | None = None
-
-        if payload.event_type == "smart_till_check":
-            observed = payload.observed_till_interactions or 0
-            window_start = captured_at - timedelta(minutes=payload.window_minutes)
-            pos_count_stmt = select(func.count(Order.id)).where(
-                Order.branch_id == camera.branch_id,
-                Order.created_at >= window_start,
-                Order.created_at <= captured_at + timedelta(minutes=1),
-                Order.status != "cancelled",
-            )
-            pos_orders_matched = int((await db.execute(pos_count_stmt)).scalar_one() or 0)
-            discrepancy_delta = observed - pos_orders_matched
-
-        event = VisionEvent(
-            organization_id=camera.organization_id,
-            branch_id=camera.branch_id,
-            camera_id=camera.id,
-            event_type=payload.event_type,
+        return await _record_vision_event_for_camera(
+            db,
+            camera,
+            payload,
+            now=now,
             captured_at=captured_at,
-            zone_id=payload.zone_id,
-            zone_name=payload.zone_name,
-            people_in=payload.people_in,
-            people_out=payload.people_out,
-            occupancy_count=payload.occupancy_count,
-            occupancy_capacity=payload.occupancy_capacity,
-            counter_stage=payload.counter_stage,
-            queue_length=payload.queue_length,
-            avg_wait_seconds=payload.avg_wait_seconds,
-            observed_till_interactions=payload.observed_till_interactions,
-            pos_orders_matched=pos_orders_matched,
-            discrepancy_delta=discrepancy_delta,
-            confidence=payload.confidence,
-            model_name=payload.model_name,
-            edge_node_id=payload.edge_node_id,
-            metadata_json=dict(payload.metadata_json),
-        )
-        db.add(event)
-        await db.flush()
-
-        # Neutral, strictly human-review alert generation (NEVER accuses employees)
-        if (
-            payload.event_type == "smart_till_check"
-            and discrepancy_delta is not None
-            and discrepancy_delta >= 2
-        ):
-            review_alert = VisionAlertReview(
-                organization_id=camera.organization_id,
-                branch_id=camera.branch_id,
-                camera_id=camera.id,
-                vision_event_id=event.id,
-                alert_type="smart_till_discrepancy",
-                severity="high" if discrepancy_delta >= 4 else "warning",
-                summary=(
-                    f"Smart Till Check observed {payload.observed_till_interactions} counter "
-                    f"interactions vs {pos_orders_matched} recorded POS orders in a "
-                    f"{payload.window_minutes}-minute window (delta +{discrepancy_delta}). "
-                    "Human POS reconciliation required; visual detection cannot confirm misconduct."
-                ),
-                status="pending_human_review",
-            )
-        elif (
-            payload.event_type == "counter_eye"
-            and payload.avg_wait_seconds is not None
-            and payload.avg_wait_seconds >= 420
-        ):
-            review_alert = VisionAlertReview(
-                organization_id=camera.organization_id,
-                branch_id=camera.branch_id,
-                camera_id=camera.id,
-                vision_event_id=event.id,
-                alert_type="counter_bottleneck",
-                severity="warning",
-                summary=(
-                    f"Counter Eye ({payload.counter_stage or 'counter'}) estimated average wait "
-                    f"of {payload.avg_wait_seconds}s with queue length {payload.queue_length or 0}."
-                ),
-                status="pending_human_review",
-            )
-        elif (
-            payload.event_type == "occupancy_snapshot"
-            and payload.occupancy_count is not None
-            and payload.occupancy_capacity
-            and payload.occupancy_count / payload.occupancy_capacity >= 0.95
-        ):
-            review_alert = VisionAlertReview(
-                organization_id=camera.organization_id,
-                branch_id=camera.branch_id,
-                camera_id=camera.id,
-                vision_event_id=event.id,
-                alert_type="occupancy_high",
-                severity="info",
-                summary=(
-                    f"Zone '{payload.zone_name or payload.zone_id or 'seating'}' reached "
-                    f"{payload.occupancy_count}/{payload.occupancy_capacity} estimated occupancy."
-                ),
-                status="pending_human_review",
-            )
-
-        if review_alert is not None:
-            db.add(review_alert)
-            await db.flush()
-            from app.services.automation_service import emit_business_event
-
-            await emit_business_event(
-                db,
-                organization_id=camera.organization_id,
-                trigger_type="unusual_activity",
-                idempotency_key=f"vision_alert:{review_alert.id.hex[:16]}",
-                trigger_payload={
-                    "camera_id": str(camera.id),
-                    "alert_type": review_alert.alert_type,
-                    "severity": review_alert.severity,
-                    "summary": review_alert.summary,
-                },
-                branch_id=camera.branch_id,
-            )
-
-        # Return minimal ack only — never echo internal POS counts or café data to edge device
-        return EdgeVisionIngestAckResponse(
-            event_id=event.id,
-            captured_at=event.captured_at,
-            review_alert_created=review_alert is not None,
         )
 
 

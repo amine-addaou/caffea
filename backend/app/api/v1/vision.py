@@ -92,6 +92,19 @@ async def rotate_camera_token(
 
 
 @router.post(
+    "/cameras/{camera_id}/live-ingest",
+    response_model=EdgeVisionIngestAckResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ingest_browser_live_vision_event(
+    camera_id: uuid.UUID,
+    payload: EdgeVisionIngestRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> EdgeVisionIngestAckResponse:
+    return await svc.ingest_browser_live_event(camera_id, payload, principal=principal)
+
+
+@router.post(
     "/edge/ingest",
     response_model=EdgeVisionIngestAckResponse,
     status_code=status.HTTP_201_CREATED,

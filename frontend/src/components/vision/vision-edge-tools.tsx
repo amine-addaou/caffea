@@ -28,7 +28,12 @@ import {
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { CameraDeviceData, VisionEventData } from "@/lib/api";
+import {
+  ingestBrowserVisionEvent,
+  type BrowserVisionIngestPayload,
+  type CameraDeviceData,
+  type VisionEventData,
+} from "@/lib/api";
 
 export const DEFAULT_STREET_PRIVACY_MASK = [
   {
@@ -154,15 +159,89 @@ function zoneFillColor(zoneType: string): { fill: string; stroke: string } {
   return { fill: "rgba(194, 152, 74, 0.24)", stroke: "#c2984a" };
 }
 
-export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData }) {
+function computeZoneMotionScore(
+  current: Uint8ClampedArray,
+  baseline: Float32Array,
+  width: number,
+  height: number,
+  polygon: number[][]
+): number {
+  if (polygon.length < 3) return 0;
+  let minX = 1;
+  let maxX = 0;
+  let minY = 1;
+  let maxY = 0;
+  for (const pt of polygon) {
+    if (pt.length < 2) continue;
+    minX = Math.min(minX, Number(pt[0]));
+    maxX = Math.max(maxX, Number(pt[0]));
+    minY = Math.min(minY, Number(pt[1]));
+    maxY = Math.max(maxY, Number(pt[1]));
+  }
+  const x0 = Math.max(0, Math.floor(minX * width));
+  const x1 = Math.min(width - 1, Math.ceil(maxX * width));
+  const y0 = Math.max(0, Math.floor(minY * height));
+  const y1 = Math.min(height - 1, Math.ceil(maxY * height));
+  let activePixels = 0;
+  let totalPixels = 0;
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      const idx = y * width + x;
+      const rgbaIdx = idx * 4;
+      const r = current[rgbaIdx] ?? 0;
+      const g = current[rgbaIdx + 1] ?? 0;
+      const b = current[rgbaIdx + 2] ?? 0;
+      // Ignore pure-black Law 09-08 masked pixels
+      if (r === 0 && g === 0 && b === 0) continue;
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      const diff = Math.abs(luma - (baseline[idx] ?? luma));
+      if (diff > 22) activePixels += 1;
+      totalPixels += 1;
+    }
+  }
+  return totalPixels > 0 ? activePixels / totalPixels : 0;
+}
+
+export function CameraZoneBlueprintSvg({
+  camera,
+  onTelemetrySent,
+}: {
+  camera: CameraDeviceData;
+  onTelemetrySent?: () => void;
+}) {
   const zones = camera.zones.length > 0 ? camera.zones : DEFAULT_CAFE_ZONES;
   const masks =
     camera.privacy_mask_zones.length > 0 ? camera.privacy_mask_zones : DEFAULT_STREET_PRIVACY_MASK;
 
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const streamRef = React.useRef<MediaStream | null>(null);
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const baselineRef = React.useRef<Float32Array | null>(null);
+  const prevSeatingRef = React.useRef<number>(0);
+  const pendingInRef = React.useRef<number>(0);
+  const pendingOutRef = React.useRef<number>(0);
+  const latestMetricsRef = React.useRef<{
+    occupancy: number;
+    capacity: number;
+    queue: number;
+    waitSec: number;
+    tillInteractions: number;
+  }>({ occupancy: 0, capacity: 24, queue: 0, waitSec: 0, tillInteractions: 0 });
+
   const [liveOn, setLiveOn] = React.useState(false);
   const [camError, setCamError] = React.useState<string | null>(null);
+  const [liveStats, setLiveStats] = React.useState<{
+    occupancy: number;
+    capacity: number;
+    entries: number;
+    sentCount: number;
+    lastSync: string | null;
+  }>({ occupancy: 0, capacity: 24, entries: 0, sentCount: 0, lastSync: null });
+
+  const canSendTelemetry =
+    camera.status === "active" &&
+    camera.cndp_review_acknowledged &&
+    camera.public_signage_confirmed;
 
   const stopLiveCamera = React.useCallback(() => {
     if (streamRef.current) {
@@ -172,6 +251,10 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    baselineRef.current = null;
+    prevSeatingRef.current = 0;
+    pendingInRef.current = 0;
+    pendingOutRef.current = 0;
     setLiveOn(false);
   }, []);
 
@@ -182,6 +265,204 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
       }
     };
   }, []);
+
+  // 100 % local in-browser visual analysis (zero video uploaded, zero facial recognition, Law 09-08 masked)
+  React.useEffect(() => {
+    if (!liveOn) return;
+
+    const W = 160;
+    const H = 90;
+    if (!canvasRef.current) {
+      const c = document.createElement("canvas");
+      c.width = W;
+      c.height = H;
+      canvasRef.current = c;
+    }
+    const ctx = canvasRef.current.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    const seatingZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "seating_area"
+    ) as Record<string, unknown> | undefined;
+    const pickupZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "counter_pickup"
+    ) as Record<string, unknown> | undefined;
+    const tillZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "till_zone"
+    ) as Record<string, unknown> | undefined;
+
+    const seatingCapacity = Math.max(1, Number(seatingZone?.capacity ?? 24));
+    const seatingPoly = ((seatingZone?.polygon ?? seatingZone?.points ?? [
+      [0.05, 0.2],
+      [0.54, 0.2],
+      [0.54, 0.92],
+      [0.05, 0.92],
+    ]) as number[][]);
+    const pickupPoly = ((pickupZone?.polygon ?? pickupZone?.points ?? [
+      [0.58, 0.2],
+      [0.95, 0.2],
+      [0.95, 0.56],
+      [0.58, 0.56],
+    ]) as number[][]);
+    const tillPoly = ((tillZone?.polygon ?? tillZone?.points ?? [
+      [0.58, 0.62],
+      [0.95, 0.62],
+      [0.95, 0.94],
+      [0.58, 0.94],
+    ]) as number[][]);
+
+    const analyzeInterval = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) return;
+      ctx.drawImage(video, 0, 0, W, H);
+
+      // Paint Law 09-08 street privacy masks pure black BEFORE reading any pixel
+      ctx.fillStyle = "#000000";
+      for (const m of masks) {
+        const mObj = m as Record<string, unknown>;
+        const poly = (mObj.polygon ?? mObj.points) as number[][] | undefined;
+        if (!Array.isArray(poly) || poly.length < 3) continue;
+        ctx.beginPath();
+        poly.forEach((pt, i) => {
+          const px = Number(pt[0]) * W;
+          const py = Number(pt[1]) * H;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      const frame = ctx.getImageData(0, 0, W, H).data;
+      if (!baselineRef.current) {
+        const init = new Float32Array(W * H);
+        for (let i = 0; i < W * H; i += 1) {
+          const r = frame[i * 4] ?? 0;
+          const g = frame[i * 4 + 1] ?? 0;
+          const b = frame[i * 4 + 2] ?? 0;
+          init[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+        baselineRef.current = init;
+        return;
+      }
+
+      const baseline = baselineRef.current;
+      const seatingRatio = computeZoneMotionScore(frame, baseline, W, H, seatingPoly);
+      const pickupRatio = computeZoneMotionScore(frame, baseline, W, H, pickupPoly);
+      const tillRatio = computeZoneMotionScore(frame, baseline, W, H, tillPoly);
+
+      // Slow exponential background adaptation so stationary seated guests remain detected
+      for (let i = 0; i < W * H; i += 1) {
+        const r = frame[i * 4] ?? 0;
+        const g = frame[i * 4 + 1] ?? 0;
+        const b = frame[i * 4 + 2] ?? 0;
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        baseline[i] = (baseline[i] ?? luma) * 0.985 + luma * 0.015;
+      }
+
+      const estOccupancy =
+        seatingRatio < 0.035
+          ? 0
+          : Math.min(seatingCapacity, Math.max(1, Math.round(seatingRatio * seatingCapacity * 1.4)));
+      const prev = prevSeatingRef.current;
+      if (estOccupancy > prev) {
+        pendingInRef.current += estOccupancy - prev;
+      } else if (estOccupancy < prev) {
+        pendingOutRef.current += prev - estOccupancy;
+      }
+      prevSeatingRef.current = estOccupancy;
+
+      const estQueue = pickupRatio < 0.04 ? 0 : Math.min(12, Math.max(1, Math.round(pickupRatio * 14)));
+      const estWaitSec = estQueue > 0 ? Math.min(480, estQueue * 35) : 0;
+      const tillBump = tillRatio > 0.06 ? 1 : 0;
+
+      latestMetricsRef.current = {
+        occupancy: estOccupancy,
+        capacity: seatingCapacity,
+        queue: estQueue,
+        waitSec: estWaitSec,
+        tillInteractions: latestMetricsRef.current.tillInteractions + tillBump,
+      };
+
+      setLiveStats((s) => ({
+        ...s,
+        occupancy: estOccupancy,
+        capacity: seatingCapacity,
+        entries: s.entries + (estOccupancy > prev ? estOccupancy - prev : 0),
+      }));
+    }, 500);
+
+    const emitInterval = window.setInterval(() => {
+      if (!canSendTelemetry) return;
+      const m = latestMetricsRef.current;
+      const inDelta = pendingInRef.current;
+      const outDelta = pendingOutRef.current;
+      pendingInRef.current = 0;
+      pendingOutRef.current = 0;
+
+      const payloads: BrowserVisionIngestPayload[] = [];
+      if (camera.enabled_modules.includes("occupancy_intelligence")) {
+        payloads.push({
+          event_type: "occupancy_snapshot",
+          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+          zone_name: String(seatingZone?.name ?? "Salle Principale"),
+          occupancy_count: m.occupancy,
+          occupancy_capacity: m.capacity,
+          confidence: 0.82,
+          model_name: "browser-ai-1.0",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_zero_install", privacy_mask_applied: true },
+        });
+      }
+      if (camera.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
+        payloads.push({
+          event_type: "people_count",
+          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+          zone_name: String(seatingZone?.name ?? "Salle Principale"),
+          people_in: inDelta,
+          people_out: outDelta,
+          confidence: 0.8,
+          model_name: "browser-ai-1.0",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_zero_install", privacy_mask_applied: true },
+        });
+      }
+      if (camera.enabled_modules.includes("counter_eye")) {
+        payloads.push({
+          event_type: "counter_eye",
+          zone_id: String(pickupZone?.zone_id ?? "z_pickup"),
+          zone_name: String(pickupZone?.name ?? "Retrait Comptoir"),
+          counter_stage: "pickup",
+          queue_length: m.queue,
+          avg_wait_seconds: m.waitSec,
+          confidence: 0.78,
+          model_name: "browser-ai-1.0",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_zero_install", privacy_mask_applied: true },
+        });
+      }
+
+      if (payloads.length === 0) return;
+
+      void Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)))
+        .then(() => {
+          setLiveStats((s) => ({
+            ...s,
+            sentCount: s.sentCount + payloads.length,
+            lastSync: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+          }));
+          onTelemetrySent?.();
+        })
+        .catch(() => {
+          // Keep local preview running even on transient network hiccup
+        });
+    }, 10000);
+
+    return () => {
+      window.clearInterval(analyzeInterval);
+      window.clearInterval(emitInterval);
+    };
+  }, [liveOn, canSendTelemetry, camera.id, camera.enabled_modules, zones, masks, onTelemetrySent]);
 
   const handleToggleLiveCamera = async () => {
     if (liveOn) {
@@ -214,33 +495,45 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span className="font-medium text-foreground">
-          Vue caméra en direct &amp; zones surveillées
-        </span>
+        <div>
+          <span className="font-semibold text-foreground">
+            Caméra IA en direct (sans logiciel ni Docker)
+          </span>
+          <p className="text-[11px] text-muted-foreground">
+            Cliquez une seule fois pour activer le comptage et l&apos;occupation directement depuis ce navigateur.
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => void handleToggleLiveCamera()}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
             liveOn
-              ? "border-terracotta/45 bg-terracotta/15 text-terracotta hover:bg-terracotta/25"
-              : "border-brass/50 bg-brass/15 text-primary hover:bg-brass/25 dark:text-brass-soft"
+              ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+              : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
           }`}
         >
           {liveOn ? (
             <>
               <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Arrêter l&apos;affichage</span>
+              <span>Arrêter l&apos;IA en direct</span>
             </>
           ) : (
             <>
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <Video className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Afficher la caméra en direct</span>
+              <span>Lancer l&apos;IA en direct (0 installation)</span>
             </>
           )}
         </button>
       </div>
+
+      {liveOn && !canSendTelemetry ? (
+        <p className="rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-[11px] text-foreground">
+          Aperçu actif. Cliquez sur <strong>Confirmer CNDP</strong> puis <strong>Activer</strong> ci-dessous pour enregistrer les chiffres dans vos statistiques.
+        </p>
+      ) : null}
 
       {camError ? (
         <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-1.5 text-[11px] text-terracotta">
@@ -258,10 +551,22 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
               muted
               className="absolute inset-0 h-full w-full object-cover"
             />
-            <span className="absolute bottom-2.5 start-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>EN DIRECT · 0 vidéo enregistrée</span>
-            </span>
+            <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>
+                  IA ACTIVE · Salle : {liveStats.occupancy}/{liveStats.capacity} · Passages : +
+                  {liveStats.entries}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
+                {liveStats.lastSync
+                  ? `Synchronisé à ${liveStats.lastSync} (${liveStats.sentCount} mesures)`
+                  : canSendTelemetry
+                    ? "Envoi automatique toutes les 10s · 0 vidéo enregistrée"
+                    : "Mode aperçu local · 0 vidéo enregistrée"}
+              </span>
+            </div>
           </>
         ) : null}
 
@@ -501,13 +806,12 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
     <>
       <Button
         size="sm"
-        variant="primary"
+        variant="secondary"
         type="button"
         onClick={() => setModalOpen(true)}
-        className="btn-sheen"
       >
-        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Installer (1 clic)</span>
+        <Server className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Boîtier 24/7 (Installateur)</span>
       </Button>
 
       {modalOpen ? (
