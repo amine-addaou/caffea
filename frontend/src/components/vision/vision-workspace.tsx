@@ -941,39 +941,47 @@ export function VisionWorkspace() {
             {tab === "traffic" ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Anonymized People Counting & Occupancy Events</CardTitle>
+                  <CardTitle>Comptage clients &amp; occupation en temps réel</CardTitle>
                   <CardDescription>
-                    Append-only structured counts received from local café edge nodes (zero images,
-                    zero individual tracking).
+                    Mesures anonymes reçues automatiquement de vos caméras (aucune photo stockée,
+                    zéro reconnaissance faciale).
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   <VisionTrafficChart events={trafficEvents} />
                   {trafficEvents.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      No people-counting or occupancy snapshots received yet.
+                      Aucun passage ou comptage reçu pour le moment. Activez une caméra pour voir
+                      l&apos;affluence apparaître en direct.
                     </p>
                   ) : (
                     trafficEvents.map((ev) => (
                       <div
                         key={ev.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background px-4 py-3 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/85 px-4 py-3 text-xs"
                       >
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
-                            <Badge variant="brass">{ev.event_type}</Badge>
+                            <Badge variant="brass">
+                              {ev.event_type === "people_count"
+                                ? "Passage client"
+                                : "Occupation salle"}
+                            </Badge>
                             <span className="font-semibold text-foreground">
-                              {ev.zone_name ?? ev.zone_id ?? "Branch Scope"}
+                              {ev.zone_name ?? ev.zone_id ?? "Salle du café"}
                             </span>
                           </div>
                           <p className="text-muted-foreground">
-                            Model: {ev.model_name ?? "—"} · Confidence: {ev.confidence ?? "—"}
+                            {ev.confidence !== null && ev.confidence !== undefined
+                              ? `Fiabilité : ${Math.round(Number(ev.confidence) * 100)} %`
+                              : "Mesure vérifiée"}{" "}
+                            · {new Date(ev.captured_at).toLocaleTimeString()}
                           </p>
                         </div>
                         <div className="font-mono text-sm font-semibold text-foreground">
                           {ev.event_type === "people_count"
-                            ? `In +${ev.people_in ?? 0} / Out -${ev.people_out ?? 0}`
-                            : `${ev.occupancy_count ?? 0} / ${ev.occupancy_capacity ?? "?"} seats`}
+                            ? `Entrées +${ev.people_in ?? 0} · Sorties -${ev.people_out ?? 0}`
+                            : `${ev.occupancy_count ?? 0} / ${ev.occupancy_capacity ?? "?"} places`}
                         </div>
                       </div>
                     ))
@@ -985,35 +993,37 @@ export function VisionWorkspace() {
             {tab === "counter" ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Counter Eye — Preparation, Ready & Pickup Dwell</CardTitle>
+                  <CardTitle>Suivi du Comptoir — Préparation &amp; Temps d&apos;attente</CardTitle>
                   <CardDescription>
-                    Operational service-zone wait estimates for workflow optimization.
+                    Mesure automatiquement le temps d&apos;attente au comptoir pour accélérer le
+                    service aux heures de pointe.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {counterEvents.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      No Counter Eye operational zone snapshots received yet.
+                      Aucune mesure comptoir reçue pour le moment. Activez l&apos;option « Attente au
+                      comptoir » sur une caméra pour démarrer.
                     </p>
                   ) : (
                     counterEvents.map((ev) => (
                       <div
                         key={ev.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background px-4 py-3 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/85 px-4 py-3 text-xs"
                       >
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-2">
-                            <Badge variant="sage">{ev.counter_stage ?? "counter"}</Badge>
+                            <Badge variant="sage">{ev.counter_stage ?? "Comptoir"}</Badge>
                             <span className="font-semibold text-foreground">
-                              {ev.zone_name ?? ev.zone_id ?? "Espresso Bar"}
+                              {ev.zone_name ?? ev.zone_id ?? "Comptoir"}
                             </span>
                           </div>
                           <p className="text-muted-foreground">
-                            Model: {ev.model_name ?? "—"}
+                            {new Date(ev.captured_at).toLocaleTimeString()}
                           </p>
                         </div>
                         <div className="font-mono text-sm font-semibold text-foreground">
-                          Queue: {ev.queue_length ?? 0} · Avg Wait: {ev.avg_wait_seconds ?? 0}s
+                          File : {ev.queue_length ?? 0} · Attente moy. : {ev.avg_wait_seconds ?? 0}s
                         </div>
                       </div>
                     ))
@@ -1025,22 +1035,22 @@ export function VisionWorkspace() {
             {tab === "reviews" ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Smart Till Check & Anomaly Human-Review Queue</CardTitle>
+                  <CardTitle>Vérification Caisse — Alertes à valider par le gérant</CardTitle>
                   <CardDescription>
-                    Visual discrepancies are flagged purely for human POS reconciliation — never for
-                    automated employee accusation or disciplinary action.
+                    Chaque écart éventuel entre la caisse et le comptoir est signalé uniquement pour
+                    vérification humaine par le gérant — jamais de décision automatique.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {reviews.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      No Smart Till Check or operational review alerts queued.
+                      Aucune alerte caisse en attente — tout est conforme.
                     </p>
                   ) : (
                     reviews.map((rev) => (
                       <div
                         key={rev.id}
-                        className="space-y-3 rounded-xl border border-border bg-background p-4"
+                        className="space-y-3 rounded-xl border border-border/70 bg-background/85 p-4"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -1054,7 +1064,9 @@ export function VisionWorkspace() {
                                 rev.status === "pending_human_review" ? "terracotta" : "sage"
                               }
                             >
-                              {rev.status}
+                              {rev.status === "pending_human_review"
+                                ? "À vérifier"
+                                : "Vérifié"}
                             </Badge>
                           </div>
                           <span className="font-mono text-[11px] text-muted-foreground">
@@ -1068,7 +1080,7 @@ export function VisionWorkspace() {
                           <div className="grid gap-3 pt-1 md:grid-cols-12">
                             <div className="md:col-span-3">
                               <select
-                                aria-label="Review decision"
+                                aria-label="Décision du gérant"
                                 value={reviewDecisions[rev.id] ?? "verified_benign"}
                                 onChange={(e) =>
                                   setReviewDecisions((prev) => ({
@@ -1082,15 +1094,15 @@ export function VisionWorkspace() {
                                 }
                                 className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs"
                               >
-                                <option value="verified_benign">Verified Benign</option>
-                                <option value="pos_sync_gap">POS Sync Gap</option>
-                                <option value="escalated_audit">Escalate for Human Audit</option>
-                                <option value="dismissed">Dismiss False Positive</option>
+                                <option value="verified_benign">Vérifié conforme</option>
+                                <option value="pos_sync_gap">Décalage caisse / commande</option>
+                                <option value="escalated_audit">À approfondir</option>
+                                <option value="dismissed">Fausse alerte</option>
                               </select>
                             </div>
                             <div className="md:col-span-6">
                               <Input
-                                label="Human Verification Notes"
+                                label="Note de vérification du gérant"
                                 value={reviewNotes[rev.id] ?? ""}
                                 onChange={(e) =>
                                   setReviewNotes((prev) => ({
@@ -1098,7 +1110,7 @@ export function VisionWorkspace() {
                                     [rev.id]: e.target.value,
                                   }))
                                 }
-                                placeholder="Checked POS receipt log / drawer balanced..."
+                                placeholder="Ticket caisse vérifié, caisse équilibrée..."
                               />
                             </div>
                             <div className="flex items-end md:col-span-3">
@@ -1114,7 +1126,7 @@ export function VisionWorkspace() {
                           </div>
                         ) : (
                           <p className="rounded-lg bg-muted/40 p-2.5 text-xs text-muted-foreground">
-                            Reviewed note: {rev.reviewer_notes}
+                            Note enregistrée : {rev.reviewer_notes}
                           </p>
                         )}
                       </div>

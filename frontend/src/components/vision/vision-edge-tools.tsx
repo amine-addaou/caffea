@@ -13,6 +13,8 @@ import {
   Server,
   ShieldCheck,
   Sparkles,
+  Video,
+  VideoOff,
   X,
 } from "lucide-react";
 import {
@@ -156,86 +158,196 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
   const zones = camera.zones.length > 0 ? camera.zones : DEFAULT_CAFE_ZONES;
   const masks =
     camera.privacy_mask_zones.length > 0 ? camera.privacy_mask_zones : DEFAULT_STREET_PRIVACY_MASK;
-  const isDefaultPreview = camera.zones.length === 0 && camera.privacy_mask_zones.length === 0;
+
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+  const streamRef = React.useRef<MediaStream | null>(null);
+  const [liveOn, setLiveOn] = React.useState(false);
+  const [camError, setCamError] = React.useState<string | null>(null);
+
+  const stopLiveCamera = React.useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setLiveOn(false);
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+      }
+    };
+  }, []);
+
+  const handleToggleLiveCamera = async () => {
+    if (liveOn) {
+      stopLiveCamera();
+      return;
+    }
+    setCamError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCamError("Caméra directe non disponible sur ce navigateur.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setLiveOn(true);
+      window.requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => undefined);
+        }
+      });
+    } catch {
+      setCamError(
+        "Autorisez l'accès caméra dans votre navigateur (ou vérifiez qu'une caméra est branchée)."
+      );
+    }
+  };
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="font-medium text-foreground">
-          Plan des zones surveillées &amp; protection rue
+          Vue caméra en direct &amp; zones surveillées
         </span>
-        {isDefaultPreview ? (
-          <span className="font-mono text-[10px]">Configuration automatique</span>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => void handleToggleLiveCamera()}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+            liveOn
+              ? "border-terracotta/45 bg-terracotta/15 text-terracotta hover:bg-terracotta/25"
+              : "border-brass/50 bg-brass/15 text-primary hover:bg-brass/25 dark:text-brass-soft"
+          }`}
+        >
+          {liveOn ? (
+            <>
+              <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Arrêter l&apos;affichage</span>
+            </>
+          ) : (
+            <>
+              <Video className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Afficher la caméra en direct</span>
+            </>
+          )}
+        </button>
       </div>
-      <svg
-        viewBox="0 0 320 180"
-        className="w-full rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner"
-        role="img"
-        aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
-      >
-        <defs>
-          <pattern
-            id={`maskHatch-${camera.id}`}
-            width="8"
-            height="8"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <rect width="8" height="8" fill="#0d0b0a" />
-            <line x1="0" y1="0" x2="0" y2="8" stroke="#3f3630" strokeWidth="2" />
-          </pattern>
-        </defs>
 
-        {/* Subtle reference grid */}
-        <line x1="0" y1="90" x2="320" y2="90" stroke="rgba(255,255,255,0.10)" strokeDasharray="4 4" />
-        <line x1="160" y1="0" x2="160" y2="180" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+      {camError ? (
+        <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-1.5 text-[11px] text-terracotta">
+          {camError}
+        </p>
+      ) : null}
 
-        {/* Operational Zones */}
-        {zones.map((z, idx) => {
-          const zObj = z as Record<string, unknown>;
-          const pts = toSvgPoints(zObj.polygon ?? zObj.points);
-          if (!pts) return null;
-          const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
-          const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
-          const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
-          const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
-          return (
-            <g key={String(zObj.zone_id ?? idx)}>
-              <polygon
-                points={pts}
-                fill={colors.fill}
-                stroke={colors.stroke}
-                strokeWidth="1.5"
-              />
-              <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
-                {String(zObj.name ?? zObj.zone_id ?? "Zone")}
-              </text>
-            </g>
-          );
-        })}
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner">
+        {liveOn ? (
+          <>
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <span className="absolute bottom-2.5 start-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>EN DIRECT · 0 vidéo enregistrée</span>
+            </span>
+          </>
+        ) : null}
 
-        {/* Privacy Masks (Blacked out in RAM before inference) */}
-        {masks.map((m, idx) => {
-          const mObj = m as Record<string, unknown>;
-          const pts = toSvgPoints(mObj.polygon ?? mObj.points);
-          if (!pts) return null;
-          return (
-            <g key={String(mObj.mask_id ?? idx)}>
-              <polygon
-                points={pts}
-                fill={`url(#maskHatch-${camera.id})`}
-                stroke="#d6a34f"
-                strokeWidth="1"
-                strokeDasharray="3 2"
-              />
-              <text x="10" y="16" fill="#d6a34f" fontSize="8.5" fontFamily="monospace">
-                ZONE RUE MASQUÉE AUTOMATIQUEMENT (LOI 09-08)
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+        <svg
+          viewBox="0 0 320 180"
+          className="relative z-10 h-full w-full"
+          role="img"
+          aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
+        >
+          <defs>
+            <pattern
+              id={`maskHatch-${camera.id}`}
+              width="8"
+              height="8"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <rect width="8" height="8" fill="#0d0b0a" />
+              <line x1="0" y1="0" x2="0" y2="8" stroke="#3f3630" strokeWidth="2" />
+            </pattern>
+          </defs>
+
+          {/* Subtle reference grid */}
+          <line
+            x1="0"
+            y1="90"
+            x2="320"
+            y2="90"
+            stroke="rgba(255,255,255,0.12)"
+            strokeDasharray="4 4"
+          />
+          <line
+            x1="160"
+            y1="0"
+            x2="160"
+            y2="180"
+            stroke="rgba(255,255,255,0.10)"
+            strokeDasharray="4 4"
+          />
+
+          {/* Operational Zones */}
+          {zones.map((z, idx) => {
+            const zObj = z as Record<string, unknown>;
+            const pts = toSvgPoints(zObj.polygon ?? zObj.points);
+            if (!pts) return null;
+            const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
+            const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
+            const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
+            const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
+            return (
+              <g key={String(zObj.zone_id ?? idx)}>
+                <polygon
+                  points={pts}
+                  fill={colors.fill}
+                  stroke={colors.stroke}
+                  strokeWidth="1.5"
+                />
+                <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
+                  {String(zObj.name ?? zObj.zone_id ?? "Zone")}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Privacy Masks (Blacked out before inference — Law 09-08) */}
+          {masks.map((m, idx) => {
+            const mObj = m as Record<string, unknown>;
+            const pts = toSvgPoints(mObj.polygon ?? mObj.points);
+            if (!pts) return null;
+            return (
+              <g key={String(mObj.mask_id ?? idx)}>
+                <polygon
+                  points={pts}
+                  fill={`url(#maskHatch-${camera.id})`}
+                  stroke="#d6a34f"
+                  strokeWidth="1"
+                  strokeDasharray="3 2"
+                />
+                <text x="10" y="16" fill="#d6a34f" fontSize="8.5" fontFamily="monospace">
+                  ZONE RUE MASQUÉE AUTOMATIQUEMENT (LOI 09-08)
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
     </div>
   );
 }
