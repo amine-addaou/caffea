@@ -27,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   createCategory,
@@ -229,13 +230,12 @@ export function OperationsWorkspace() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-5 py-8 sm:px-8">
-        <div className="space-y-2 max-w-3xl">
-          <Badge variant="brass">{t("eyebrow")}</Badge>
-          <h1 className="font-editorial text-4xl font-semibold tracking-tight">
-            {t("title")}
-          </h1>
-          <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
-        </div>
+        <WorkspacePhotoBanner
+          imageSrc="/images/hero/chapter-1-cream.jpg"
+          eyebrow={<span>{t("eyebrow")}</span>}
+          title={t("title")}
+          subtitle={t("subtitle")}
+        />
 
         {!authMe ? (
           <Card className="p-8 text-center space-y-4">

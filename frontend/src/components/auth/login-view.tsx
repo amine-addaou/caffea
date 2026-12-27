@@ -26,6 +26,7 @@ import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
   ApiClientError,
   confirmPasswordReset,
+  fetchAuthMe,
   loginUser,
   requestPasswordReset,
 } from "@/lib/api";
@@ -63,6 +64,35 @@ export function LoginView() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Auto-redirect already authenticated users across tabs so they never see the login form again
+  React.useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    fetchAuthMe(controller.signal)
+      .then((me) => {
+        if (!active) return;
+        if (!me.active_organization_id) {
+          router.replace("/onboarding");
+          return;
+        }
+        const params = new URLSearchParams(window.location.search);
+        const nextPath = params.get("next");
+        if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
+          const stripped = nextPath.replace(/^\/(fr|en|ar|ary)(?=\/|$)/, "") || "/dashboard";
+          router.replace(stripped);
+        } else {
+          router.replace("/dashboard");
+        }
+      })
+      .catch(() => {
+        // Not logged in — stay on login page
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [router]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -91,7 +121,13 @@ export function LoginView() {
         }
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Authentication failed.");
+      if (err instanceof ApiClientError && err.status === 401) {
+        setError(
+          "Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie ou utilisez « Mot de passe oublié »."
+        );
+      } else {
+        setError(err instanceof ApiClientError ? err.detail : "Échec de la connexion.");
+      }
     } finally {
       setLoading(false);
     }

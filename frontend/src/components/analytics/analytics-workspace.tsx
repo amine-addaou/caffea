@@ -36,6 +36,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   fetchAnalyticsOverview,
@@ -207,9 +208,9 @@ export function AnalyticsWorkspace() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/dashboard"
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              Dashboard
+              Tableau de bord
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -218,23 +219,25 @@ export function AnalyticsWorkspace() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="max-w-2xl text-sm text-muted-foreground">{t("subtitle")}</p>
-          {overview && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Badge variant="sage">
-                <Database className="me-1 h-3 w-3" aria-hidden="true" />
-                {t("liveSource")}
-              </Badge>
-              <Badge variant="outline">
-                {overview.provenance.period_start} → {overview.provenance.period_end}
-              </Badge>
-              <span className="font-mono text-muted-foreground">
-                Freshness: {overview.provenance.generated_at.slice(0, 19).replace("T", " ")} UTC
-              </span>
-            </div>
-          )}
-        </div>
+        <WorkspacePhotoBanner
+          imageSrc="/images/hero/chapter-3-olive.jpg"
+          eyebrow={<span>{t("eyebrow")}</span>}
+          title={t("title")}
+          subtitle={t("subtitle")}
+          badges={
+            overview ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
+                  <Database className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                  <span>{t("liveSource")}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-mono text-cream/90 backdrop-blur-md">
+                  {overview.provenance.period_start} → {overview.provenance.period_end}
+                </span>
+              </>
+            ) : null
+          }
+        />
 
         {/* Period & branch controls */}
         <div className="flex flex-wrap items-center gap-2">
@@ -279,7 +282,7 @@ export function AnalyticsWorkspace() {
             onChange={(e) => setBranchId(e.target.value)}
             className="ms-auto h-9 rounded-xl border border-input bg-card px-3 text-xs"
           >
-            <option value="">All Branches</option>
+            <option value="">Tous les établissements</option>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -307,51 +310,51 @@ export function AnalyticsWorkspace() {
           <>
             {/* KPI Row */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card>
+              <Card className="animate-hero-enter">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Actual Revenue
+                    Chiffre d&apos;affaires réel
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {formatCurrency(Number(overview.total_revenue), locale, currency)}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    QR: {overview.qr_orders_count} · POS: {overview.pos_orders_count}
+                    QR : {overview.qr_orders_count} · Caisse : {overview.pos_orders_count}
                   </p>
                 </CardContent>
               </Card>
-              <Card>
+              <Card className="animate-hero-enter-delay-1">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Orders & Average Basket
+                    Commandes &amp; panier moyen
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {overview.orders_count}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Avg basket:{" "}
+                    Panier moyen :{" "}
                     {formatCurrency(Number(overview.average_basket), locale, currency)}
                   </p>
                 </CardContent>
               </Card>
-              <Card>
+              <Card className="animate-hero-enter-delay-2">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Inventory Value & Waste
+                    Valeur stock &amp; pertes
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {formatCurrency(Number(overview.inventory_estimated_value), locale, currency)}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Low stock: {overview.low_stock_count} · Waste:{" "}
+                    Stock bas : {overview.low_stock_count} · Pertes :{" "}
                     {formatCurrency(Number(overview.waste_estimated_cost), locale, currency)}
                   </p>
                 </CardContent>
               </Card>
-              <Card>
+              <Card className="animate-hero-enter-delay-3">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Operational Alerts
+                    Alertes opérationnelles
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {overview.pending_po_approvals_count +
@@ -359,7 +362,7 @@ export function AnalyticsWorkspace() {
                       overview.overdue_equipment_count}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Pending POs: {overview.pending_po_approvals_count} · Maint Incidents:{" "}
+                    Achats à valider : {overview.pending_po_approvals_count} · Entretiens :{" "}
                     {overview.open_maintenance_incidents_count}
                   </p>
                 </CardContent>
@@ -369,9 +372,9 @@ export function AnalyticsWorkspace() {
             {/* Live Daily Revenue Chart */}
             <Card>
               <CardHeader>
-                <CardTitle>Daily Revenue Trend ({currency})</CardTitle>
+                <CardTitle>Évolution quotidienne des ventes ({currency})</CardTitle>
                 <CardDescription>
-                  Verified daily revenue from completed café orders.
+                  Chiffre d&apos;affaires vérifié sur les commandes encaissées de vos établissements.
                 </CardDescription>
               </CardHeader>
               <CardContent>
