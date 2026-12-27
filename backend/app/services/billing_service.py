@@ -18,17 +18,18 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.provider_usage import ProviderCall
 from app.api.dependencies import AuthPrincipal
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.errors import AppError, UnauthorizedError
 from app.database.session import db_session, tenant_scoped_session
-from app.models.ai import AIUsageLedger
+from app.models.ai import AIRequestReservation, AIUsageLedger
 from app.models.billing import BillingEvent, Subscription, SubscriptionEntitlement
 from app.models.employees import EmployeeProfile, FileMetadata
-from app.models.tenant import Branch
+from app.models.tenant import Branch, Organization
 from app.models.vision import CameraDevice
 from app.schemas.phase12 import (
     BillingEventResponse,
@@ -245,16 +246,24 @@ async def provision_trial_subscription(
 
 
 async def ensure_subscription_for_org(
-    db: AsyncSession, organization_id: uuid.UUID
+    db: AsyncSession, organization_id: uuid.UUID, *, lock: bool = False,
 ) -> tuple[Subscription, SubscriptionEntitlement]:
     """Fetch org subscription & entitlements, lazily provisioning trial if pre-Phase 12."""
-    sub = (
-        await db.execute(
-            select(Subscription).where(Subscription.organization_id == organization_id)
-        )
-    ).scalar_one_or_none()
+    stmt = select(Subscription).where(Subscription.organization_id == organization_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    sub = await db.scalar(stmt)
     if sub is None:
-        return await provision_trial_subscription(db, organization_id=organization_id)
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == organization_id).with_for_update()
+            )
+        ).scalar_one()
+        sub = await db.scalar(stmt)
+        if sub is None:
+            return await provision_trial_subscription(
+                db, organization_id=organization_id, currency=org.currency
+            )
     ent = (
         await db.execute(
             select(SubscriptionEntitlement).where(
@@ -276,6 +285,130 @@ def _assert_not_suspended(sub: Subscription) -> None:
             ),
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
         )
+
+
+def ai_usage_period_start(now: datetime) -> datetime:
+    return now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+async def reserve_ai_request(db: AsyncSession, organization_id: uuid.UUID) -> uuid.UUID:
+    """Reserve one monthly slot, serializing admissions for the organization."""
+    await db.execute(
+        select(Organization.id).where(Organization.id == organization_id).with_for_update()
+    )
+    sub, ent = await ensure_subscription_for_org(db, organization_id, lock=True)
+    _assert_not_suspended(sub)
+    now = datetime.now(UTC)
+    month_start = ai_usage_period_start(now)
+    await db.execute(
+        delete(AIRequestReservation).where(
+            AIRequestReservation.organization_id == organization_id,
+            AIRequestReservation.expires_at <= now,
+        )
+    )
+    completed = select(func.count(AIUsageLedger.id)).where(
+        AIUsageLedger.organization_id == organization_id, AIUsageLedger.created_at >= month_start
+    ).scalar_subquery()
+    in_flight = select(func.count(AIRequestReservation.id)).where(
+        AIRequestReservation.organization_id == organization_id,
+        AIRequestReservation.created_at >= month_start,
+        AIRequestReservation.expires_at > now,
+    ).scalar_subquery()
+    # One statement ensures an in-flight turn being finalized is counted exactly once.
+    used = (await db.execute(select(completed + in_flight))).scalar_one()
+    if used >= ent.monthly_ai_requests:
+        raise AppError(
+            code="ai_quota_exceeded",
+            title="AI Monthly Quota Reached",
+            detail=(
+                f"The '{sub.plan_code}' plan allows {ent.monthly_ai_requests} AI requests monthly. "
+                "Requests in progress count toward this limit."
+            ),
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    reservation = AIRequestReservation(
+        organization_id=organization_id, created_at=now, expires_at=now + timedelta(minutes=10)
+    )
+    db.add(reservation)
+    await db.flush()
+    return reservation.id
+
+
+async def remove_ai_reservation(
+    db: AsyncSession, *, organization_id: uuid.UUID, reservation_id: uuid.UUID,
+    active_at: datetime | None = None,
+) -> datetime | None:
+    """Release a slot, or consume an unexpired slot in the same transaction as metering."""
+    stmt = delete(AIRequestReservation).where(
+        AIRequestReservation.organization_id == organization_id,
+        AIRequestReservation.id == reservation_id,
+    )
+    if active_at is not None:
+        stmt = stmt.where(AIRequestReservation.expires_at > active_at)
+    return (await db.execute(stmt.returning(AIRequestReservation.created_at))).scalar_one_or_none()
+
+
+async def record_ai_usage(
+    db: AsyncSession,
+    *,
+    usage: AIUsageLedger,
+    calls: list[ProviderCall],
+    settings: Settings,
+    interrupted: bool = False,
+) -> None:
+    if calls:
+        usage.provider_name = calls[0].provider
+        usage.model_name = calls[0].model
+        usage.input_tokens = sum(call.counts()[0] for call in calls)
+        usage.output_tokens = sum(call.counts()[1] for call in calls)
+        usage.estimated_cost_usd = sum(
+            (call.estimated_cost(settings) for call in calls), Decimal(0)
+        )
+        unfinished_calls = sum(not call.finished for call in calls)
+        calls_missing_usage = sum(
+            call.input_tokens is None or call.output_tokens is None for call in calls
+        )
+        if interrupted or unfinished_calls or calls_missing_usage:
+            await record_audit_event(
+                db,
+                action="ai.provider_usage_incomplete",
+                resource_type="ai_usage_ledger",
+                resource_id=str(usage.id),
+                organization_id=usage.organization_id,
+                actor_user_id=usage.user_id,
+                details={
+                    "interrupted": interrupted,
+                    "provider_calls": len(calls),
+                    "unfinished_calls": unfinished_calls,
+                    "calls_missing_usage": calls_missing_usage,
+                },
+            )
+    db.add(usage)
+
+
+async def finalize_interrupted_ai_request(
+    db: AsyncSession,
+    *,
+    principal: AuthPrincipal,
+    reservation_id: uuid.UUID,
+    calls: list[ProviderCall],
+    settings: Settings,
+    latency_ms: int,
+) -> None:
+    assert principal.organization_id is not None
+    admitted_at = await remove_ai_reservation(
+        db, organization_id=principal.organization_id, reservation_id=reservation_id
+    )
+    if admitted_at is None or not calls:
+        return
+    usage = AIUsageLedger(
+        id=reservation_id,
+        organization_id=principal.organization_id,
+        user_id=principal.user_id,
+        latency_ms=latency_ms,
+        created_at=admitted_at,
+    )
+    await record_ai_usage(db, usage=usage, calls=calls, settings=settings, interrupted=True)
 
 
 async def enforce_branch_entitlement(db: AsyncSession, organization_id: uuid.UUID) -> None:
@@ -404,7 +537,7 @@ def list_plan_catalog() -> PlanCatalogResponse:
 
 async def get_subscription_summary(principal: AuthPrincipal) -> SubscriptionSummaryResponse:
     assert principal.organization_id is not None
-    month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start = ai_usage_period_start(datetime.now(UTC))
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         sub, ent = await ensure_subscription_for_org(db, principal.organization_id)

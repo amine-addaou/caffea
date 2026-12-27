@@ -1,6 +1,12 @@
 """SQLAlchemy ORM models registry for Alembic discovery."""
 
-from app.models.ai import AIConversation, AIMessage, AIToolExecution, AIUsageLedger
+from app.models.ai import (
+    AIConversation,
+    AIMessage,
+    AIRequestReservation,
+    AIToolExecution,
+    AIUsageLedger,
+)
 from app.models.analytics import BusinessReport
 from app.models.audit import AuditLog
 from app.models.automation import (
@@ -66,6 +72,7 @@ from app.models.workforce_equipment import (
 __all__ = [
     "AIConversation",
     "AIMessage",
+    "AIRequestReservation",
     "AIToolExecution",
     "AIUsageLedger",
     "AttendanceRecord",

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfoNotFoundError
 
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -44,6 +48,7 @@ from app.services.email_service import resolve_email_provider, send_notification
 
 SEVERITY_RANK: dict[str, int] = {"info": 1, "warning": 2, "critical": 3}
 APPROVAL_MANDATORY_ACTIONS: frozenset[str] = frozenset({"draft_purchase_order", "request_approval"})
+logger = logging.getLogger(__name__)
 
 
 def _in_quiet_hours(now_utc: datetime, start_hhmm: str | None, end_hhmm: str | None) -> bool:
@@ -127,7 +132,7 @@ async def _recipient_authorized_for_confidential(
     return bool(perms & {"reports.financial.read", "org.settings.manage"})
 
 
-async def _create_notification_row(
+async def create_notification_row(
     db: AsyncSession,
     *,
     organization_id: uuid.UUID,
@@ -136,8 +141,8 @@ async def _create_notification_row(
     category: str,
     severity: str,
     channel: str,
-    title: str,
-    body: str,
+    title: str | Mapping[str, str],
+    body: str | Mapping[str, str],
     is_confidential: bool,
     resource_route: str | None,
 ) -> Notification:
@@ -150,6 +155,10 @@ async def _create_notification_row(
         )
 
     pref = await _get_or_create_pref(db, organization_id=organization_id, user_id=recipient_user_id)
+    title_text = (title if isinstance(title, str) else title.get(pref.language, title["en"]))
+    body_text = (body if isinstance(body, str) else body.get(pref.language, body["en"]))
+    title_text = title_text.strip()[:180]
+    body_text = body_text.strip()[:2000]
     now = datetime.now(UTC)
 
     delivery_status = "delivered"
@@ -174,8 +183,8 @@ async def _create_notification_row(
                     settings=settings,
                     to_email=recipient.email,
                     full_name=recipient.full_name,
-                    title=title.strip()[:180],
-                    body=body.strip()[:2000],
+                    title=title_text,
+                    body=body_text,
                     severity=severity,
                     locale=pref.language,
                 )
@@ -195,8 +204,8 @@ async def _create_notification_row(
         severity=severity,
         channel=channel,
         delivery_status=delivery_status,
-        title=title.strip()[:180],
-        body=body.strip()[:2000],
+        title=title_text,
+        body=body_text,
         locale=pref.language,
         is_confidential=is_confidential,
         resource_route=resource_route,
@@ -239,7 +248,7 @@ async def _execute_workflow_action(
             )
         )
         for uid in owner_ids:
-            row = await _create_notification_row(
+            row = await create_notification_row(
                 db,
                 organization_id=principal.organization_id,
                 recipient_user_id=uid,
@@ -304,7 +313,7 @@ async def _execute_workflow_action(
         return {"action": "generate_report", "report_id": str(rep.id)}
 
     # draft_purchase_order: creates a high-priority approval notification linking to Inventory
-    notif = await _create_notification_row(
+    notif = await create_notification_row(
         db,
         organization_id=principal.organization_id,
         recipient_user_id=principal.user_id,
@@ -661,7 +670,7 @@ async def dispatch_notification(
             raise ForbiddenError(
                 "Notifications cannot be dispatched to external or inactive users."
             )
-        row = await _create_notification_row(
+        row = await create_notification_row(
             db,
             organization_id=principal.organization_id,
             recipient_user_id=recipient_id,
@@ -1054,6 +1063,9 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
     Discovers active organizations via SECURITY DEFINER helper, then processes each
     tenant inside its own strict PostgreSQL FORCE RLS transaction.
     """
+    # The scanner uses this module's notification delivery and preference rules.
+    from app.ai.anomalies import scan_organization
+
     now = datetime.now(UTC)
     today_iso = now.date().isoformat()
     hour_bucket = now.strftime("%Y-%m-%dT%H")
@@ -1075,9 +1087,31 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
         "scheduled_executions": 0,
         "maintenance_alerts": 0,
         "camera_offline_alerts": 0,
+        "anomaly_scans": 0,
+        "anomaly_scans_skipped": 0,
+        "anomaly_scan_errors": 0,
+        "anomaly_findings": 0,
+        "anomaly_notifications": 0,
     }
 
     for org_id, owner_user_id, tz_name in tenant_rows:
+        try:
+            scan = await scan_organization(org_id, publish=True, now=now)
+        except (SQLAlchemyError, ValueError, ZoneInfoNotFoundError) as exc:
+            # The scan rolls back independently and will be retried on the next tick.
+            summary["anomaly_scan_errors"] += 1
+            logger.warning(
+                "anomaly_scheduler_scan_failed",
+                extra={"organization_id": str(org_id), "error_type": type(exc).__name__},
+            )
+        else:
+            if scan.already_scanned:
+                summary["anomaly_scans_skipped"] += 1
+            else:
+                summary["anomaly_scans"] += 1
+                summary["anomaly_findings"] += scan.findings
+                summary["anomaly_notifications"] += scan.notifications
+
         async with tenant_scoped_session(org_id, user_id=owner_user_id) as db:
             # 1. Daily scheduled briefings / reports (idempotent once per UTC day)
             sched_count = await emit_business_event(
