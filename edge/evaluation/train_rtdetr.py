@@ -73,7 +73,7 @@ def export_model_to_onnx(
 
     import torch  # type: ignore[import-not-found]
 
-    class _RTDetrOnnxWrapper(torch.nn.Module):
+    class _RTDetrOnnxWrapper(torch.nn.Module):  # type: ignore[misc]
         def __init__(self, inner: Any) -> None:
             super().__init__()
             self.inner = inner
