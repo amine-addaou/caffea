@@ -515,12 +515,24 @@ export function OwnerDashboardShell() {
         {/* Desktop Theme-Adaptive Luxury Sidebar (Light Cream-Linen & Dark Espresso) */}
         <aside className="sidebar-scroll relative hidden lg:flex w-72 shrink-0 flex-col justify-between overflow-y-auto overflow-x-hidden border-e border-border/70 bg-linear-to-b from-[#FBF7F0] via-[#F6EEE2] to-[#EFE4D4] p-5 text-foreground shadow-[4px_0_28px_rgba(74,25,12,0.05)] dark:border-brass/25 dark:from-[#1A0A05] dark:via-[#150804] dark:to-[#100502] dark:text-cream dark:shadow-[8px_0_40px_rgba(20,7,3,0.22)]">
           <Image
+            src="/images/hero/chapter-1-cream.jpg"
+            alt=""
+            fill
+            sizes="300px"
+            aria-hidden="true"
+            className="pointer-events-none object-cover object-center opacity-28 dark:hidden animate-ken-burns"
+          />
+          <Image
             src="/images/hero/chapter-2-espresso.jpg"
             alt=""
             fill
             sizes="300px"
             aria-hidden="true"
-            className="pointer-events-none object-cover object-center opacity-[0.04] dark:opacity-15 animate-ken-burns"
+            className="pointer-events-none hidden object-cover object-center dark:block dark:opacity-22 animate-ken-burns"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-linear-to-b from-[#FBF7F0]/78 via-[#F6EEE2]/72 to-[#EFE4D4]/84 dark:from-[#1A0A05]/86 dark:via-[#150804]/90 dark:to-[#100502]/94"
           />
           <div
             aria-hidden="true"

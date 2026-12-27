@@ -27,9 +27,39 @@ export function WorkspaceBackdrop({ children, className }: WorkspaceBackdropProp
         className
       )}
     >
+      {/* Subtle Light-Mode Luminous Café Photography Backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed -top-32 end-[-6rem] z-0 h-[28rem] w-[28rem] rounded-full bg-brass/14 blur-3xl animate-ambient-orb"
+        className="pointer-events-none fixed inset-0 z-0 opacity-[0.16] dark:hidden"
+      >
+        <Image
+          src="/images/hero/chapter-1-cream.jpg"
+          alt=""
+          fill
+          sizes="100vw"
+          className="object-cover object-center animate-ken-burns"
+        />
+      </div>
+      {/* Subtle Dark-Mode Espresso Lounge Photography Backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 hidden opacity-[0.14] dark:block"
+      >
+        <Image
+          src="/images/hero/chapter-4-lounge.jpg"
+          alt=""
+          fill
+          sizes="100vw"
+          className="object-cover object-center animate-ken-burns"
+        />
+      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 bg-linear-to-br from-[#FBF8F3]/82 via-[#F7F1E8]/76 to-[#F2E9DC]/84 dark:from-[#120E0C]/85 dark:via-[#17120F]/82 dark:to-[#110D0B]/88"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-32 end-[-6rem] z-0 h-[28rem] w-[28rem] rounded-full bg-brass/16 blur-3xl animate-ambient-orb"
       />
       <div
         aria-hidden="true"
