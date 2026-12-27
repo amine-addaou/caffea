@@ -28,28 +28,25 @@ class EdgeLivePreviewHub:
     def __init__(
         self,
         *,
-        min_confirm_frames: int = 2,
+        entry_confirm_seconds: float = 1.5,
         exit_grace_seconds: float = 5.0,
-        reentry_cooldown_seconds: float = 15.0,
     ) -> None:
         self._lock = threading.Lock()
         self._latest_jpeg: bytes | None = None
         self._latest_by_cam: dict[str, bytes] = {}
         self._latest_dets_by_cam: dict[str, list[Any]] = {}
         self._latest_dets_ts_by_cam: dict[str, float] = {}
-        self._min_confirm_frames = min_confirm_frames
+        self._entry_confirm_seconds = entry_confirm_seconds
         self._exit_grace_seconds = exit_grace_seconds
-        self._reentry_cooldown_seconds = reentry_cooldown_seconds
 
-        # Pro anti-duplicate track lifecycle state (zero biometrics / zero facial recognition)
-        self._track_hits: dict[int, int] = {}
-        self._track_last_seen: dict[int, float] = {}
-        self._track_first_seen: dict[int, float] = {}
-        self._confirmed_active: set[int] = set()
-        self._recent_exit_timestamps: deque[float] = deque(maxlen=32)
-        self._occupancy_window: deque[int] = deque(maxlen=3)
-        self._counter_entry_ts: dict[int, float] = {}
-        self._till_counted_tracks: set[int] = set()
+        # Airtight occupancy-invariant counter:
+        # entries_total - exits_total == committed_occupancy >= 0 ALWAYS
+        self._raw_window: deque[int] = deque(maxlen=5)
+        self._committed_occupancy: int = 0
+        self._pending_target: int | None = None
+        self._pending_since: float = 0.0
+        self._counter_since: float | None = None
+        self._till_active: bool = False
 
         self._entries_total: int = 0
         self._exits_total: int = 0
@@ -68,96 +65,81 @@ class EdgeLivePreviewHub:
         self._server: ThreadingHTTPServer | None = None
 
     def update_detections(self, camera_id: str, detections: list[Any]) -> None:
-        """Update ByteTrack-debounced counts, re-entry cooldown, and counter dwell times."""
+        """Update mathematically consistent occupancy, entries, exits & counter wait."""
         now = time.monotonic()
         persons = [d for d in detections if str(getattr(d, "label", "")) == "person"]
+        instant_count = len(persons)
         avg_conf = (
             round(
-                sum(float(getattr(d, "confidence", 0.0)) for d in persons) / len(persons),
+                sum(float(getattr(d, "confidence", 0.0)) for d in persons) / instant_count,
                 3,
             )
-            if persons
+            if instant_count > 0
             else 0.0
         )
+
+        counter_now = 0
+        till_now = 0
+        for det in persons:
+            xc = float(getattr(det, "x_center", 0.0))
+            yc = float(getattr(det, "y_center", 0.0))
+            if xc >= 0.58 and yc <= 0.58:
+                counter_now += 1
+            elif xc >= 0.58 and yc > 0.58:
+                till_now += 1
 
         with self._lock:
             self._latest_dets_by_cam[camera_id] = list(detections)
             self._latest_dets_ts_by_cam[camera_id] = now
 
-            seen_ids_now: set[int] = set()
-            counter_ids_now: set[int] = set()
+            self._raw_window.append(instant_count)
+            stable_count = round(float(median(self._raw_window)))
 
-            for idx, det in enumerate(persons):
-                raw_tid = getattr(det, "track_id", None)
-                tid = int(raw_tid) if raw_tid is not None else -(idx + 1)
-                seen_ids_now.add(tid)
-                self._track_last_seen[tid] = now
-                self._track_first_seen.setdefault(tid, now)
-                self._track_hits[tid] = self._track_hits.get(tid, 0) + 1
-
-                # Confirm track only after >= min_confirm_frames consecutive detections
+            if stable_count == self._committed_occupancy:
+                self._pending_target = None
+                self._pending_since = 0.0
+            else:
+                if self._pending_target != stable_count:
+                    self._pending_target = stable_count
+                    self._pending_since = now
+                elapsed = now - self._pending_since
                 if (
-                    tid not in self._confirmed_active
-                    and self._track_hits[tid] >= self._min_confirm_frames
+                    stable_count > self._committed_occupancy
+                    and elapsed >= self._entry_confirm_seconds
                 ):
-                    self._confirmed_active.add(tid)
-                    # Anti-duplicate cooldown: absorb brief re-entry within cooldown window
-                    while (
-                        self._recent_exit_timestamps
-                        and (now - self._recent_exit_timestamps[0]) > self._reentry_cooldown_seconds
-                    ):
-                        self._recent_exit_timestamps.popleft()
-                    if self._recent_exit_timestamps:
-                        self._recent_exit_timestamps.popleft()
-                    else:
-                        self._entries_total += 1
-
-                # Counter & till zones (right-hand side of frame)
-                xc = float(getattr(det, "x_center", 0.0))
-                yc = float(getattr(det, "y_center", 0.0))
-                if xc >= 0.58 and yc <= 0.58:
-                    counter_ids_now.add(tid)
-                    self._counter_entry_ts.setdefault(tid, now)
-                if (
-                    xc >= 0.58
-                    and yc > 0.58
-                    and tid in self._confirmed_active
-                    and tid not in self._till_counted_tracks
+                    delta = stable_count - self._committed_occupancy
+                    self._entries_total += delta
+                    self._committed_occupancy = stable_count
+                    self._pending_target = None
+                elif (
+                    stable_count < self._committed_occupancy
+                    and elapsed >= self._exit_grace_seconds
                 ):
-                    self._till_counted_tracks.add(tid)
-                    self._till_interactions_total += 1
+                    delta = self._committed_occupancy - stable_count
+                    self._exits_total += delta
+                    self._committed_occupancy = stable_count
+                    self._pending_target = None
 
-            # Expire tracks only after exit_grace_seconds of absence (prevents jitter splits)
-            for tid in list(self._track_last_seen.keys()):
-                if tid in seen_ids_now:
-                    continue
-                if (now - self._track_last_seen[tid]) >= self._exit_grace_seconds:
-                    self._track_last_seen.pop(tid, None)
-                    self._track_first_seen.pop(tid, None)
-                    self._track_hits.pop(tid, None)
-                    self._counter_entry_ts.pop(tid, None)
-                    if tid in self._confirmed_active:
-                        self._confirmed_active.discard(tid)
-                        self._exits_total += 1
-                        self._recent_exit_timestamps.append(now)
+            # Counter wait timer & till interaction pulse
+            if counter_now > 0:
+                if self._counter_since is None:
+                    self._counter_since = now
+                avg_wait = round(now - self._counter_since)
+            else:
+                self._counter_since = None
+                avg_wait = 0
 
-            # Remove counter timers for tracks that stepped away from counter
-            for ctid in list(self._counter_entry_ts.keys()):
-                if ctid not in counter_ids_now:
-                    self._counter_entry_ts.pop(ctid, None)
-
-            confirmed_count = len(self._confirmed_active)
-            self._occupancy_window.append(confirmed_count)
-            smoothed_occ = round(float(median(self._occupancy_window)))
-
-            dwell_list = [max(0.0, now - ts) for ts in self._counter_entry_ts.values()]
-            avg_wait = round(sum(dwell_list) / len(dwell_list)) if dwell_list else 0
+            if till_now > 0 and not self._till_active:
+                self._till_active = True
+                self._till_interactions_total += 1
+            elif till_now == 0:
+                self._till_active = False
 
             self._latest_stats = {
-                "persons_now": smoothed_occ,
+                "persons_now": self._committed_occupancy,
                 "entries_total": self._entries_total,
                 "exits_total": self._exits_total,
-                "counter_queue": len(counter_ids_now),
+                "counter_queue": counter_now,
                 "avg_wait_seconds": avg_wait,
                 "till_interactions": self._till_interactions_total,
                 "confidence": avg_conf,
