@@ -51,7 +51,10 @@ async def _check_openrouter_key(settings: Settings) -> None:
 
 async def _main() -> int:
     settings = Settings()
-    key_obj = settings.ai_gateway_api_key
+    if settings.ai_gateway_provider == "gemini":
+        key_obj = settings.gemini_api_key or settings.ai_gateway_api_key
+    else:
+        key_obj = settings.ai_gateway_api_key
     key_len = len(key_obj.get_secret_value().strip()) if key_obj is not None else 0
     print(
         f"ai_gateway_provider={settings.ai_gateway_provider} "

@@ -373,7 +373,7 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
 
 
 COMPLEX_REASONING_AGENTS: frozenset[str] = frozenset({"finance_agent", "forecasting_agent"})
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
 def _resolve_active_provider_and_key(

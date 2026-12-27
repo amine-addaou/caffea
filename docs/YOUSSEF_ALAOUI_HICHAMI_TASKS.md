@@ -50,12 +50,10 @@
 | `EMAIL_PROVIDER` | `smtp` | **Testé OK en local** |
 | `EMAIL_FROM` (ou alias `MAIL_DEFAULT_SENDER`) | `Caffea <hichamiyoussefalaoui7@gmail.com>` | **Vérifié dans Brevo → Senders + testé OK** |
 | `EMAIL_REPLY_TO` | boîte de réponse surveillée (optionnel) | Optionnel |
-| `GEMINI_API_KEY` | Google AI Studio (gratuit) | Option alternative (`provider=gemini`) |
-| `AI_GATEWAY_PROVIDER` | `openai_compatible` (OpenRouter) | **Testé en local** — à pousser via Infisical |
-| `AI_GATEWAY_BASE_URL` | `https://openrouter.ai/api/v1` | **Testé en local** — à pousser via Infisical |
-| `AI_GATEWAY_API_KEY` (ou `OPENROUTER_API_KEY`) | **Nouvelle** clé OpenRouter (**Sensitive**) | **Rotation obligatoire** — Infisical uniquement (voir matrice §3 du vault) |
-| `AI_GATEWAY_MODEL` | `google/gemini-2.5-flash-lite` | **Testé en local** (~0,10 $/M entrée, 0,40 $/M sortie) |
-| `AI_GATEWAY_COMPLEX_MODEL` | `gemini-2.5-pro` (optionnel) | Optionnel |
+| `GEMINI_API_KEY` | **Google AI Studio Free** (https://aistudio.google.com/apikey) — gratuit, sans carte | **Clé créée + testée OK en local (27/12/2026)** — Sensitive, à pousser via Infisical |
+| `AI_GATEWAY_PROVIDER` | `gemini` | **Testé OK en local** — à pousser via Infisical |
+| `AI_GATEWAY_MODEL` | `gemini-3.5-flash-lite` (gratuit) | **Testé OK en local** — à pousser via Infisical |
+| `AI_GATEWAY_COMPLEX_MODEL` | `gemini-3.5-flash` (optionnel) | Optionnel |
 | `VALKEY_URL` | Upstash Redis Free (EU Frankfurt, `rediss://…`) | À créer |
 | `S3_*` | Cloudflare R2 (bucket privé) | Optionnel (pôle Ilyas) |
 | `SENTRY_DSN` | Sentry Free | À créer |
@@ -92,27 +90,29 @@
 
 > **Volume & délivrabilité (anti-spam) :** le service ajoute `Date`, `Message-ID`, `Reply-To`, `Auto-Submitted: auto-generated`, `X-Auto-Response-Suppress: All` et le multipart texte + HTML. Brevo gratuit = 300 e-mails/jour ; pour envoyer beaucoup et atterrir en boîte principale, authentifier un domaine (`caffea.ma` : SPF + DKIM + DMARC) puis passer à Resend / Amazon SES. Procédure complète : [`docs/EMAIL_DELIVERABILITY.md`](./EMAIL_DELIVERABILITY.md).
 
-### 3.2 Activer le LLM (OpenRouter — `google/gemini-2.5-flash-lite`)
+### 3.2 Activer le LLM — Gemini API Free (`gemini-3.5-flash-lite`, 0 €)
 
-- [x] **Gateway testée en local** via `synthesize_via_gateway` (Darija, chiffres exacts, `fallback_used=false`, ~3,9 s).
+- [x] **Clé gratuite Google AI Studio créée** (https://aistudio.google.com/apikey — compte Google, aucune carte bancaire) et placée uniquement dans le `.env` local gitignored.
+- [x] **Gateway testé en local avec le vrai modèle** (27/12/2026) via `scripts/test_ai_gateway.py` :
+  - `ai_gateway_provider=gemini`, `model=gemini-3.5-flash-lite`, `key_len=53`
+  - `provider_name=gemini`, `model_name=gemini-3.5-flash-lite`, `fallback_used=False`, `latency_ms≈825`
+  - `status=ok external_ai_provider_active` (exit 0)
   ```
-  AI_GATEWAY_PROVIDER=openai_compatible
-  AI_GATEWAY_BASE_URL=https://openrouter.ai/api/v1
-  AI_GATEWAY_API_KEY=<nouvelle clé OpenRouter — Sensitive Infisical/Vercel>
-  AI_GATEWAY_MODEL=google/gemini-2.5-flash-lite
+  AI_GATEWAY_PROVIDER=gemini
+  GEMINI_API_KEY=<clé AI Studio — Sensitive Infisical/Vercel>
+  AI_GATEWAY_MODEL=gemini-3.5-flash-lite
   ```
-- [x] **Modèle choisi** : `google/gemini-2.5-flash-lite` — ~0,10 $/M tokens entrée et ~0,40 $/M sortie, 1M contexte, multilingue. Alternatives testées : DeepSeek V4.1 Flash (0,02 $/0,10 $), Qwen4-35B-A3B (0,02 $/0,15 $), Mistral 5 Nano, toutes coupées par la limite de tokens en mode raisonnement.
-- [x] **Gateway** : en-têtes OpenRouter `HTTP-Referer` + `X-Title` dans `backend/app/ai/gateway.py` ; alias `OPENROUTER_API_KEY` accepté dans `backend/app/core/config.py`.
-- [x] **Ancienne clé OpenRouter révoquée** : vérifié le 27/12/2026 — `GET https://openrouter.ai/api/v1/auth/key` retourne `401 {"error":{"message":"User not found.","code":401}}`. La clé locale morte déclenche le fallback `deterministic_local` (`fallback_used=true`, modèle `aci-grounded-fallback-v1`).
-- [ ] **Créer une nouvelle clé OpenRouter** (https://openrouter.ai/keys), la mettre dans le `.env` local **et** dans Infisical `/integrations` / Vercel (`AI_GATEWAY_API_KEY`, Sensitive), puis redéployer. Vérifier aussi le crédit disponible sur le compte OpenRouter.
-- [ ] **Tester le gateway réel** :
-  ```bash
-  cd caffea
-  uv run --project backend --frozen python scripts/test_ai_gateway.py
+- [x] **Modèle gratuit validé** : `gemini-3.5-flash-lite` (Free tier, 1M contexte, multilingue). Les modèles `gemini-2.5-flash*` renvoient `404 — no longer available to new users` pour les nouveaux comptes ; le défaut `DEFAULT_GEMINI_MODEL` de `backend/app/ai/gateway.py` a été mis à jour vers `gemini-3.5-flash-lite`.
+- [x] **Ancienne clé OpenRouter révoquée** : `GET https://openrouter.ai/api/v1/auth/key` → `401 {"error":{"message":"User not found.","code":401}}`. OpenRouter n'est plus nécessaire pour le mode gratuit.
+- [ ] **Ajouter les variables dans Infisical `/integrations` (staging + prod) / Vercel** puis redéployer :
   ```
-  Attendu : `openrouter_auth_status=200`, `provider_name=openai_compatible`, `model_name=google/gemini-2.5-flash-lite`, `fallback_used=False`, `status=ok external_ai_provider_active`.
-- [ ] **Vérifier en production** : sur `/fr/assistant`, le badge `provider_used` doit afficher `openai_compatible` (et non `deterministic_local`) ; `model_used=google/gemini-2.5-flash-lite`, `fallback_used=false`. Tester les réponses multilingues (`FR` / `EN` / `AR` / `Darija`).
-- [ ] Alternative gratuite : `GEMINI_API_KEY` sur https://aistudio.google.com/apikey (provider `gemini`).
+  AI_GATEWAY_PROVIDER=gemini
+  GEMINI_API_KEY=<clé AI Studio — Sensitive>
+  AI_GATEWAY_MODEL=gemini-3.5-flash-lite
+  ```
+  Supprimer les anciennes variables OpenRouter (`AI_GATEWAY_API_KEY`, `AI_GATEWAY_BASE_URL`) si présentes dans Vercel.
+- [ ] **Vérifier en production** : sur `/fr/assistant`, le badge `provider_used` doit afficher `gemini` (et non `deterministic_local`) ; `model_used=gemini-3.5-flash-lite`, `fallback_used=false`. Tester les réponses multilingues (`FR` / `EN` / `AR` / `Darija`).
+- **Sécurité :** la clé a été transmise en chat pour le test ; la rotation dans AI Studio est recommandée après la mise en prod (mettre la nouvelle valeur dans Infisical/Vercel, ne jamais la coller dans Git).
 
 ### 3.3 Connecter Upstash Redis, Auto-Déploiement GitHub & Monitoring 24/7
 
@@ -145,7 +145,8 @@
 
 - [x] `GET https://caffea-ma.vercel.app/api/v1/health/ready` → `200 OK` avec `rls_enforced=true` (vérifié le 26/12/2026) — reste à ajouter le monitoring UptimeRobot 24/7.
 - [x] Inscription + e-mail réel Brevo vérifiés en production (confirmé le 27/12/2026).
-- [ ] LLM réel vérifié en production (OpenRouter) — bloqué par la création d'une nouvelle clé OpenRouter (ancienne clé révoquée, confirmée `401 User not found`).
+- [x] LLM réel vérifié **en local** avec la clé gratuite Gemini (`gemini-3.5-flash-lite`, `fallback_used=false`, `status=ok external_ai_provider_active`).
+- [ ] LLM réel vérifié **en production** — ajouter `AI_GATEWAY_PROVIDER=gemini`, `GEMINI_API_KEY` et `AI_GATEWAY_MODEL=gemini-3.5-flash-lite` dans Infisical/Vercel puis redéployer.
 - [ ] Exercice de restauration Neon Cloud validé et documenté (local PG18 : [x]).
 - [x] `.env` purgé de l'historique Git, gitignored, CI anti-`.env` + Gitleaks + Push Protection actifs.
 - [ ] Rotation des anciennes clés exposées : OpenRouter [x] révoquée ; Gmail App Password [ ] à révoquer sur https://myaccount.google.com/apppasswords.
@@ -164,6 +165,9 @@ infisical run --env=dev --path=/integrations -- python scripts/test_smtp.py alao
 # --- Test réel SMTP local via caffea/.env (fallback pilote, .env gitignored) ---
 cd caffea
 uv run --project backend --frozen python scripts/test_smtp.py alaouihichamiyoussef@gmail.com
+
+# --- Test réel du gateway IA (Gemini free) ---
+uv run --project backend --frozen python scripts/test_ai_gateway.py
 
 # --- Tests unitaires du service e-mail ---
 cd backend && uv run --frozen pytest tests/test_email_service.py -q

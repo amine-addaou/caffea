@@ -32,7 +32,7 @@ def test_ai_gateway_provider_and_model_routing() -> None:
         _resolve_model_for_agent(
             provider="gemini", agent_name="sales_analyst", settings=gemini_settings
         )
-        == "gemini-2.5-flash"
+        == "gemini-3.5-flash-lite"
     )
     assert (
         _resolve_model_for_agent(
