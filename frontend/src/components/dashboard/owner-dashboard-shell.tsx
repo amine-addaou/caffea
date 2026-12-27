@@ -426,7 +426,7 @@ export function OwnerDashboardShell() {
     <nav aria-label="Navigation principale" className="space-y-5">
       {navGroups.map((group) => (
         <div key={group.groupKey} className="space-y-1">
-          <p className="px-3 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-primary/75">
+          <p className="px-3 text-[10px] font-mono font-semibold uppercase tracking-[0.2em] text-brass-soft/75">
             {t(`navGroups.${group.groupKey}`)}
           </p>
           {group.items.map((item) => {
@@ -437,26 +437,33 @@ export function OwnerDashboardShell() {
                 href={item.href}
                 onClick={() => setMobileNavOpen(false)}
                 className={cn(
-                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2 text-sm transition-all duration-200",
+                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
                   item.active
-                    ? "bg-linear-to-r from-espresso to-[#5C2111] text-cream font-semibold shadow-sm"
-                    : "text-foreground/85 hover:bg-muted/80 hover:text-foreground hover:translate-x-0.5 rtl:hover:-translate-x-0.5"
+                    ? "bg-linear-to-r from-brass to-[#B87C38] text-[#180A04] font-semibold shadow-[0_8px_24px_rgba(200,146,76,0.36)]"
+                    : "text-cream/80 hover:bg-white/[0.08] hover:text-cream hover:translate-x-1 rtl:hover:-translate-x-1"
                 )}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
                     className={cn(
-                      "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110",
-                      item.active ? "text-brass-soft" : "text-primary/80"
+                      "h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110",
+                      item.active ? "text-[#180A04]" : "text-brass-soft/85 group-hover:text-brass-soft"
                     )}
                     aria-hidden="true"
                   />
                   <span className="truncate">{t(`nav.${item.key}`)}</span>
                 </span>
                 {item.badge ? (
-                  <Badge variant="outline" className="text-[10px] shrink-0">
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[9px] font-mono uppercase tracking-wider shrink-0",
+                      item.active
+                        ? "border-[#180A04]/25 bg-[#180A04]/10 text-[#180A04]"
+                        : "border-brass/35 bg-brass/12 text-brass-soft"
+                    )}
+                  >
                     {item.badge}
-                  </Badge>
+                  </span>
                 ) : null}
               </Link>
             );
@@ -469,88 +476,112 @@ export function OwnerDashboardShell() {
   return (
     <WorkspaceBackdrop>
       <div className="flex min-h-screen text-foreground">
-        {/* Desktop Categorized Luxury Sidebar */}
-        <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-border/80 bg-card/85 backdrop-blur-xl p-5 overflow-y-auto shadow-[4px_0_30px_rgba(74,25,12,0.04)]">
-        <div className="space-y-6">
-          <Link href="/" className="block">
-            <BrandLogo
-              size="sm"
-              title={org ? org.name : tBrand("name")}
-              subtitle={authMe.user.full_name}
-            />
-          </Link>
-          {renderSidebarNav()}
-        </div>
+        {/* Desktop Luxury Photographic Espresso Sidebar */}
+        <aside className="relative hidden lg:flex w-72 shrink-0 flex-col justify-between overflow-y-auto overflow-x-hidden border-e border-brass/25 bg-[#160804] p-5 text-cream shadow-[8px_0_40px_rgba(20,7,3,0.18)]">
+          <Image
+            src="/images/hero/chapter-2-espresso.jpg"
+            alt=""
+            fill
+            sizes="300px"
+            aria-hidden="true"
+            className="pointer-events-none object-cover object-center opacity-15 animate-ken-burns"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-linear-to-b from-[#1A0A05]/92 via-[#150804]/95 to-[#100502]/98"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 -end-16 h-52 w-52 rounded-full bg-brass/20 blur-3xl animate-ambient-orb"
+          />
 
-        <div className="space-y-3 pt-5 border-t border-border mt-6">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleLogout}
-            className="w-full justify-center"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{tAuth("logout")}</span>
-          </Button>
+          <div className="relative z-10 space-y-6">
+            <Link
+              href="/"
+              className="block rounded-2xl border border-cream/10 bg-white/[0.04] p-3 backdrop-blur-md transition-all hover:border-brass/45 hover:bg-white/[0.07]"
+            >
+              <BrandLogo
+                size="sm"
+                onDark
+                title={org ? org.name : tBrand("name")}
+                subtitle={authMe.user.full_name}
+              />
+            </Link>
+            {renderSidebarNav()}
+          </div>
 
-          <div className="rounded-xl border border-border bg-muted/45 p-3 text-xs space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-muted-foreground">{t("backendStatusLabel")}</span>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold",
-                  backendOnline ? "text-sage" : "text-muted-foreground"
-                )}
-              >
+          <div className="relative z-10 space-y-3 pt-5 border-t border-cream/12 mt-6">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-cream/18 bg-white/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cream transition-all hover:border-brass/50 hover:bg-white/[0.12] cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5 text-brass-soft" aria-hidden="true" />
+              <span>{tAuth("logout")}</span>
+            </button>
+
+            <div className="rounded-xl border border-cream/12 bg-white/[0.05] p-3 text-xs backdrop-blur-md space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-cream/70">{t("backendStatusLabel")}</span>
                 <span
                   className={cn(
-                    "h-2 w-2 rounded-full",
-                    backendOnline === true
-                      ? "bg-sage animate-pulse"
-                      : backendOnline === false
-                        ? "bg-terracotta"
-                        : "bg-brass animate-pulse"
+                    "inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold",
+                    backendOnline ? "text-emerald-400" : "text-cream/65"
                   )}
-                />
-                {backendOnline ? t("backendOnline") : t("backendOffline")}
-              </span>
-            </div>
-            <p className="text-[11px] text-muted-foreground">{tBrand("shortName")}</p>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Navigation Drawer */}
-      {mobileNavOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/60 backdrop-blur-xs">
-          <div className="flex h-full w-72 flex-col justify-between bg-card p-5 shadow-2xl overflow-y-auto">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
-                <BrandLogo size="sm" title={org ? org.name : tBrand("name")} />
-                <button
-                  type="button"
-                  onClick={() => setMobileNavOpen(false)}
-                  aria-label="Fermer"
-                  className="rounded-lg p-1.5 hover:bg-muted cursor-pointer"
                 >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
+                  <span
+                    className={cn(
+                      "h-2 w-2 rounded-full",
+                      backendOnline === true
+                        ? "bg-emerald-400 animate-pulse"
+                        : backendOnline === false
+                          ? "bg-terracotta"
+                          : "bg-brass animate-pulse"
+                    )}
+                  />
+                  {backendOnline ? t("backendOnline") : t("backendOffline")}
+                </span>
               </div>
-              {renderSidebarNav()}
+              <p className="text-[11px] text-cream/55">{tBrand("shortName")}</p>
             </div>
-            <Button variant="secondary" size="sm" onClick={handleLogout} className="mt-4 w-full">
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{tAuth("logout")}</span>
-            </Button>
           </div>
-          <button
-            type="button"
-            aria-label="Close overlay"
-            onClick={() => setMobileNavOpen(false)}
-            className="flex-1 cursor-pointer"
-          />
-        </div>
-      ) : null}
+        </aside>
+
+        {/* Mobile Navigation Drawer */}
+        {mobileNavOpen ? (
+          <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/70 backdrop-blur-sm">
+            <div className="relative flex h-full w-72 flex-col justify-between overflow-y-auto bg-[#160804] p-5 text-cream shadow-2xl">
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <BrandLogo size="sm" onDark title={org ? org.name : tBrand("name")} />
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen(false)}
+                    aria-label="Fermer"
+                    className="rounded-lg p-1.5 text-cream/80 hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                {renderSidebarNav()}
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-cream/18 bg-white/[0.06] px-3.5 py-2.5 text-xs font-semibold text-cream hover:bg-white/[0.12] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5 text-brass-soft" aria-hidden="true" />
+                <span>{tAuth("logout")}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-label="Close overlay"
+              onClick={() => setMobileNavOpen(false)}
+              className="flex-1 cursor-pointer"
+            />
+          </div>
+        ) : null}
 
       {/* Quick-Command Launcher Modal (Ctrl+K) */}
       {commandOpen ? (

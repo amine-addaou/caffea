@@ -880,7 +880,7 @@ export function VisionWorkspace() {
                             </div>
                           ) : (
                             <p className="text-xs text-sage">
-                              CNDP & public signage confirmed
+                              Conformité Loi 09-08 et affichage en salle confirmés
                               {cam.cndp_declaration_reference
                                 ? ` (Ref: ${cam.cndp_declaration_reference})`
                                 : ""}

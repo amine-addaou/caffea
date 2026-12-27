@@ -30,6 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   createEmployee,
@@ -302,12 +303,14 @@ export function EmployeeManagementView() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-5 py-8 sm:px-8">
+        <WorkspacePhotoBanner
+          imageSrc="/images/hero/chapter-4-lounge.jpg"
+          eyebrow={<span>{t("eyebrow")}</span>}
+          title={t("title")}
+          subtitle="Gérez vos collaborateurs, leurs rôles, leurs invitations et le journal d'accès en toute sérénité."
+        />
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <Badge variant="brass">{t("eyebrow")}</Badge>
-            <h1 className="font-editorial text-4xl font-semibold tracking-tight">
-              {t("title")}
-            </h1>
             <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
           </div>
 

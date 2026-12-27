@@ -84,12 +84,12 @@ function computeHeartbeatState(lastHeartbeatAt: string | null): {
   pulse: boolean;
 } {
   if (!lastHeartbeatAt) {
-    return { label: "En attente de boîtier Edge", variant: "outline", pulse: false };
+    return { label: "En attente de connexion", variant: "outline", pulse: false };
   }
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(lastHeartbeatAt).getTime()) / 1000));
   if (diffSec <= 180) {
     return {
-      label: `Edge en ligne (${diffSec < 60 ? `${diffSec}s` : `${Math.floor(diffSec / 60)} min`})`,
+      label: `Caméra en ligne (${diffSec < 60 ? `${diffSec}s` : `${Math.floor(diffSec / 60)} min`})`,
       variant: "sage",
       pulse: true,
     };
@@ -162,15 +162,15 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
         <span className="font-medium text-foreground">
-          Aperçu zones & masques RAM (normalisé 0–1)
+          Plan des zones surveillées &amp; protection rue
         </span>
         {isDefaultPreview ? (
-          <span className="font-mono text-[10px]">Prévisualisation par défaut</span>
+          <span className="font-mono text-[10px]">Configuration automatique</span>
         ) : null}
       </div>
       <svg
         viewBox="0 0 320 180"
-        className="w-full rounded-xl border border-border bg-espresso-950/90"
+        className="w-full rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner"
         role="img"
         aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
       >
@@ -230,7 +230,7 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
                 strokeDasharray="3 2"
               />
               <text x="10" y="16" fill="#d6a34f" fontSize="8.5" fontFamily="monospace">
-                MASQUE RAM LOI 09-08 (NOIRCI AVANT INFÉRENCE)
+                ZONE RUE MASQUÉE AUTOMATIQUEMENT (LOI 09-08)
               </text>
             </g>
           );
