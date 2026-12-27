@@ -15,21 +15,21 @@ from app.core.errors import AppError
 from app.schemas.phase5 import SupplierInvoiceExtractedFields
 
 INVOICE_PROMPT_VERSION = "invoice-v1.0"
+# Keep Gemini's constrained decoding schema simple. InvoiceCandidate enforces all bounds.
 _ITEM_PROPERTIES = {
-    "name": {"type": ["string", "null"], "maxLength": 160},
-    "quantity": {"type": ["number", "null"], "minimum": 0},
-    "unit": {"type": ["string", "null"], "maxLength": 24},
-    "unit_price": {"type": ["number", "null"], "minimum": 0},
+    "name": {"type": ["string", "null"]},
+    "quantity": {"type": ["number", "null"]},
+    "unit": {"type": ["string", "null"]},
+    "unit_price": {"type": ["number", "null"]},
 }
 _INVOICE_PROPERTIES = {
     "is_supplier_invoice": {"type": "boolean"},
-    "supplier_name": {"type": ["string", "null"], "maxLength": 180},
-    "invoice_number": {"type": ["string", "null"], "maxLength": 64},
-    "date": {"type": ["string", "null"], "format": "date"},
-    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "supplier_name": {"type": ["string", "null"]},
+    "invoice_number": {"type": ["string", "null"]},
+    "date": {"type": ["string", "null"]},
+    "confidence": {"type": "number"},
     "items": {
         "type": "array",
-        "maxItems": 60,
         "items": {
             "type": "object",
             "properties": _ITEM_PROPERTIES,

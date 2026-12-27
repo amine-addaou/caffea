@@ -112,6 +112,8 @@ async def test_invoice_ocr_prefills_a_reviewed_receipt_only(
         assert inline["mimeType"] == "application/pdf"
         sends.append(len(base64.b64decode(inline["data"])))
         content = json.dumps(invoice) if response_mode == "valid" else "unstructured reply"
+        if response_mode == "out_of_range":
+            content = json.dumps({**invoice, "confidence": 1.1})
         return Response(200, json={
             "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": content}]}}],
             "usageMetadata": {"promptTokenCount": 320, "candidatesTokenCount": 80},
@@ -175,6 +177,13 @@ async def test_invoice_ocr_prefills_a_reviewed_receipt_only(
     usage = (await api_client.get("/api/v1/ai/usage")).json()
     assert usage["monthly_request_count"] == 2
     assert (usage["total_input_tokens"], usage["total_output_tokens"]) == (640, 160)
+
+    response_mode = "out_of_range"
+    invalid = await api_client.post(url, headers=auth, files=files)
+    assert invalid.status_code == 502
+    assert invalid.json()["code"] == "invoice_ocr_failed"
+    stock = (await api_client.get("/api/v1/inventory/items")).json()
+    assert stock[0]["current_quantity"] == "10.000"
 
     receive_url = f"/api/v1/purchase-orders/{po['id']}/receive"
     excessive = await api_client.post(
