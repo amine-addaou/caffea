@@ -100,8 +100,16 @@ async def extract_supplier_invoice(
             status_code=415,
         )
 
-    api_key = settings.gemini_api_key or settings.ai_gateway_api_key
-    if settings.ai_gateway_provider != "gemini" or api_key is None:
+    api_key = settings.gemini_api_key
+    if settings.ai_gateway_provider == "gemini" and not (
+        api_key and api_key.get_secret_value().strip()
+    ):
+        api_key = settings.ai_gateway_api_key
+    if (
+        settings.ai_gateway_provider == "deterministic_local"
+        or api_key is None
+        or not api_key.get_secret_value().strip()
+    ):
         raise AppError(
             code="invoice_ocr_unavailable",
             title="Invoice Extraction Unavailable",

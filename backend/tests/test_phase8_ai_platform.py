@@ -557,12 +557,19 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
         # 3. Permission inheritance: Owner sees Finance Agent; Branch Manager is DENIED!
         fin_owner = await owner_a.post(
             "/api/v1/ai/assistant/ask",
-            json={"message": "Show me gross margin and financial summary", "response_locale": "en"},
+            json={
+                "message": "Show me the gross margin for the last 15 days",
+                "response_locale": "en",
+                "period_preset": "7d",
+            },
             headers={"X-CSRF-Token": csrf_a},
         )
         assert fin_owner.status_code == 200
         assert fin_owner.json()["routed_agent"] == "finance_agent"
         assert "144.00" in fin_owner.json()["reply"]["content"]
+        today = datetime.now(UTC).date()
+        assert f"{today - timedelta(days=14)} → {today}" in fin_owner.json()["reply"]["content"]
+        assert fin_owner.json()["reply"]["provenance"]["period_preset"] == "custom"
 
         fin_mgr = await mgr_a.post(
             "/api/v1/ai/assistant/ask",
