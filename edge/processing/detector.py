@@ -9,6 +9,7 @@ Architecture:
 from __future__ import annotations
 
 import math
+import os
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
@@ -132,10 +133,18 @@ class ONNXCafeDetector:
             )
         import onnxruntime as ort  # type: ignore[import-not-found]
 
+        sess_opts = ort.SessionOptions()
+        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        sess_opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        sess_opts.intra_op_num_threads = max(1, min(8, os.cpu_count() or 4))
+        sess_opts.inter_op_num_threads = 1
+
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
         avail = set(ort.get_available_providers())
         selected = [p for p in providers if p in avail] or ["CPUExecutionProvider"]
-        self._session = ort.InferenceSession(str(self.model_path), providers=selected)
+        self._session = ort.InferenceSession(
+            str(self.model_path), sess_options=sess_opts, providers=selected
+        )
         self._input_name = str(self._session.get_inputs()[0].name)
 
     def decode_outputs(

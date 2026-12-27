@@ -230,6 +230,7 @@ export function CameraZoneBlueprintSvg({
   }>({ personsNow: 0, entriesTotal: 0, lastSync: null });
   const lastSyncedEntriesRef = React.useRef<number>(0);
   const lastSyncedExitsRef = React.useRef<number>(0);
+  const lastSyncedTillRef = React.useRef<number>(0);
   const [darkCameraWarning, setDarkCameraWarning] = React.useState(false);
   const [uploadedMediaUrl, setUploadedMediaUrl] = React.useState<string | null>(null);
   const [uploadedMediaType, setUploadedMediaType] = React.useState<"video" | "image" | null>(null);
@@ -701,6 +702,9 @@ export function CameraZoneBlueprintSvg({
           persons_now?: number;
           entries_total?: number;
           exits_total?: number;
+          counter_queue?: number;
+          avg_wait_seconds?: number;
+          till_interactions?: number;
           confidence?: number;
           model_name?: string;
         };
@@ -709,6 +713,9 @@ export function CameraZoneBlueprintSvg({
         const personsNow = Number(data.persons_now ?? 0);
         const entriesTotal = Number(data.entries_total ?? 0);
         const exitsTotal = Number(data.exits_total ?? 0);
+        const counterQueue = Number(data.counter_queue ?? 0);
+        const avgWaitSeconds = Number(data.avg_wait_seconds ?? 0);
+        const tillTotal = Number(data.till_interactions ?? 0);
         const conf = Number(data.confidence ?? 0.85) || 0.85;
         const modelName = String(data.model_name || "rtdetr-r18-apache2-onnx");
 
@@ -720,8 +727,10 @@ export function CameraZoneBlueprintSvg({
 
         const inDelta = Math.max(0, entriesTotal - lastSyncedEntriesRef.current);
         const outDelta = Math.max(0, exitsTotal - lastSyncedExitsRef.current);
+        const tillDelta = Math.max(0, tillTotal - lastSyncedTillRef.current);
         lastSyncedEntriesRef.current = entriesTotal;
         lastSyncedExitsRef.current = exitsTotal;
+        lastSyncedTillRef.current = tillTotal;
 
         const payloads: BrowserVisionIngestPayload[] = [];
         if (camera.enabled_modules.includes("occupancy_intelligence")) {
@@ -744,6 +753,33 @@ export function CameraZoneBlueprintSvg({
             zone_name: String(seatingZone?.name ?? "Salle Principale"),
             people_in: inDelta,
             people_out: outDelta,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+        if (camera.enabled_modules.includes("counter_eye")) {
+          payloads.push({
+            event_type: "counter_eye",
+            zone_id: "z_pickup",
+            zone_name: "Retrait Comptoir",
+            counter_stage: "pickup",
+            queue_length: counterQueue,
+            avg_wait_seconds: avgWaitSeconds,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+        if (camera.enabled_modules.includes("smart_till_check") && tillDelta > 0) {
+          payloads.push({
+            event_type: "smart_till_check",
+            zone_id: "z_till",
+            zone_name: "Zone Caisse",
+            observed_till_interactions: tillDelta,
+            window_minutes: 5,
             confidence: conf,
             model_name: modelName,
             edge_node_id: `edge-${camera.id.slice(0, 8)}`,

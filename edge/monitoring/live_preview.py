@@ -14,7 +14,9 @@ import logging
 import os
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from statistics import median
 from typing import Any
 
 logger = logging.getLogger("caffea.edge.live_preview")
@@ -23,18 +25,42 @@ logger = logging.getLogger("caffea.edge.live_preview")
 class EdgeLivePreviewHub:
     """Thread-safe in-RAM JPEG frame store + loopback MJPEG HTTP server."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        min_confirm_frames: int = 2,
+        exit_grace_seconds: float = 5.0,
+        reentry_cooldown_seconds: float = 15.0,
+    ) -> None:
         self._lock = threading.Lock()
         self._latest_jpeg: bytes | None = None
         self._latest_by_cam: dict[str, bytes] = {}
         self._latest_dets_by_cam: dict[str, list[Any]] = {}
-        self._prev_person_count: int = 0
+        self._latest_dets_ts_by_cam: dict[str, float] = {}
+        self._min_confirm_frames = min_confirm_frames
+        self._exit_grace_seconds = exit_grace_seconds
+        self._reentry_cooldown_seconds = reentry_cooldown_seconds
+
+        # Pro anti-duplicate track lifecycle state (zero biometrics / zero facial recognition)
+        self._track_hits: dict[int, int] = {}
+        self._track_last_seen: dict[int, float] = {}
+        self._track_first_seen: dict[int, float] = {}
+        self._confirmed_active: set[int] = set()
+        self._recent_exit_timestamps: deque[float] = deque(maxlen=32)
+        self._occupancy_window: deque[int] = deque(maxlen=3)
+        self._counter_entry_ts: dict[int, float] = {}
+        self._till_counted_tracks: set[int] = set()
+
         self._entries_total: int = 0
         self._exits_total: int = 0
+        self._till_interactions_total: int = 0
         self._latest_stats: dict[str, Any] = {
             "persons_now": 0,
             "entries_total": 0,
             "exits_total": 0,
+            "counter_queue": 0,
+            "avg_wait_seconds": 0,
+            "till_interactions": 0,
             "confidence": 0.0,
             "model_name": "rtdetr-r18-apache2-onnx",
             "updated_at": 0.0,
@@ -42,28 +68,98 @@ class EdgeLivePreviewHub:
         self._server: ThreadingHTTPServer | None = None
 
     def update_detections(self, camera_id: str, detections: list[Any]) -> None:
-        """Cache latest RT-DETR detections and live counts for 30 FPS overlay & /stats.json."""
+        """Update ByteTrack-debounced counts, re-entry cooldown, and counter dwell times."""
+        now = time.monotonic()
         persons = [d for d in detections if str(getattr(d, "label", "")) == "person"]
-        count = len(persons)
         avg_conf = (
             round(
-                sum(float(getattr(d, "confidence", 0.0)) for d in persons) / count,
+                sum(float(getattr(d, "confidence", 0.0)) for d in persons) / len(persons),
                 3,
             )
-            if count > 0
+            if persons
             else 0.0
         )
+
         with self._lock:
             self._latest_dets_by_cam[camera_id] = list(detections)
-            if count > self._prev_person_count:
-                self._entries_total += count - self._prev_person_count
-            elif count < self._prev_person_count:
-                self._exits_total += self._prev_person_count - count
-            self._prev_person_count = count
+            self._latest_dets_ts_by_cam[camera_id] = now
+
+            seen_ids_now: set[int] = set()
+            counter_ids_now: set[int] = set()
+
+            for idx, det in enumerate(persons):
+                raw_tid = getattr(det, "track_id", None)
+                tid = int(raw_tid) if raw_tid is not None else -(idx + 1)
+                seen_ids_now.add(tid)
+                self._track_last_seen[tid] = now
+                self._track_first_seen.setdefault(tid, now)
+                self._track_hits[tid] = self._track_hits.get(tid, 0) + 1
+
+                # Confirm track only after >= min_confirm_frames consecutive detections
+                if (
+                    tid not in self._confirmed_active
+                    and self._track_hits[tid] >= self._min_confirm_frames
+                ):
+                    self._confirmed_active.add(tid)
+                    # Anti-duplicate cooldown: absorb brief re-entry within cooldown window
+                    while (
+                        self._recent_exit_timestamps
+                        and (now - self._recent_exit_timestamps[0]) > self._reentry_cooldown_seconds
+                    ):
+                        self._recent_exit_timestamps.popleft()
+                    if self._recent_exit_timestamps:
+                        self._recent_exit_timestamps.popleft()
+                    else:
+                        self._entries_total += 1
+
+                # Counter & till zones (right-hand side of frame)
+                xc = float(getattr(det, "x_center", 0.0))
+                yc = float(getattr(det, "y_center", 0.0))
+                if xc >= 0.58 and yc <= 0.58:
+                    counter_ids_now.add(tid)
+                    self._counter_entry_ts.setdefault(tid, now)
+                if (
+                    xc >= 0.58
+                    and yc > 0.58
+                    and tid in self._confirmed_active
+                    and tid not in self._till_counted_tracks
+                ):
+                    self._till_counted_tracks.add(tid)
+                    self._till_interactions_total += 1
+
+            # Expire tracks only after exit_grace_seconds of absence (prevents jitter splits)
+            for tid in list(self._track_last_seen.keys()):
+                if tid in seen_ids_now:
+                    continue
+                if (now - self._track_last_seen[tid]) >= self._exit_grace_seconds:
+                    self._track_last_seen.pop(tid, None)
+                    self._track_first_seen.pop(tid, None)
+                    self._track_hits.pop(tid, None)
+                    self._counter_entry_ts.pop(tid, None)
+                    if tid in self._confirmed_active:
+                        self._confirmed_active.discard(tid)
+                        self._exits_total += 1
+                        self._recent_exit_timestamps.append(now)
+
+            # Remove counter timers for tracks that stepped away from counter
+            for ctid in list(self._counter_entry_ts.keys()):
+                if ctid not in counter_ids_now:
+                    self._counter_entry_ts.pop(ctid, None)
+
+            confirmed_count = len(self._confirmed_active)
+            self._occupancy_window.append(confirmed_count)
+            smoothed_occ = round(float(median(self._occupancy_window)))
+
+            dwell_list = [max(0.0, now - ts) for ts in self._counter_entry_ts.values()]
+            avg_wait = round(sum(dwell_list) / len(dwell_list)) if dwell_list else 0
+
             self._latest_stats = {
-                "persons_now": count,
+                "persons_now": smoothed_occ,
                 "entries_total": self._entries_total,
                 "exits_total": self._exits_total,
+                "counter_queue": len(counter_ids_now),
+                "avg_wait_seconds": avg_wait,
+                "till_interactions": self._till_interactions_total,
                 "confidence": avg_conf,
                 "model_name": "rtdetr-r18-apache2-onnx",
                 "updated_at": time.time(),
@@ -88,8 +184,12 @@ class EdgeLivePreviewHub:
 
         if detections is not None:
             self.update_detections(camera_id, detections)
+        now_m = time.monotonic()
         with self._lock:
-            active_dets = list(self._latest_dets_by_cam.get(camera_id, ()))
+            det_age = now_m - self._latest_dets_ts_by_cam.get(camera_id, 0.0)
+            active_dets = (
+                list(self._latest_dets_by_cam.get(camera_id, ())) if det_age <= 1.5 else []
+            )
 
         try:
             canvas = raw_buffer.copy()
@@ -112,7 +212,9 @@ class EdgeLivePreviewHub:
                 y2 = min(h - 1, int((yc + bh / 2.0) * h))
                 color = (128, 222, 74) if label == "person" else (74, 179, 234)
                 cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
-                tag = f"{'Personne' if label == 'person' else label} {int(conf * 100)}%"
+                raw_tid = getattr(det, "track_id", None)
+                tid_suffix = f" #{raw_tid}" if raw_tid is not None else ""
+                tag = f"{'Client' if label == 'person' else label}{tid_suffix} {int(conf * 100)}%"
                 cv2.rectangle(
                     canvas,
                     (x1, max(0, y1 - 22)),
