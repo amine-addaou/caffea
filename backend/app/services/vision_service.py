@@ -32,6 +32,8 @@ from app.schemas.phase11 import (
     CameraResponse,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    EdgeHeartbeatAckResponse,
+    EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
     VisionAlertReviewResponse,
@@ -601,12 +603,72 @@ async def ingest_edge_event(
         if review_alert is not None:
             db.add(review_alert)
             await db.flush()
+            from app.services.automation_service import emit_business_event
+
+            await emit_business_event(
+                db,
+                organization_id=camera.organization_id,
+                trigger_type="unusual_activity",
+                idempotency_key=f"vision_alert:{review_alert.id.hex[:16]}",
+                trigger_payload={
+                    "camera_id": str(camera.id),
+                    "alert_type": review_alert.alert_type,
+                    "severity": review_alert.severity,
+                    "summary": review_alert.summary,
+                },
+                branch_id=camera.branch_id,
+            )
 
         # Return minimal ack only — never echo internal POS counts or café data to edge device
         return EdgeVisionIngestAckResponse(
             event_id=event.id,
             captured_at=event.captured_at,
             review_alert_created=review_alert is not None,
+        )
+
+
+async def record_edge_heartbeat(
+    payload: EdgeHeartbeatRequest, *, raw_edge_token: str | None
+) -> EdgeHeartbeatAckResponse:
+    """Authenticate single-camera edge token and record 24/7 liveness heartbeat."""
+    if not raw_edge_token or not raw_edge_token.strip():
+        raise UnauthorizedError("Missing X-Vision-Edge-Token header.")
+
+    token_digest = hash_token(raw_edge_token.strip())
+    now = datetime.now(UTC)
+
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.vision_ingest_token_hash', :digest, true)"),
+            {"digest": token_digest},
+        )
+        camera = (
+            await db.execute(
+                select(CameraDevice).where(CameraDevice.ingest_token_hash == token_digest)
+            )
+        ).scalar_one_or_none()
+        if camera is None:
+            raise UnauthorizedError("Invalid or revoked edge ingest token.")
+
+        if camera.status in ("disabled", "paused"):
+            raise ForbiddenError(
+                f"Camera '{camera.name}' is '{camera.status}' and not accepting heartbeats."
+            )
+
+        await apply_rls_tenant_scope(db, camera.organization_id)
+        camera.last_heartbeat_at = now
+        camera.edge_software_version = payload.edge_software_version[:64]
+        if (
+            camera.status == "offline"
+            and camera.cndp_review_acknowledged
+            and camera.public_signage_confirmed
+        ):
+            camera.status = "active"
+        await db.flush()
+        return EdgeHeartbeatAckResponse(
+            status="ok",
+            camera_status=camera.status,
+            server_time=now,
         )
 
 

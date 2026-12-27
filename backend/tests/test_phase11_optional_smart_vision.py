@@ -307,6 +307,28 @@ async def test_phase11_optional_vision_cndp_gate_smart_till_and_rls() -> None:
             )
             assert new_ok.status_code == 201
 
+            # 7b. 24/7 Edge heartbeat: old rotated token rejected (401), new token accepted (200)
+            old_hb = await edge_client.post(
+                "/api/v1/vision/edge/heartbeat",
+                json={"edge_node_id": "edge-casa-01", "frames_processed": 120},
+                headers={"X-Vision-Edge-Token": edge_token_1},
+            )
+            assert old_hb.status_code == 401
+
+            new_hb = await edge_client.post(
+                "/api/v1/vision/edge/heartbeat",
+                json={
+                    "edge_node_id": "edge-casa-01",
+                    "edge_software_version": "edge-worker-1.0.0",
+                    "frames_processed": 360,
+                    "pending_offline_events": 0,
+                    "zero_disk_retention_verified": True,
+                },
+                headers={"X-Vision-Edge-Token": edge_token_2},
+            )
+            assert new_hb.status_code == 200, new_hb.text
+            assert new_hb.json()["camera_status"] == "active"
+
         # 8. Owner inspects overview, events & completes human review of Smart Till Check alert
         ov1 = await owner_a.get("/api/v1/vision/overview")
         assert ov1.status_code == 200

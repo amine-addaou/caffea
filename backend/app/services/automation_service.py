@@ -4,25 +4,28 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import AuthPrincipal
+from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError
-from app.database.session import tenant_scoped_session
+from app.database.session import db_session, tenant_scoped_session
 from app.models.automation import (
     AutomationExecution,
     AutomationWorkflow,
     Notification,
     NotificationPreference,
 )
+from app.models.identity import User
 from app.models.tenant import Branch, OrganizationMembership, Role, RolePermission
-from app.models.workforce_equipment import WorkforceTask
+from app.models.vision import CameraDevice
+from app.models.workforce_equipment import EquipmentAsset, WorkforceTask
 from app.schemas.phase7 import BusinessReportCreateRequest
 from app.schemas.phase9 import (
     ExecutionApprovalDecisionRequest,
@@ -38,6 +41,7 @@ from app.schemas.phase9 import (
 )
 from app.services import analytics_service
 from app.services.audit_service import record_audit_event
+from app.services.email_service import resolve_email_provider, send_notification_email
 
 SEVERITY_RANK: dict[str, int] = {"info": 1, "warning": 2, "critical": 3}
 APPROVAL_MANDATORY_ACTIONS: frozenset[str] = frozenset({"draft_purchase_order", "request_approval"})
@@ -147,6 +151,10 @@ async def create_notification_row(
         )
 
     pref = await _get_or_create_pref(db, organization_id=organization_id, user_id=recipient_user_id)
+    title_text = (title if isinstance(title, str) else title.get(pref.language, title["en"]))
+    body_text = (body if isinstance(body, str) else body.get(pref.language, body["en"]))
+    title_text = title_text.strip()[:180]
+    body_text = body_text.strip()[:2000]
     now = datetime.now(UTC)
 
     delivery_status = "delivered"
@@ -158,13 +166,32 @@ async def create_notification_row(
         now, pref.quiet_hours_start, pref.quiet_hours_end
     ):
         delivery_status = "suppressed_quiet_hours"
+    elif channel == "email":
+        settings = get_settings()
+        if resolve_email_provider(settings) == "disabled":
+            delivery_status = "queued_external_unconfigured"
+        else:
+            recipient = (
+                await db.execute(select(User).where(User.id == recipient_user_id))
+            ).scalar_one_or_none()
+            if recipient is not None and recipient.email:
+                email_res = await send_notification_email(
+                    settings=settings,
+                    to_email=recipient.email,
+                    full_name=recipient.full_name,
+                    title=title_text,
+                    body=body_text,
+                    severity=severity,
+                    locale=pref.language,
+                )
+                delivery_status = "delivered" if email_res == "sent" else "failed"
+            else:
+                delivery_status = "failed"
     elif channel != "in_app":
-        # External channels (email, WhatsApp Business Cloud API, SMS, push) require approved
+        # External channels (WhatsApp Business Cloud API, SMS, push) require approved
         # external provider credentials and must never pretend live external delivery without them.
         delivery_status = "queued_external_unconfigured"
 
-    title_text = title if isinstance(title, str) else title.get(pref.language, title["en"])
-    body_text = body if isinstance(body, str) else body.get(pref.language, body["en"])
     notif = Notification(
         organization_id=organization_id,
         branch_id=branch_id,
@@ -173,8 +200,8 @@ async def create_notification_row(
         severity=severity,
         channel=channel,
         delivery_status=delivery_status,
-        title=title_text.strip()[:180],
-        body=body_text.strip()[:2000],
+        title=title_text,
+        body=body_text,
         locale=pref.language,
         is_confidential=is_confidential,
         resource_route=resource_route,
@@ -695,3 +722,439 @@ async def mark_notification_read(
         row.read_at = datetime.now(UTC)
         await db.flush()
         return NotificationResponse.model_validate(row)
+
+
+# ---------------------------------------------------------------------------
+# Architecture-Aware Provisioning, Real-Time Hooks & 24/7 Autonomous Scheduler
+# ---------------------------------------------------------------------------
+
+
+def _build_architecture_workflow_blueprints(
+    enabled_modules: dict[str, bool],
+    equipment_profile: dict[str, str],
+) -> list[dict[str, Any]]:
+    """Derive tailored 24/7 workflows matching the café's declared hardware & modules."""
+    if not enabled_modules.get("automation_engine", True):
+        return []
+
+    blueprints: list[dict[str, Any]] = [
+        {
+            "name": "Briefing & Rapport Quotidien 24/7",
+            "description": (
+                "Génère automatiquement un résumé opérationnel quotidien basé sur "
+                "les données vérifiées de votre café."
+            ),
+            "trigger_type": "scheduled",
+            "conditions": {},
+            "action_type": "generate_report",
+            "action_config": {"report_title": "Briefing Quotidien Automatique 24/7"},
+            "requires_approval": False,
+        }
+    ]
+
+    if enabled_modules.get("inventory", True):
+        blueprints.append(
+            {
+                "name": "Alerte Stock Bas & Brouillon Réassort",
+                "description": (
+                    "Détecte automatiquement les ruptures imminentes et prépare une "
+                    "proposition de commande soumise à votre approbation."
+                ),
+                "trigger_type": "low_inventory",
+                "conditions": {},
+                "action_type": "draft_purchase_order",
+                "action_config": {"category": "inventory", "severity": "warning"},
+                "requires_approval": True,
+            }
+        )
+
+    if enabled_modules.get("qr_ordering", True):
+        blueprints.append(
+            {
+                "name": "Suivi Temps Réel Commandes QR",
+                "description": (
+                    "Notifie l'équipe dès qu'une commande client est passée via le menu QR."
+                ),
+                "trigger_type": "new_order",
+                "conditions": {"min_amount": 0},
+                "action_type": "notify_owner",
+                "action_config": {
+                    "category": "sales",
+                    "severity": "info",
+                    "channel": "in_app",
+                    "title": "Nouvelle commande QR reçue",
+                    "resource_route": "/operations",
+                },
+                "requires_approval": False,
+            }
+        )
+
+    if enabled_modules.get("reservations", True):
+        blueprints.append(
+            {
+                "name": "Suivi Nouvelles Réservations",
+                "description": "Alerte automatique lors de chaque nouvelle réservation de table.",
+                "trigger_type": "new_reservation",
+                "conditions": {},
+                "action_type": "notify_owner",
+                "action_config": {
+                    "category": "sales",
+                    "severity": "info",
+                    "channel": "in_app",
+                    "title": "Nouvelle réservation enregistrée",
+                    "resource_route": "/operations",
+                },
+                "requires_approval": False,
+            }
+        )
+
+    if (
+        enabled_modules.get("equipment_maintenance", True)
+        or equipment_profile.get("coffee_machines", "none") != "none"
+        or equipment_profile.get("refrigerator_sensors", "none") != "none"
+    ):
+        blueprints.append(
+            {
+                "name": "Maintenance Préventive & Équipements 24/7",
+                "description": (
+                    "Crée automatiquement une tâche dès qu'un équipement atteint son "
+                    "échéance de maintenance préventive."
+                ),
+                "trigger_type": "maintenance_due",
+                "conditions": {},
+                "action_type": "create_task",
+                "action_config": {
+                    "task_title": "[Auto 24/7] Contrôle maintenance équipement",
+                    "task_category": "maintenance",
+                    "task_priority": "high",
+                },
+                "requires_approval": False,
+            }
+        )
+
+    if enabled_modules.get("pos_connector", False):
+        blueprints.append(
+            {
+                "name": "Surveillance Synchronisation Caisse (POS)",
+                "description": (
+                    "Signale les événements ou écarts détectés sur votre caisse connectée."
+                ),
+                "trigger_type": "pos_event",
+                "conditions": {},
+                "action_type": "notify_owner",
+                "action_config": {
+                    "category": "sales",
+                    "severity": "warning",
+                    "channel": "in_app",
+                    "title": "Événement POS à vérifier",
+                    "resource_route": "/analytics",
+                },
+                "requires_approval": False,
+            }
+        )
+
+    if enabled_modules.get("smart_vision", False) and (
+        equipment_profile.get("cameras", "none") != "none"
+    ):
+        blueprints.append(
+            {
+                "name": "Smart Vision 24/7 — Revue Humaine & Caméras",
+                "description": (
+                    "Crée une demande de vérification humaine lors d'un écart Smart Till "
+                    "Check, d'une file d'attente élevée ou d'une caméra hors-ligne."
+                ),
+                "trigger_type": "unusual_activity",
+                "conditions": {},
+                "action_type": "request_approval",
+                "action_config": {
+                    "category": "automation",
+                    "severity": "warning",
+                    "channel": "in_app",
+                    "title": "Alerte Smart Vision — Revue humaine requise",
+                    "resource_route": "/vision",
+                },
+                "requires_approval": True,
+            }
+        )
+
+    return blueprints
+
+
+async def provision_architecture_workflows(
+    db: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    enabled_modules: dict[str, bool],
+    equipment_profile: dict[str, str],
+    actor_user_id: uuid.UUID,
+) -> int:
+    """Idempotently create tailored 24/7 workflows aligned with the café's equipment & modules."""
+    existing_names = set(
+        (await db.execute(select(AutomationWorkflow.name))).scalars().all()
+    )
+    blueprints = _build_architecture_workflow_blueprints(enabled_modules, equipment_profile)
+    created = 0
+    for bp in blueprints:
+        name = str(bp["name"])
+        if name in existing_names:
+            continue
+        wf = AutomationWorkflow(
+            organization_id=organization_id,
+            branch_id=None,
+            name=name,
+            description=str(bp["description"]),
+            trigger_type=str(bp["trigger_type"]),
+            conditions=dict(bp["conditions"]),
+            action_type=str(bp["action_type"]),
+            action_config=dict(bp["action_config"]),
+            requires_approval=bool(bp["requires_approval"]),
+            max_retries=2,
+            status="active",
+            created_by_user_id=actor_user_id,
+        )
+        db.add(wf)
+        created += 1
+    if created:
+        await db.flush()
+    return created
+
+
+async def emit_business_event(
+    db: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    trigger_type: str,
+    idempotency_key: str,
+    trigger_payload: dict[str, Any],
+    branch_id: uuid.UUID | None = None,
+    actor_user_id: uuid.UUID | None = None,
+) -> int:
+    """Evaluate & execute matching active workflows inside the active tenant RLS transaction."""
+    workflows = (
+        (
+            await db.execute(
+                select(AutomationWorkflow).where(
+                    AutomationWorkflow.trigger_type == trigger_type,
+                    AutomationWorkflow.status == "active",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not workflows:
+        return 0
+
+    # Resolve acting principal inside tenant scope (prefer caller or active org owner)
+    resolved_user_id = actor_user_id
+    if resolved_user_id is None:
+        owner_member = (
+            await db.execute(
+                select(OrganizationMembership)
+                .options(selectinload(OrganizationMembership.role))
+                .where(OrganizationMembership.status == "active")
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if owner_member is None:
+            return 0
+        resolved_user_id = owner_member.user_id
+
+    system_principal = AuthPrincipal(
+        user_id=resolved_user_id,
+        session_id=uuid.uuid4(),
+        email="scheduler@caffea.internal",
+        full_name="CAFFÉA 24/7 Automation Engine",
+        email_verified=True,
+        mfa_enabled=False,
+        step_up_active=False,
+        organization_id=organization_id,
+        membership_id=None,
+        role_slug="owner",
+        all_branches=True,
+        allowed_branch_ids=frozenset(),
+        permissions=frozenset(
+            {
+                "automation.manage",
+                "reports.operational.read",
+                "reports.financial.read",
+                "org.read",
+            }
+        ),
+        ip_address=None,
+        user_agent="caffea-automation-engine/24x7",
+    )
+
+    now = datetime.now(UTC)
+    payload_with_branch = dict(trigger_payload)
+    if branch_id is not None and "branch_id" not in payload_with_branch:
+        payload_with_branch["branch_id"] = str(branch_id)
+
+    executed = 0
+    for wf in workflows:
+        wf_idem_key = f"{wf.id.hex[:12]}:{idempotency_key}"[:128]
+        dup = (
+            await db.execute(
+                select(AutomationExecution.id).where(
+                    AutomationExecution.idempotency_key == wf_idem_key
+                )
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            continue
+
+        if not _evaluate_conditions(wf.conditions, payload_with_branch, wf.branch_id):
+            continue
+
+        wf.last_triggered_at = now
+        if wf.requires_approval:
+            db.add(
+                AutomationExecution(
+                    organization_id=organization_id,
+                    branch_id=branch_id or wf.branch_id,
+                    workflow_id=wf.id,
+                    idempotency_key=wf_idem_key,
+                    mode="live",
+                    status="pending_approval",
+                    trigger_payload=payload_with_branch,
+                    conditions_matched=True,
+                    action_result={"awaiting_owner_approval": True},
+                    triggered_by_user_id=resolved_user_id,
+                )
+            )
+            executed += 1
+            continue
+
+        result_data = await _execute_workflow_action(
+            db,
+            workflow=wf,
+            trigger_payload=payload_with_branch,
+            principal=system_principal,
+        )
+        db.add(
+            AutomationExecution(
+                organization_id=organization_id,
+                branch_id=branch_id or wf.branch_id,
+                workflow_id=wf.id,
+                idempotency_key=wf_idem_key,
+                mode="live",
+                status="completed",
+                trigger_payload=payload_with_branch,
+                conditions_matched=True,
+                action_result=result_data,
+                triggered_by_user_id=resolved_user_id,
+                completed_at=now,
+            )
+        )
+        executed += 1
+
+    if executed:
+        await db.flush()
+    return executed
+
+
+async def run_scheduled_automation_tick() -> dict[str, Any]:
+    """24/7 multi-tenant autonomous tick executed by Vercel Schedules / external Cron.
+
+    Discovers active organizations via SECURITY DEFINER helper, then processes each
+    tenant inside its own strict PostgreSQL FORCE RLS transaction.
+    """
+    now = datetime.now(UTC)
+    today_iso = now.date().isoformat()
+    hour_bucket = now.strftime("%Y-%m-%dT%H")
+    stale_cutoff = now - timedelta(minutes=15)
+
+    async with db_session() as discovery_db:
+        tenant_rows = (
+            await discovery_db.execute(
+                text(
+                    "SELECT organization_id, owner_user_id, timezone "
+                    "FROM public.list_active_automation_tenants()"
+                )
+            )
+        ).all()
+
+    summary: dict[str, Any] = {
+        "ran_at": now.isoformat(),
+        "tenants_scanned": len(tenant_rows),
+        "scheduled_executions": 0,
+        "maintenance_alerts": 0,
+        "camera_offline_alerts": 0,
+    }
+
+    for org_id, owner_user_id, tz_name in tenant_rows:
+        async with tenant_scoped_session(org_id, user_id=owner_user_id) as db:
+            # 1. Daily scheduled briefings / reports (idempotent once per UTC day)
+            sched_count = await emit_business_event(
+                db,
+                organization_id=org_id,
+                trigger_type="scheduled",
+                idempotency_key=f"daily:{today_iso}",
+                trigger_payload={"date": today_iso, "timezone": str(tz_name), "severity": "info"},
+                actor_user_id=owner_user_id,
+            )
+            summary["scheduled_executions"] += sched_count
+
+            # 2. Overdue preventive maintenance checks (idempotent per asset per day)
+            overdue_assets = (
+                (
+                    await db.execute(
+                        select(EquipmentAsset).where(
+                            EquipmentAsset.status != "retired",
+                            EquipmentAsset.next_maintenance_due.is_not(None),
+                            EquipmentAsset.next_maintenance_due <= now.date(),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for asset in overdue_assets:
+                m_cnt = await emit_business_event(
+                    db,
+                    organization_id=org_id,
+                    trigger_type="maintenance_due",
+                    idempotency_key=f"maint:{asset.id.hex[:12]}:{today_iso}",
+                    trigger_payload={
+                        "equipment_id": str(asset.id),
+                        "equipment_name": asset.name,
+                        "due_date": str(asset.next_maintenance_due),
+                        "severity": "warning",
+                    },
+                    branch_id=asset.branch_id,
+                    actor_user_id=owner_user_id,
+                )
+                summary["maintenance_alerts"] += m_cnt
+
+            # 3. Active Smart Vision camera 24/7 liveness watchdog (stale > 15 min)
+            stale_cameras = (
+                (
+                    await db.execute(
+                        select(CameraDevice).where(
+                            CameraDevice.status == "active",
+                            CameraDevice.last_heartbeat_at.is_not(None),
+                            CameraDevice.last_heartbeat_at < stale_cutoff,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for cam in stale_cameras:
+                c_cnt = await emit_business_event(
+                    db,
+                    organization_id=org_id,
+                    trigger_type="unusual_activity",
+                    idempotency_key=f"cam_offline:{cam.id.hex[:12]}:{hour_bucket}",
+                    trigger_payload={
+                        "camera_id": str(cam.id),
+                        "camera_name": cam.name,
+                        "reason": "camera_heartbeat_stale",
+                        "severity": "critical",
+                    },
+                    branch_id=cam.branch_id,
+                    actor_user_id=owner_user_id,
+                )
+                summary["camera_offline_alerts"] += c_cnt
+
+    return summary

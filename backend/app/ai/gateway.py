@@ -96,12 +96,14 @@ async def select_gemini_tools(
     provider_calls: list[ProviderCall],
 ) -> GeminiToolSelection | None:
     """Get a single batch of authorized tool names. Tool arguments stay on the server."""
-    api_key = settings.gemini_api_key or settings.ai_gateway_api_key
-    if settings.ai_gateway_provider != "gemini" or api_key is None or not tools:
+    provider, api_key = _resolve_active_provider_and_key(settings)
+    if provider != "gemini" or api_key is None or not tools:
         return None
 
     started = time.perf_counter()
-    model = settings.gemini_model.removeprefix("models/")
+    model = _resolve_model_for_agent(
+        provider="gemini", agent_name="owner_assistant", settings=settings
+    )
     prompt = get_prompt_bundle(settings.ai_prompt_version).planner_instruction(
         locale, max_tools=MAX_ASSISTANT_TOOL_CALLS
     )
@@ -124,7 +126,7 @@ async def select_gemini_tools(
             response = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{quote(model, safe='')}:generateContent",
-                headers={"x-goog-api-key": api_key.get_secret_value()},
+                headers={"x-goog-api-key": api_key},
                 json={
                     "systemInstruction": {"parts": [{"text": prompt}]},
                     "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
@@ -465,6 +467,51 @@ def _reject_provider_figures(content: str) -> None:
         raise ValueError("Provider prose contains a numeric figure")
 
 
+COMPLEX_REASONING_AGENTS: frozenset[str] = frozenset({"finance_agent", "forecasting_agent"})
+
+
+def _resolve_active_provider_and_key(
+    settings: Settings,
+) -> tuple[str, str | None]:
+    """Resolve effective AI provider and secret key with zero-config fallback."""
+    if settings.ai_gateway_provider == "gemini":
+        key_obj = settings.gemini_api_key or settings.ai_gateway_api_key
+        key_val = key_obj.get_secret_value().strip() if key_obj is not None else ""
+        return ("gemini", key_val) if key_val else ("deterministic_local", None)
+    if settings.ai_gateway_provider == "openai_compatible":
+        key_val = (
+            settings.ai_gateway_api_key.get_secret_value().strip()
+            if settings.ai_gateway_api_key is not None
+            else ""
+        )
+        if key_val and settings.ai_gateway_base_url:
+            return ("openai_compatible", key_val)
+        return ("deterministic_local", None)
+    # Preserve automatic Gemini selection for legacy configs that omit the provider.
+    if (
+        "ai_gateway_provider" not in settings.model_fields_set
+        and settings.gemini_api_key is not None
+    ):
+        key_val = settings.gemini_api_key.get_secret_value().strip()
+        if key_val:
+            return ("gemini", key_val)
+    return ("deterministic_local", None)
+
+
+def _resolve_model_for_agent(
+    *, provider: str, agent_name: AgentName, settings: Settings
+) -> str:
+    """Select fast vs complex model per agent responsibility."""
+    model = settings.ai_gateway_model.strip()
+    if agent_name in COMPLEX_REASONING_AGENTS and settings.ai_gateway_complex_model:
+        model = settings.ai_gateway_complex_model
+    elif provider == "gemini" and (
+        "gemini_model" in settings.model_fields_set or model in {"", "aci-grounded-v1"}
+    ):
+        model = settings.gemini_model
+    return model.removeprefix("models/") if provider == "gemini" else model
+
+
 async def synthesize_via_gateway(
     req: GatewaySynthesisRequest, *, settings: Settings,
     provider_calls: list[ProviderCall] | None = None,
@@ -472,6 +519,7 @@ async def synthesize_via_gateway(
     """Execute provider-independent AI Gateway with deterministic fallback and metering."""
     started = time.perf_counter()
     deterministic_text = render_deterministic_grounded_reply(req)
+    provider, api_key = _resolve_active_provider_and_key(settings)
 
     # Security blocks & permission denials NEVER call external LLM providers
     if (
@@ -480,8 +528,8 @@ async def synthesize_via_gateway(
         or req.agent_name == "forecasting_agent"
         or not req.facts
         or _LOCAL_FIGURE_FACTS.intersection(req.facts)
-        or settings.ai_gateway_provider == "deterministic_local"
-        or settings.ai_gateway_api_key is None
+        or provider == "deterministic_local"
+        or api_key is None
     ):
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         return GatewaySynthesisResult(
@@ -495,25 +543,88 @@ async def synthesize_via_gateway(
             latency_ms=elapsed_ms,
         )
 
-    # Optional external OpenAI-compatible provider with strict PII scrubbing & fallback
     system_prompt, user_payload = _external_prompt(
         req, settings.ai_prompt_version, protect_money=True
     )
+    selected_model = _resolve_model_for_agent(
+        provider=provider, agent_name=req.agent_name, settings=settings
+    )
 
-    if settings.ai_gateway_provider == "openai_compatible" and settings.ai_gateway_base_url:
+    if provider == "gemini":
         try:
+            endpoint = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{quote(selected_model, safe='')}:generateContent"
+            )
             async with httpx.AsyncClient(timeout=settings.ai_request_timeout_seconds) as client:
-                call = ProviderCall("openai_compatible", settings.ai_gateway_model)
+                call = ProviderCall("gemini", selected_model)
+                if provider_calls is not None:
+                    provider_calls.append(call)
+                resp = await client.post(
+                    endpoint,
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
+                        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 900},
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                call.observe(data.get("usageMetadata"))
+                candidate = data["candidates"][0]
+                if candidate.get("finishReason") != "STOP":
+                    raise ValueError("Gemini did not finish the reply")
+                parts = candidate["content"]["parts"]
+                text_out = "".join(
+                    part["text"] for part in parts
+                    if isinstance(part.get("text"), str) and not part.get("thought")
+                ).strip()
+                if not text_out:
+                    raise ValueError("Provider did not return usable text")
+                call.finished = True
+                _reject_provider_figures(text_out)
+                in_tok, out_tok = call.counts()
+                return GatewaySynthesisResult(
+                    content=f"{deterministic_text}\n\n{text_out}",
+                    provider_name="gemini",
+                    model_name=selected_model,
+                    fallback_used=False,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    estimated_cost_usd=call.estimated_cost(settings),
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                    prompt_version=settings.ai_prompt_version,
+                )
+        except (
+            httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError
+        ) as exc:
+            logger.warning(
+                "ai_gateway_provider_fallback",
+                extra={"provider": "gemini", "error_type": type(exc).__name__},
+            )
+
+    if provider == "openai_compatible" and settings.ai_gateway_base_url:
+        try:
+            request_headers = {
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            }
+            if "openrouter.ai" in settings.ai_gateway_base_url:
+                request_headers["HTTP-Referer"] = settings.public_app_url
+                request_headers["X-Title"] = "CAFFEA"
+            async with httpx.AsyncClient(timeout=settings.ai_request_timeout_seconds) as client:
+                call = ProviderCall("openai_compatible", selected_model)
                 if provider_calls is not None:
                     provider_calls.append(call)
                 resp = await client.post(
                     f"{settings.ai_gateway_base_url.rstrip('/')}/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {settings.ai_gateway_api_key.get_secret_value()}",
-                        "Content-Type": "application/json",
-                    },
+                    headers=request_headers,
                     json={
-                        "model": settings.ai_gateway_model,
+                        "model": selected_model,
                         "temperature": 0.2,
                         "messages": [
                             {"role": "system", "content": system_prompt},
@@ -537,7 +648,7 @@ async def synthesize_via_gateway(
                 return GatewaySynthesisResult(
                     content=f"{deterministic_text}\n\n{text_out.strip()}",
                     provider_name="openai_compatible",
-                    model_name=settings.ai_gateway_model,
+                    model_name=selected_model,
                     fallback_used=False,
                     input_tokens=in_tok,
                     output_tokens=out_tok,
@@ -550,7 +661,7 @@ async def synthesize_via_gateway(
         ) as exc:
             logger.warning(
                 "ai_gateway_provider_fallback",
-                extra={"provider": settings.ai_gateway_provider, "error_type": type(exc).__name__},
+                extra={"provider": provider, "error_type": type(exc).__name__},
             )
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -586,22 +697,17 @@ async def stream_via_gateway(
     provider_calls: list[ProviderCall] | None = None,
 ) -> AsyncGenerator[str | GatewaySynthesisResult, None]:
     """Yield visible response deltas followed by the complete, metered reply."""
-    api_key = settings.gemini_api_key or settings.ai_gateway_api_key
+    provider, api_key = _resolve_active_provider_and_key(settings)
     if (
-        settings.ai_gateway_provider != "gemini"
+        provider != "gemini"
         or api_key is None
         or req.security_flags
         or req.denied_permissions
         or not req.facts
         or _LOCAL_FIGURE_FACTS.intersection(req.facts)
     ):
-        local_settings = settings
-        if settings.ai_gateway_provider == "gemini":
-            local_settings = settings.model_copy(
-                update={"ai_gateway_provider": "deterministic_local"}
-            )
         result = await synthesize_via_gateway(
-            req, settings=local_settings, provider_calls=provider_calls
+            req, settings=settings, provider_calls=provider_calls
         )
         yield result.content
         yield result
@@ -611,7 +717,9 @@ async def stream_via_gateway(
     system_prompt, user_payload = _external_prompt(
         req, settings.ai_prompt_version, protect_money=True
     )
-    model = settings.gemini_model.removeprefix("models/")
+    model = _resolve_model_for_agent(
+        provider="gemini", agent_name=req.agent_name, settings=settings
+    )
     deltas: list[str] = []
     call = ProviderCall("gemini", model)
     finish_reason = None
@@ -628,7 +736,7 @@ async def stream_via_gateway(
                 f"{quote(model, safe='')}:streamGenerateContent",
                 params={"alt": "sse"},
                 headers={
-                    "x-goog-api-key": api_key.get_secret_value(),
+                    "x-goog-api-key": api_key,
                     "Accept": "text/event-stream",
                 },
                 json={

@@ -1052,6 +1052,23 @@ async def place_public_qr_order(
             details={"order_number": order.order_number, "total": str(order.total_amount)},
         )
 
+        from app.services.automation_service import emit_business_event
+
+        await emit_business_event(
+            db,
+            organization_id=qr.organization_id,
+            trigger_type="new_order",
+            idempotency_key=f"qr_order:{order.id.hex[:16]}",
+            trigger_payload={
+                "order_id": str(order.id),
+                "order_number": order.order_number,
+                "amount": str(order.total_amount),
+                "source": "qr_menu",
+                "severity": "info",
+            },
+            branch_id=qr.branch_id,
+        )
+
         return PublicOrderCreatedResponse(
             order_number=order.order_number,
             status=order.status,

@@ -1,0 +1,65 @@
+# CAFFÉA Local 24h Multi-Camera RTSP Simulation & Endurance Lab (0 $)
+# Official Project Author: Amine ADDAOU
+#
+# Spins up MediaMTX + 2 synthetic live RTSP streams (cam1 Entrance + cam2 Counter)
+# so the real non-root `caffea-edge` container can be stress-tested for 24h on any
+# Windows/Linux machine before connecting physical Hikvision/Dahua café cameras.
+#
+# Usage:
+#   docker compose -f edge/docker-compose.sim.yml up --build
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: caffea-sim-mediamtx
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8554:8554"
+
+  rtsp-cam-entrance:
+    image: jrottenberg/ffmpeg:6.1-alpine
+    container_name: caffea-sim-cam-entrance
+    restart: unless-stopped
+    depends_on:
+      - mediamtx
+    command:
+      - -re
+      - -f
+      - lavfi
+      - -i
+      - testsrc2=size=1280x720:rate=5
+      - -c:v
+      - libx264
+      - -preset
+      - ultrafast
+      - -tune
+      - zerolatency
+      - -f
+      - rtsp
+      - -rtsp_transport
+      - tcp
+      - rtsp://mediamtx:8554/cam1
+
+  rtsp-cam-counter:
+    image: jrottenberg/ffmpeg:6.1-alpine
+    container_name: caffea-sim-cam-counter
+    restart: unless-stopped
+    depends_on:
+      - mediamtx
+    command:
+      - -re
+      - -f
+      - lavfi
+      - -i
+      - testsrc2=size=1280x720:rate=5
+      - -c:v
+      - libx264
+      - -preset
+      - ultrafast
+      - -tune
+      - zerolatency
+      - -f
+      - rtsp
+      - -rtsp_transport
+      - tcp
+      - rtsp://mediamtx:8554/cam2

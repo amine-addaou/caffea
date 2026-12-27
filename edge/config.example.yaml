@@ -1,0 +1,73 @@
+{
+  "api_base_url": "https://caffea-ma.vercel.app/api/v1",
+  "edge_node_id": "edge-casablanca-01",
+  "sqlite_outbox_path": "/var/lib/caffea-edge/outbox.sqlite3",
+  "sync_interval_seconds": 5.0,
+  "heartbeat_interval_seconds": 60.0,
+  "software_version": "edge-worker-1.0.0",
+  "cameras": [
+    {
+      "camera_id": "cam-entrance-01",
+      "name": "Entrée & Salle Principale",
+      "rtsp_url": "${CAM_1_RTSP_URL}",
+      "edge_ingest_token": "${CAM_1_EDGE_TOKEN}",
+      "target_fps": 3.0,
+      "model_path": "/models/rtdetr-r18-apache2.onnx",
+      "model_class_profile": "coco",
+      "enabled_modules": [
+        "people_counting",
+        "occupancy_intelligence",
+        "counter_eye",
+        "smart_till_check"
+      ],
+      "privacy_masks": [
+        {
+          "mask_id": "public_street_window",
+          "reason": "Mask exterior public street outside café window (Law 09-08)",
+          "points": [
+            [0.0, 0.0],
+            [1.0, 0.0],
+            [1.0, 0.14],
+            [0.0, 0.14]
+          ]
+        }
+      ],
+      "zones": [
+        {
+          "zone_id": "z_seating_main",
+          "name": "Salle Principale",
+          "zone_type": "seating_area",
+          "capacity": 24,
+          "polygon": [
+            [0.05, 0.2],
+            [0.55, 0.2],
+            [0.55, 0.92],
+            [0.05, 0.92]
+          ]
+        },
+        {
+          "zone_id": "z_pickup",
+          "name": "Zone Retrait Comptoir",
+          "zone_type": "counter_pickup",
+          "polygon": [
+            [0.58, 0.2],
+            [0.95, 0.2],
+            [0.95, 0.58],
+            [0.58, 0.58]
+          ]
+        },
+        {
+          "zone_id": "z_till",
+          "name": "Zone Caisse",
+          "zone_type": "till_zone",
+          "polygon": [
+            [0.58, 0.62],
+            [0.95, 0.62],
+            [0.95, 0.95],
+            [0.58, 0.95]
+          ]
+        }
+      ]
+    }
+  ]
+}

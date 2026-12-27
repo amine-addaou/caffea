@@ -23,6 +23,7 @@ from app.models.identity import Session, User
 from app.models.tenant import (
     Branch,
     MembershipBranch,
+    Organization,
     OrganizationMembership,
     Role,
     RolePermission,
@@ -48,6 +49,7 @@ from app.security.passwords import verify_password
 from app.security.tokens import generate_opaque_token, hash_token, verify_totp_code
 from app.services.audit_service import record_audit_event
 from app.services.billing_service import enforce_employee_entitlement
+from app.services.email_service import send_employee_invitation_email
 
 
 def _ensure_branch_access(principal: AuthPrincipal, branch_id: uuid.UUID | None) -> None:
@@ -523,6 +525,20 @@ async def create_invitation(
             ip_address=principal.ip_address,
             user_agent=principal.user_agent,
             details={"email": inv.email, "role_slug": role.slug},
+        )
+
+        org_name_row = (
+            await db.execute(
+                select(Organization.name).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        await send_employee_invitation_email(
+            settings=settings,
+            to_email=inv.email,
+            role_name=role.name,
+            organization_name=str(org_name_row or "CAFFÉA"),
+            token=raw_token,
+            locale=settings.default_locale,
         )
 
         dev_token = raw_token if settings.app_env in ("development", "test") else None

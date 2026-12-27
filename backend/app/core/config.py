@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_URL_CREDENTIALS_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+:[^/\s@]+)@")
 
 AppEnvironment = Literal["development", "test", "preview", "staging", "production"]
 SupportedLocale = Literal["fr", "en", "ar", "ary"]
@@ -25,6 +28,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        populate_by_name=True,
     )
 
     app_env: AppEnvironment = "development"
@@ -69,31 +73,65 @@ class Settings(BaseSettings):
     default_currency: str = Field(default="MAD", min_length=3, max_length=3)
     default_timezone: str = "Africa/Casablanca"
 
-    # Transactional email delivery (optional — supports Resend HTTPS API or standard SMTP)
+    # Transactional email delivery (optional — supports Resend HTTPS API or standard SMTP).
+    # SMTP_* variables are the canonical names; Flask-Mail style MAIL_* names are accepted
+    # as aliases (MAIL_SERVER, MAIL_PORT, MAIL_USE_TLS, MAIL_USERNAME, MAIL_PASSWORD,
+    # MAIL_DEFAULT_SENDER) so existing provider credentials work without renaming.
     public_app_url: str = "https://caffea-ma.vercel.app"
     email_provider: Literal["auto", "disabled", "resend", "smtp"] = "auto"
-    email_from: str = "CAFFÉA <onboarding@resend.dev>"
+    email_from: str = Field(
+        default="CAFFÉA <onboarding@resend.dev>",
+        validation_alias=AliasChoices("EMAIL_FROM", "MAIL_DEFAULT_SENDER"),
+    )
     resend_api_key: SecretStr | None = None
-    smtp_host: str | None = None
-    smtp_port: int = Field(default=587, ge=1, le=65535)
-    smtp_username: str | None = None
-    smtp_password: SecretStr | None = None
-    smtp_use_tls: bool = True
+    smtp_host: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SMTP_HOST", "MAIL_SERVER"),
+    )
+    smtp_port: int = Field(
+        default=587,
+        ge=1,
+        le=65535,
+        validation_alias=AliasChoices("SMTP_PORT", "MAIL_PORT"),
+    )
+    smtp_username: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SMTP_USERNAME", "MAIL_USERNAME"),
+    )
+    smtp_password: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SMTP_PASSWORD", "MAIL_PASSWORD"),
+    )
+    smtp_use_tls: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("SMTP_USE_TLS", "MAIL_USE_TLS"),
+    )
     email_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+    email_reply_to: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("EMAIL_REPLY_TO", "MAIL_REPLY_TO"),
+    )
 
     # Provider-independent AI Gateway (zero external keys required in deterministic_local mode)
     ai_gateway_provider: Literal["deterministic_local", "openai_compatible", "gemini"] = (
         "deterministic_local"
     )
     ai_gateway_model: str = "aci-grounded-v1"
-    ai_gateway_api_key: SecretStr | None = None
+    ai_gateway_complex_model: str | None = None
+    ai_gateway_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"),
+    )
+    gemini_api_key: SecretStr | None = None
     ai_gateway_base_url: str | None = None
     ai_prompt_version: AIPromptVersion = "v1.1"
-    gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_input_usd_per_million: Decimal = Field(default=Decimal("0.30"), ge=0)
     gemini_output_usd_per_million: Decimal = Field(default=Decimal("2.50"), ge=0)
     ai_request_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+
+    # 24/7 Scheduled Automation Runner Secret (Vercel Schedules / QStash Authorization: Bearer)
+    cron_secret: SecretStr | None = None
 
     # Commercial payment provider credentials (optional & unconfigured by default)
     billing_webhook_secret: SecretStr | None = None
@@ -127,7 +165,19 @@ class Settings(BaseSettings):
             effective_db_url = self.app_runtime_database_url or self.database_url
             if "CHANGE_ME" in effective_db_url:
                 raise ValueError("DATABASE_URL contains placeholder credentials.")
+            if "CHANGE_ME" in self.valkey_url:
+                raise ValueError("VALKEY_URL contains placeholder credentials.")
+            if self.cron_secret is not None:
+                raw_cron = self.cron_secret.get_secret_value()
+                if "CHANGE_ME" in raw_cron or len(raw_cron) < 32:
+                    raise ValueError(
+                        "CRON_SECRET must be at least 32 characters without placeholders."
+                    )
         return self
+
+    def __repr__(self) -> str:
+        raw = super().__repr__()
+        return _URL_CREDENTIALS_RE.sub(r"\1[REDACTED]@", raw)
 
     @property
     def is_production(self) -> bool:
@@ -135,7 +185,7 @@ class Settings(BaseSettings):
 
     @property
     def expose_openapi(self) -> bool:
-        return self.app_env in ("development", "test", "preview")
+        return self.app_env in ("development", "test")
 
 
 @lru_cache(maxsize=1)

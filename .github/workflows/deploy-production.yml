@@ -1,0 +1,138 @@
+name: Deploy — Neon Migrations & Vercel Production (All Team Collaborators)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  quality-gate:
+    name: Quality & Security Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Block any committed .env or private key files
+        run: |
+          LEAKED=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.(pem|key|p12|jks|secret)$' | grep -Ev '(^|/)\.env(\.edge)?\.example$' || true)
+          if [ -n "$LEAKED" ]; then
+            echo "SECURITY FAILURE: Refusing to deploy repository containing tracked .env or key files:"
+            echo "$LEAKED"
+            exit 1
+          fi
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Backend & Edge lint, strict typing, SAST & unit tests
+        working-directory: backend
+        run: |
+          uv python install 3.12
+          uv sync --frozen || uv sync
+          uv run ruff check app tests migrations ../edge
+          PYTHONPATH=.. uv run mypy app tests ../edge
+          uv run bandit -c pyproject.toml -r app ../edge -q
+          PYTHONPATH=.. uv run pytest -q tests ../edge/tests
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Frontend checks (Vitest, TypeScript, ESLint)
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile || pnpm install
+          pnpm test
+          pnpm typecheck
+          pnpm lint
+
+  migrate-neon:
+    name: Apply Alembic Migrations on Neon PostgreSQL 18
+    needs: quality-gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check DATABASE_MIGRATION_URL secret
+        id: check_db
+        env:
+          DB_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+        run: |
+          if [ -n "$DB_URL" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Neon migration: DATABASE_MIGRATION_URL secret not configured."
+          fi
+
+      - name: Install uv
+        if: steps.check_db.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Run alembic upgrade head on Neon
+        if: steps.check_db.outputs.configured == 'true'
+        working-directory: backend
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+        run: |
+          uv python install 3.12
+          uv sync --frozen --no-dev || uv sync --no-dev
+          uv run alembic upgrade head
+
+  deploy-vercel:
+    name: Deploy Frontend + FastAPI + 24/7 Schedule to Vercel
+    needs: [quality-gate, migrate-neon]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check VERCEL_TOKEN secret
+        id: check_vercel
+        env:
+          TOK: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -n "$TOK" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Vercel deploy: add VERCEL_TOKEN in GitHub Actions Secrets to enable automatic deploys for all 5 collaborators."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.check_vercel.outputs.configured == 'true'
+        with:
+          node-version: 22
+
+      - name: Deploy production services to Vercel
+        if: steps.check_vercel.outputs.configured == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          npx --yes vercel@latest deploy --prod --yes
+
+      - name: Verify live production readiness (caffea-ma.vercel.app)
+        if: steps.check_vercel.outputs.configured == 'true'
+        run: |
+          sleep 5
+          curl -fsS https://caffea-ma.vercel.app/api/v1/health/ready
+          echo ""
+          curl -fsS -o /dev/null -w "GET /fr => HTTP %{http_code}\n" https://caffea-ma.vercel.app/fr

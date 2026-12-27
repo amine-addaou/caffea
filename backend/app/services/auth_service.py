@@ -81,45 +81,92 @@ async def register_owner(
             await db.execute(select(User).where(User.email == normalized_email))
         ).scalar_one_or_none()
         if existing is not None:
-            raise AppError(
-                code="email_already_registered",
-                title="Account Already Exists",
-                detail="An account with this email address already exists.",
-                status_code=409,
-            )
+            await apply_rls_context(db, user_id=existing.id)
+            has_membership = (
+                await db.execute(
+                    select(OrganizationMembership.id)
+                    .where(OrganizationMembership.user_id == existing.id)
+                    .limit(1)
+                )
+            ).scalar_one_or_none() is not None
 
-        user = User(
-            email=normalized_email,
-            full_name=payload.full_name,
-            phone_number=payload.phone_number,
-            password_hash=hash_password(payload.password),
-            preferred_ui_locale=payload.preferred_ui_locale,
-            preferred_ai_locale=payload.preferred_ai_locale,
-            country=payload.country,
-            timezone=payload.timezone,
-        )
-        db.add(user)
-        await db.flush()
+            if existing.email_verified_at is not None or has_membership or not existing.is_active:
+                raise AppError(
+                    code="email_already_registered",
+                    title="Account Already Exists",
+                    detail="An account with this email address already exists.",
+                    status_code=409,
+                )
 
-        db.add(
-            AuthToken(
-                user_id=user.id,
-                purpose="email_verification",
-                token_hash=token_digest,
-                expires_at=now + timedelta(minutes=60),
+            # Refresh abandoned unverified registration cleanly so user is never trapped
+            existing.full_name = payload.full_name
+            existing.phone_number = payload.phone_number
+            existing.password_hash = hash_password(payload.password)
+            existing.preferred_ui_locale = payload.preferred_ui_locale
+            existing.preferred_ai_locale = payload.preferred_ai_locale
+            existing.country = payload.country
+            existing.timezone = payload.timezone
+            await db.execute(
+                update(AuthToken)
+                .where(
+                    AuthToken.user_id == existing.id,
+                    AuthToken.purpose == "email_verification",
+                    AuthToken.used_at.is_(None),
+                )
+                .values(used_at=now)
             )
-        )
-        await record_audit_event(
-            db,
-            action="auth.register",
-            resource_type="user",
-            resource_id=str(user.id),
-            actor_user_id=user.id,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            details={"locale": payload.preferred_ui_locale, "country": payload.country},
-        )
-        user_id = user.id
+            db.add(
+                AuthToken(
+                    user_id=existing.id,
+                    purpose="email_verification",
+                    token_hash=token_digest,
+                    expires_at=now + timedelta(minutes=60),
+                )
+            )
+            await record_audit_event(
+                db,
+                action="auth.register_refreshed_unverified",
+                resource_type="user",
+                resource_id=str(existing.id),
+                actor_user_id=existing.id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                details={"locale": payload.preferred_ui_locale, "country": payload.country},
+            )
+            user_id = existing.id
+        else:
+            user = User(
+                email=normalized_email,
+                full_name=payload.full_name,
+                phone_number=payload.phone_number,
+                password_hash=hash_password(payload.password),
+                preferred_ui_locale=payload.preferred_ui_locale,
+                preferred_ai_locale=payload.preferred_ai_locale,
+                country=payload.country,
+                timezone=payload.timezone,
+            )
+            db.add(user)
+            await db.flush()
+
+            db.add(
+                AuthToken(
+                    user_id=user.id,
+                    purpose="email_verification",
+                    token_hash=token_digest,
+                    expires_at=now + timedelta(minutes=60),
+                )
+            )
+            await record_audit_event(
+                db,
+                action="auth.register",
+                resource_type="user",
+                resource_id=str(user.id),
+                actor_user_id=user.id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                details={"locale": payload.preferred_ui_locale, "country": payload.country},
+            )
+            user_id = user.id
 
     delivery_status = await send_verification_email(
         settings=settings,

@@ -1,0 +1,33 @@
+# CAFFÉA Local Café 24/7 Edge Deployment Stack
+# Official Project Author: Amine ADDAOU
+#
+# Run on a local café Mini-PC (Intel N100/N150) or NVIDIA Jetson:
+#   cp edge/config.example.yaml edge/config.json   # fill your zones & camera IDs
+#   docker compose -f edge/docker-compose.edge.yml up -d --build
+
+services:
+  caffea-edge:
+    build:
+      context: ..
+      dockerfile: edge/Dockerfile
+    container_name: caffea-edge-node
+    restart: always
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m
+    env_file:
+      - .env.edge
+    volumes:
+      - ./config.json:/etc/caffea-edge/config.json:ro
+      - ./models:/models:ro
+      - caffea_edge_outbox:/var/lib/caffea-edge
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  caffea_edge_outbox:

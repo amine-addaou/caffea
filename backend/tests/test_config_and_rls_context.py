@@ -51,22 +51,37 @@ def test_production_hides_openapi_docs() -> None:
     )
     assert prod.expose_openapi is False
     assert prod.is_production is True
+    assert "realpass" not in repr(prod)
+    assert "[REDACTED]@" in repr(prod)
+
+    preview = Settings(app_env="preview")
+    assert preview.expose_openapi is False
 
 
 def test_log_sanitizer_redacts_nested_secrets() -> None:
     payload = {
         "user": "owner@cafe.ma",
         "password": "secret-value",
-        "headers": {"Authorization": "Bearer abc", "X-Request-ID": "req-1"},
-        "nested": [{"api_key": "sk-123", "safe": "ok"}],
+        "headers": {
+            "Authorization": "Bearer abc",
+            "X-Vision-Edge-Token": "vis_secret_123",
+            "X-Request-ID": "req-1",
+        },
+        "nested": [
+            {"api_key": "sk-123", "safe": "ok"},
+            {"error": "failed connecting to postgresql+asyncpg://app_runtime:supersecret@db:5432/db"},
+        ],
     }
     cleaned = sanitize_log_payload(payload)
     assert cleaned["user"] == "owner@cafe.ma"
     assert cleaned["password"] == REDACTED
     assert cleaned["headers"]["Authorization"] == REDACTED
+    assert cleaned["headers"]["X-Vision-Edge-Token"] == REDACTED
     assert cleaned["headers"]["X-Request-ID"] == "req-1"
     assert cleaned["nested"][0]["api_key"] == REDACTED
     assert cleaned["nested"][0]["safe"] == "ok"
+    assert "supersecret" not in cleaned["nested"][1]["error"]
+    assert "[REDACTED]@" in cleaned["nested"][1]["error"]
 
 
 async def test_tenant_scoped_session_refuses_missing_org_id() -> None:

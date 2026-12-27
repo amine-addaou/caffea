@@ -66,6 +66,21 @@ export function OnboardingWizard() {
   const [address, setAddress] = React.useState("");
   const [equipment, setEquipment] =
     React.useState<EquipmentQuestionnairePayload>(DEFAULT_EQUIPMENT);
+  const [modules, setModules] = React.useState<Record<string, boolean>>({
+    digital_menu: true,
+    qr_ordering: true,
+    tables: true,
+    reservations: true,
+    inventory: true,
+    suppliers: true,
+    employees: true,
+    equipment_maintenance: true,
+    analytics: true,
+    ai_assistant: true,
+    automation_engine: true,
+    multi_branch: false,
+    smart_vision: false,
+  });
 
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -75,6 +90,14 @@ export function OnboardingWizard() {
     val: EquipmentChoice
   ) => {
     setEquipment((prev) => ({ ...prev, [key]: val }));
+    if (key === "cameras") {
+      setModules((prev) => ({ ...prev, smart_vision: val !== "none" }));
+    }
+  };
+
+  const toggleModule = (key: string) => {
+    if (key === "smart_vision" && equipment.cameras === "none") return;
+    setModules((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleFinish = async () => {
@@ -97,9 +120,9 @@ export function OnboardingWizard() {
       await completeOnboarding({
         equipment,
         desired_modules: {
-          smart_vision: equipment.cameras !== "none",
-          multi_branch: false,
-          automation_engine: true,
+          ...modules,
+          smart_vision: equipment.cameras !== "none" && Boolean(modules.smart_vision),
+          pos_connector: equipment.pos_system !== "none",
         },
       });
       router.push("/dashboard");
@@ -248,41 +271,103 @@ export function OnboardingWizard() {
             ) : null}
 
             {step === 3 ? (
-              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                {EQUIPMENT_KEYS.map((item) => (
-                  <div
-                    key={item.key}
-                    className="rounded-xl border border-border bg-background p-4 space-y-2.5"
-                  >
-                    <p className="text-sm font-semibold text-foreground">{item.label}</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { value: "none", label: t("equipmentNone") },
-                          { value: "basic", label: t("equipmentBasic") },
-                          { value: "connected", label: t("equipmentConnected") },
-                        ] as const
-                      ).map((opt) => {
-                        const selected = equipment[item.key] === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setEquipmentChoice(item.key, opt.value)}
-                            className={cn(
-                              "rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
-                              selected
-                                ? "bg-primary text-primary-foreground"
-                                : "border border-border bg-card text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                  {EQUIPMENT_KEYS.map((item) => (
+                    <div
+                      key={item.key}
+                      className="rounded-xl border border-border bg-background p-4 space-y-2.5"
+                    >
+                      <p className="text-sm font-semibold text-foreground">{item.label}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { value: "none", label: t("equipmentNone") },
+                            { value: "basic", label: t("equipmentBasic") },
+                            { value: "connected", label: t("equipmentConnected") },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = equipment[item.key] === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setEquipmentChoice(item.key, opt.value)}
+                              className={cn(
+                                "rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                                selected
+                                  ? "bg-primary text-primary-foreground"
+                                  : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
+                  ))}
+                </div>
+
+                <div className="rounded-xl border border-brass/30 bg-brass/5 p-4 space-y-3">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Modules &amp; Automatisations 24/7 adaptés à votre établissement
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Activez uniquement ce dont votre café dispose — chaque automatisation et
+                      assistant s&apos;adapte automatiquement à vos choix.
+                    </p>
                   </div>
-                ))}
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { key: "digital_menu", label: "Menu Digital" },
+                        { key: "qr_ordering", label: "Commandes QR" },
+                        { key: "tables", label: "Plan de Salle & Tables" },
+                        { key: "reservations", label: "Réservations" },
+                        { key: "inventory", label: "Stocks & Fournisseurs" },
+                        { key: "employees", label: "Équipe & Audit" },
+                        { key: "equipment_maintenance", label: "Maintenance Équipements" },
+                        { key: "ai_assistant", label: "Conseiller IA 24/7" },
+                        { key: "automation_engine", label: "Automatisations 24/7" },
+                        { key: "multi_branch", label: "Multi-branches" },
+                        {
+                          key: "smart_vision",
+                          label:
+                            equipment.cameras !== "none"
+                              ? "Smart Vision Caméras (Opt-in · CNDP)"
+                              : "Smart Vision (nécessite caméras)",
+                        },
+                      ] as const
+                    ).map((m) => {
+                      const disabled =
+                        m.key === "smart_vision" && equipment.cameras === "none";
+                      const active = !disabled && Boolean(modules[m.key]);
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => toggleModule(m.key)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all",
+                            disabled
+                              ? "border border-border bg-muted/40 text-muted-foreground/50 cursor-not-allowed"
+                              : active
+                                ? "border border-brass bg-brass/20 text-foreground cursor-pointer"
+                                : "border border-border bg-card text-muted-foreground hover:text-foreground cursor-pointer"
+                          )}
+                        >
+                          {active ? (
+                            <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                          ) : null}
+                          <span>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             ) : null}
 
@@ -295,20 +380,26 @@ export function OnboardingWizard() {
                       {cafeName || "Mon Café"} · {branchName} ({currency})
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Espace privé isolé et rôles d&apos;équipe configurés automatiquement.
+                      Espace privé isolé par RLS, rôles d&apos;équipe et automatisations 24/7
+                      provisionnés automatiquement selon votre matériel déclaré.
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
                   {[
-                    "Digital Menu & QR",
-                    "Tables & Reservations",
-                    "Inventory & Suppliers",
-                    "Employees & Audit",
-                    "Analytics & Advisor",
-                    equipment.pos_system !== "none" ? "POS Connector" : null,
-                    equipment.cameras !== "none" ? "Smart Vision (Opt-in · Law 09-08)" : null,
+                    modules.digital_menu ? "Menu Digital" : null,
+                    modules.qr_ordering ? "Commandes QR" : null,
+                    modules.tables ? "Plan de Salle" : null,
+                    modules.reservations ? "Réservations" : null,
+                    modules.inventory ? "Stocks & Fournisseurs" : null,
+                    modules.employees ? "Équipe & Audit" : null,
+                    modules.ai_assistant ? "Conseiller IA 24/7" : null,
+                    modules.automation_engine ? "Automatisations 24/7" : null,
+                    equipment.pos_system !== "none" ? "Connecteur POS" : null,
+                    equipment.cameras !== "none" && modules.smart_vision
+                      ? "Smart Vision 24/7 (Opt-in · Loi 09-08)"
+                      : "Mode Sans Caméra (0 matériel requis)",
                   ]
                     .filter((x): x is string => x !== null)
                     .map((mod) => (
