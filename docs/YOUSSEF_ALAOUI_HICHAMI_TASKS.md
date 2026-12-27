@@ -3,7 +3,7 @@
 **Collaborateur · Pôle Pilotage Cloud, Déploiement Production, Gouvernance Sécurité & Commercialisation**
 **Projet :** CAFFÉA — Auteur officiel : Amine ADDAOU
 **Source :** Notion — `07 · Répartition de l'Équipe & Tâches (5 Membres)` → page membre Youssef ALAOUI HICHAMI
-**URL live :** https://caffea-ma.vercel.app — **Dernière mise à jour :** 26/12/2026 (soir)
+**URL live :** https://caffea-ma.vercel.app — **Dernière mise à jour :** 27/12/2026
 
 ---
 
@@ -76,7 +76,7 @@
 - [x] **Fournisseur choisi : Brevo** (gratuit 300 e-mails/jour). Gmail abandonné après refus `534 5.7.9 WebLoginRequired`.
 - [x] **Identifiants Brevo opérationnels et testés** : `smtp-relay.brevo.com:587` + STARTTLS, login `caed7f001@smtp-brevo.com`, clé SMTP `xsmtpsib-…` ; envois réels `delivery_status=sent` vers `alaouihichamiyoussef@gmail.com` et `hichamiyoussefalaoui7@gmail.com`.
 - [x] **Expéditeur vérifié** : `Caffea <hichamiyoussefalaoui7@gmail.com>` confirmé dans Brevo → Senders.
-- [ ] **Ajouter les variables Brevo dans Infisical Cloud EU → projet `caffea-platform` → env `staging` + `prod` → dossier `/integrations`** (voir [`docs/TEAM_SECRETS_VAULT.md`](./TEAM_SECRETS_VAULT.md)) :
+- [x] **Variables Brevo actives en production (confirmé par Youssef — 27/12/2026)** : les e-mails transactionnels partent et arrivent. Variables utilisées (Vercel admin ou Infisical Cloud EU → `/integrations`) :
   ```
   EMAIL_PROVIDER=smtp
   SMTP_HOST=smtp-relay.brevo.com
@@ -87,8 +87,8 @@
   EMAIL_FROM=Caffea <hichamiyoussefalaoui7@gmail.com>
   ```
   (ou les équivalents `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USE_TLS`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`).
-- [ ] **Vérifier la synchronisation Infisical → Vercel Preview & Production** (mode non-destructif), puis redéployer.
-- [ ] **Valider un cycle complet en production** : `/fr/register` → réception de l'e-mail de vérification → saisie du code → compte activé.
+- [x] **Synchronisation / configuration Vercel Preview & Production** effectuée (e-mails reçus en production).
+- [x] **Cycle complet en production validé** : `/fr/register` → réception de l'e-mail de vérification Brevo → activation du compte (confirmé le 27/12/2026).
 
 > **Volume & délivrabilité (anti-spam) :** le service ajoute `Date`, `Message-ID`, `Reply-To`, `Auto-Submitted: auto-generated`, `X-Auto-Response-Suppress: All` et le multipart texte + HTML. Brevo gratuit = 300 e-mails/jour ; pour envoyer beaucoup et atterrir en boîte principale, authentifier un domaine (`caffea.ma` : SPF + DKIM + DMARC) puis passer à Resend / Amazon SES. Procédure complète : [`docs/EMAIL_DELIVERABILITY.md`](./EMAIL_DELIVERABILITY.md).
 
@@ -103,9 +103,15 @@
   ```
 - [x] **Modèle choisi** : `google/gemini-2.5-flash-lite` — ~0,10 $/M tokens entrée et ~0,40 $/M sortie, 1M contexte, multilingue. Alternatives testées : DeepSeek V4.1 Flash (0,02 $/0,10 $), Qwen4-35B-A3B (0,02 $/0,15 $), Mistral 5 Nano, toutes coupées par la limite de tokens en mode raisonnement.
 - [x] **Gateway** : en-têtes OpenRouter `HTTP-Referer` + `X-Title` dans `backend/app/ai/gateway.py` ; alias `OPENROUTER_API_KEY` accepté dans `backend/app/core/config.py`.
-- [ ] **Révoquer l'ancienne clé OpenRouter exposée** puis créer une nouvelle clé.
-- [ ] **Ajouter les variables `AI_GATEWAY_*` dans Infisical `/integrations`** (matrice vault : à la charge du pôle IA Abderrahmane, ou Youssef avec l'accord d'Amine) → sync Vercel Preview & Production.
-- [ ] Vérifier les réponses multilingues (`FR` / `EN` / `AR` / `Darija`) sur `/fr/assistant`.
+- [x] **Ancienne clé OpenRouter révoquée** : vérifié le 27/12/2026 — `GET https://openrouter.ai/api/v1/auth/key` retourne `401 {"error":{"message":"User not found.","code":401}}`. La clé locale morte déclenche le fallback `deterministic_local` (`fallback_used=true`, modèle `aci-grounded-fallback-v1`).
+- [ ] **Créer une nouvelle clé OpenRouter** (https://openrouter.ai/keys), la mettre dans le `.env` local **et** dans Infisical `/integrations` / Vercel (`AI_GATEWAY_API_KEY`, Sensitive), puis redéployer. Vérifier aussi le crédit disponible sur le compte OpenRouter.
+- [ ] **Tester le gateway réel** :
+  ```bash
+  cd caffea
+  uv run --project backend --frozen python scripts/test_ai_gateway.py
+  ```
+  Attendu : `openrouter_auth_status=200`, `provider_name=openai_compatible`, `model_name=google/gemini-2.5-flash-lite`, `fallback_used=False`, `status=ok external_ai_provider_active`.
+- [ ] **Vérifier en production** : sur `/fr/assistant`, le badge `provider_used` doit afficher `openai_compatible` (et non `deterministic_local`) ; `model_used=google/gemini-2.5-flash-lite`, `fallback_used=false`. Tester les réponses multilingues (`FR` / `EN` / `AR` / `Darija`).
 - [ ] Alternative gratuite : `GEMINI_API_KEY` sur https://aistudio.google.com/apikey (provider `gemini`).
 
 ### 3.3 Connecter Upstash Redis, Auto-Déploiement GitHub & Monitoring 24/7
@@ -138,10 +144,11 @@
 ## 5. Critères de validation (Definition of Done)
 
 - [x] `GET https://caffea-ma.vercel.app/api/v1/health/ready` → `200 OK` avec `rls_enforced=true` (vérifié le 26/12/2026) — reste à ajouter le monitoring UptimeRobot 24/7.
-- [ ] Inscription + e-mail réel Brevo + LLM vérifiés en production (local : [x] Brevo `sent` + sender vérifié ; [x] OpenRouter testé).
+- [x] Inscription + e-mail réel Brevo vérifiés en production (confirmé le 27/12/2026).
+- [ ] LLM réel vérifié en production (OpenRouter) — bloqué par la création d'une nouvelle clé OpenRouter (ancienne clé révoquée, confirmée `401 User not found`).
 - [ ] Exercice de restauration Neon Cloud validé et documenté (local PG18 : [x]).
 - [x] `.env` purgé de l'historique Git, gitignored, CI anti-`.env` + Gitleaks + Push Protection actifs.
-- [ ] Rotation des anciennes clés exposées effectuée (OpenRouter + Gmail App Password).
+- [ ] Rotation des anciennes clés exposées : OpenRouter [x] révoquée ; Gmail App Password [ ] à révoquer sur https://myaccount.google.com/apppasswords.
 
 ---
 
