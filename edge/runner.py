@@ -23,6 +23,7 @@ import httpx
 from edge.camera.stream import FrameSource, OpenCVRTSPFrameSource, SyntheticFrameSource
 from edge.config import EdgeCameraConfig, EdgeNodeConfig, load_edge_config
 from edge.monitoring.health import EdgeHealthMonitor
+from edge.monitoring.live_preview import EdgeLivePreviewHub
 from edge.processing.detector import (
     CAFFEA_FINETUNED_CLASS_MAP,
     COCO_CLASS_MAP,
@@ -85,6 +86,7 @@ def run_camera_cycle(
     dry_run: bool = False,
     max_frames: int = 0,
     http_client: httpx.Client | None = None,
+    preview_hub: EdgeLivePreviewHub | None = None,
 ) -> dict[str, Any]:
     """Execute one camera's complete 24/7 pipeline (capture -> analytics -> SQLite -> HTTPS)."""
     outbox_path = Path(node_cfg.sqlite_outbox_path)
@@ -114,6 +116,8 @@ def run_camera_cycle(
             break
 
         dets = detector.detect(frame)
+        if preview_hub is not None and frame.has_raw_buffer and frame.raw_buffer is not None:
+            preview_hub.update_frame(cam.camera_id, frame.raw_buffer, dets)
         emitted_now: list[dict[str, object]] = []
         if "occupancy_intelligence" in enabled:
             emitted_now.extend(analytics.analyze_occupancy(frame, dets))
@@ -182,6 +186,11 @@ def run_edge_node(
         signal.signal(signal.SIGTERM, _handle_stop)
         signal.signal(signal.SIGINT, _handle_stop)
 
+    preview_hub: EdgeLivePreviewHub | None = None
+    if not dry_run and max_frames == 0:
+        preview_hub = EdgeLivePreviewHub()
+        preview_hub.start_background(port=8765)
+
     def _worker(cam: EdgeCameraConfig) -> None:
         res = run_camera_cycle(
             node_cfg,
@@ -190,6 +199,7 @@ def run_edge_node(
             dry_run=dry_run,
             max_frames=max_frames,
             http_client=http_client,
+            preview_hub=preview_hub,
         )
         with lock:
             results.append(res)
@@ -199,6 +209,8 @@ def run_edge_node(
         t.start()
     for t in threads:
         t.join()
+    if preview_hub is not None:
+        preview_hub.stop()
     return results
 
 

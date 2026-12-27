@@ -7,7 +7,7 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: http://127.0.0.1:8765 http://localhost:8765",
   "font-src 'self' data:",
   "connect-src 'self' http://localhost:8000 http://127.0.0.1:8000 https:",
   "frame-ancestors 'none'",

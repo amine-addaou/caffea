@@ -217,7 +217,11 @@ export function CameraZoneBlueprintSvg({
     confidence: number;
   }>({ occupancy: 0, capacity: 24, queue: 0, waitSec: 0, tillInteractions: 0, confidence: 0.85 });
 
+  const isIpCamera = Boolean(camera.rtsp_host_masked);
   const [liveOn, setLiveOn] = React.useState(false);
+  const [edgePreviewOn, setEdgePreviewOn] = React.useState(false);
+  const [edgePreviewError, setEdgePreviewError] = React.useState(false);
+  const [edgeStreamNonce, setEdgeStreamNonce] = React.useState(0);
   const [darkCameraWarning, setDarkCameraWarning] = React.useState(false);
   const [uploadedMediaUrl, setUploadedMediaUrl] = React.useState<string | null>(null);
   const [uploadedMediaType, setUploadedMediaType] = React.useState<"video" | "image" | null>(null);
@@ -670,11 +674,33 @@ export function CameraZoneBlueprintSvg({
     }
   }, []);
 
+  // Auto-refresh dashboard KPIs every 10s while watching the live S21 / IP Edge stream
+  React.useEffect(() => {
+    if (!edgePreviewOn || !onTelemetrySent) return;
+    const t = window.setInterval(() => {
+      onTelemetrySent();
+    }, 10000);
+    return () => window.clearInterval(t);
+  }, [edgePreviewOn, onTelemetrySent]);
+
+  const handleToggleEdgePreview = () => {
+    if (edgePreviewOn) {
+      setEdgePreviewOn(false);
+      setEdgePreviewError(false);
+      return;
+    }
+    if (liveOn) stopLiveCamera();
+    setEdgePreviewError(false);
+    setEdgeStreamNonce((n) => n + 1);
+    setEdgePreviewOn(true);
+  };
+
   const handleToggleLiveCamera = async () => {
     if (liveOn) {
       stopLiveCamera();
       return;
     }
+    if (edgePreviewOn) setEdgePreviewOn(false);
     await startStream(selectedDeviceId || undefined);
   };
 
@@ -715,6 +741,29 @@ export function CameraZoneBlueprintSvg({
             onChange={handleSelectTestFile}
             className="hidden"
           />
+          {isIpCamera ? (
+            <button
+              type="button"
+              onClick={handleToggleEdgePreview}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+                edgePreviewOn
+                  ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+              }`}
+            >
+              {edgePreviewOn ? (
+                <>
+                  <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Arrêter l&apos;affichage S21 / IP</span>
+                </>
+              ) : (
+                <>
+                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Afficher la caméra S21 / IP en direct</span>
+                </>
+              )}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -725,22 +774,28 @@ export function CameraZoneBlueprintSvg({
           <button
             type="button"
             onClick={() => void handleToggleLiveCamera()}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
               liveOn
                 ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
-                : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+                : isIpCamera
+                  ? "border-border bg-card text-foreground hover:border-brass/60"
+                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
             }`}
           >
             {liveOn ? (
               <>
                 <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Arrêter l&apos;IA en direct</span>
+                <span>Arrêter la webcam</span>
               </>
             ) : (
               <>
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Lancer l&apos;IA en direct (0 installation)</span>
+                <span>
+                  {isIpCamera
+                    ? "Caméra de cet appareil"
+                    : "Lancer l'IA en direct (0 installation)"}
+                </span>
               </>
             )}
           </button>
@@ -769,7 +824,36 @@ export function CameraZoneBlueprintSvg({
         </p>
       ) : null}
 
+      {edgePreviewOn && edgePreviewError ? (
+        <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-2 text-xs text-terracotta">
+          Flux local S21 / IP indisponible sur <code>127.0.0.1:8765</code>. Vérifiez que le boîtier
+          local <code>caffea-edge-node</code> est démarré sur ce PC et que IP Webcam tourne sur
+          votre téléphone.
+        </p>
+      ) : null}
+
       <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner">
+        {edgePreviewOn ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`http://127.0.0.1:8765/live.mjpg?t=${edgeStreamNonce}`}
+              alt={`Flux direct S21 / IP de ${camera.name}`}
+              onLoad={() => setEdgePreviewError(false)}
+              onError={() => setEdgePreviewError(true)}
+              className="absolute inset-0 z-0 h-full w-full object-cover"
+            />
+            <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>FLUX DIRECT S21 / IP · IA RT-DETR ACTIVE (0 vidéo envoyée au cloud)</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
+                Mise à jour auto toutes les 10s
+              </span>
+            </div>
+          </>
+        ) : null}
         {/* Always mounted in DOM so srcObject binds reliably with zero race condition */}
         <video
           ref={videoRef}
@@ -881,7 +965,7 @@ export function CameraZoneBlueprintSvg({
               <g key={String(zObj.zone_id ?? idx)}>
                 <polygon
                   points={pts}
-                  fill={liveOn ? "rgba(0,0,0,0.06)" : colors.fill}
+                  fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
                   stroke={colors.stroke}
                   strokeWidth="1.5"
                 />
