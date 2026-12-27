@@ -11,6 +11,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import ipaddress
 import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
@@ -79,24 +80,44 @@ def _assert_branch_access(principal: AuthPrincipal, branch_id: uuid.UUID) -> Non
         raise ForbiddenError("You are not authorized to access this branch.")
 
 
+def _is_local_lan_host(hostname: str) -> bool:
+    host = hostname.strip().lower()
+    if host in {"localhost", "mediamtx"} or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
 def _validate_and_encrypt_rtsp(raw_url: str | None) -> tuple[str | None, str | None]:
-    """Validate RTSP/RTSPS URL, encrypt with Fernet, and return (encrypted, masked)."""
+    """Validate local RTSP/RTSPS or private-LAN HTTP(S) camera URL, encrypt, and mask."""
     if raw_url is None:
         return None, None
     cleaned = raw_url.strip()
     if not cleaned:
         return None, None
     parsed = urlparse(cleaned)
-    if parsed.scheme.lower() not in {"rtsp", "rtsps"} or not parsed.hostname:
+    scheme = parsed.scheme.lower()
+    hostname = parsed.hostname or ""
+    valid_rtsp = scheme in {"rtsp", "rtsps"} and bool(hostname)
+    valid_local_http = (
+        scheme in {"http", "https"} and bool(hostname) and _is_local_lan_host(hostname)
+    )
+    if not (valid_rtsp or valid_local_http):
         raise AppError(
             code="invalid_rtsp_url",
             title="Invalid Camera Stream URL",
-            detail="Only local rtsp:// or rtsps:// stream endpoints with a valid host are allowed.",
+            detail=(
+                "Only local rtsp://, rtsps://, or private-LAN http(s):// camera stream URLs "
+                "(e.g. 192.168.x.x) are allowed."
+            ),
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     port_suffix = f":{parsed.port}" if parsed.port else ""
     auth_prefix = "***@" if parsed.username or parsed.password else ""
-    masked = f"{parsed.scheme.lower()}://{auth_prefix}{parsed.hostname}{port_suffix}/***"
+    masked = f"{scheme}://{auth_prefix}{hostname}{port_suffix}/***"
     settings = get_settings()
     encrypted = encrypt_secret(cleaned, master_secret=settings.secret_key.get_secret_value())
     return encrypted, masked
@@ -231,7 +252,11 @@ async def get_vision_overview(
 async def list_cameras(principal: AuthPrincipal) -> list[CameraResponse]:
     assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        stmt = select(CameraDevice).order_by(CameraDevice.created_at.desc())
+        stmt = (
+            select(CameraDevice)
+            .where(CameraDevice.status != "disabled")
+            .order_by(CameraDevice.created_at.desc())
+        )
         if not principal.all_branches:
             stmt = stmt.where(CameraDevice.branch_id.in_(principal.allowed_branch_ids))
         rows = list((await db.execute(stmt)).scalars().all())
@@ -355,6 +380,58 @@ async def acknowledge_camera_cndp(
             },
         )
         return CameraResponse.model_validate(camera)
+
+
+async def delete_camera(
+    camera_id: uuid.UUID, *, principal: AuthPrincipal
+) -> dict[str, str]:
+    """Remove a camera cleanly: revoke edge token, hard-delete if unused, else soft-disable."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        cam_name = camera.name
+        branch_id = camera.branch_id
+
+        events_count = int(
+            (
+                await db.execute(
+                    select(func.count(VisionEvent.id)).where(VisionEvent.camera_id == camera.id)
+                )
+            ).scalar_one()
+        )
+        reviews_count = int(
+            (
+                await db.execute(
+                    select(func.count(VisionAlertReview.id)).where(
+                        VisionAlertReview.camera_id == camera.id
+                    )
+                )
+            ).scalar_one()
+        )
+
+        if events_count == 0 and reviews_count == 0:
+            await db.delete(camera)
+            mode = "deleted"
+        else:
+            # Preserve immutable audit history while revoking access & hiding from active UI
+            _, revoked_hash, revoked_prefix = _issue_edge_token()
+            camera.status = "disabled"
+            camera.ingest_token_hash = revoked_hash
+            camera.ingest_token_prefix = revoked_prefix
+            camera.last_heartbeat_at = None
+            mode = "archived"
+
+        await record_audit_event(
+            db,
+            action="vision.camera_removed",
+            resource_type="camera_device",
+            organization_id=principal.organization_id,
+            branch_id=branch_id,
+            actor_user_id=principal.user_id,
+            resource_id=str(camera_id),
+            details={"name": cam_name, "mode": mode},
+        )
+        return {"status": mode, "camera_id": str(camera_id)}
 
 
 async def update_camera(

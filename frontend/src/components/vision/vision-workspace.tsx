@@ -15,6 +15,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Users,
 } from "lucide-react";
 import {
@@ -44,6 +45,7 @@ import {
   ApiClientError,
   acknowledgeCameraCndp,
   decideVisionReview,
+  deleteVisionCamera,
   fetchAuthMe,
   fetchBranches,
   fetchVisionCameras,
@@ -75,7 +77,14 @@ const ALL_MODULES: ReadonlyArray<{ key: VisionModuleKey; label: string }> = [
   { key: "smart_till_check", label: "Contrôle caisse assisté" },
 ];
 
-type CameraBrandPreset = "hikvision" | "dahua" | "tapo" | "reolink" | "uniview" | "custom";
+type CameraBrandPreset =
+  | "hikvision"
+  | "dahua"
+  | "tapo"
+  | "reolink"
+  | "uniview"
+  | "ipwebcam"
+  | "custom";
 
 const CAMERA_BRAND_PRESETS: ReadonlyArray<{
   key: CameraBrandPreset;
@@ -111,6 +120,11 @@ const CAMERA_BRAND_PRESETS: ReadonlyArray<{
     label: "Uniview",
     buildUrl: (ip, u, p) =>
       `rtsp://${encodeURIComponent(u || "admin")}:${encodeURIComponent(p)}@${ip}:554/unicast/c1/s0/live`,
+  },
+  {
+    key: "ipwebcam",
+    label: "IP Webcam (Android)",
+    buildUrl: (ip) => `http://${ip}:8080/video`,
   },
   {
     key: "custom",
@@ -307,6 +321,22 @@ export function VisionWorkspace() {
       refresh();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Unable to update camera status.");
+    }
+  };
+
+  const handleDeleteCamera = async (camera: CameraDeviceData) => {
+    const ok = window.confirm(
+      `Supprimer la caméra « ${camera.name} » ? Sa clé d'accès sera immédiatement révoquée.`
+    );
+    if (!ok) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteVisionCamera(camera.id);
+      setNotice(`Caméra « ${camera.name} » supprimée avec succès.`);
+      refresh();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.detail : "Impossible de supprimer la caméra.");
     }
   };
 
@@ -586,8 +616,8 @@ export function VisionWorkspace() {
             </div>
 
             {tab === "cameras" ? (
-              <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <Card className="lg:col-span-5">
+              <section className="space-y-6">
+                <Card>
                   <CardHeader>
                     <CardTitle>{t("registerCamera")}</CardTitle>
                     <CardDescription>
@@ -596,24 +626,24 @@ export function VisionWorkspace() {
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={handleRegisterCamera} className="space-y-4">
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                          Établissement
-                        </label>
-                        <select
-                          value={camBranchId}
-                          onChange={(e) => setCamBranchId(e.target.value)}
-                          className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                        >
-                          {branches.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name} ({b.code})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                            Établissement
+                          </label>
+                          <select
+                            value={camBranchId}
+                            onChange={(e) => setCamBranchId(e.target.value)}
+                            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                          >
+                            {branches.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name} ({b.code})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <Input
                           label="Nom de la caméra"
                           required
@@ -630,7 +660,7 @@ export function VisionWorkspace() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-xs font-medium text-muted-foreground">
                             Zone surveillée
@@ -708,42 +738,50 @@ export function VisionWorkspace() {
                                   setCamRtsp("");
                                 }
                               }}
-                              placeholder="192.168.1.50"
+                              placeholder="192.168.0.169"
                             />
-                            <Input
-                              label="Identifiant"
-                              value={camUser}
-                              onChange={(e) => {
-                                const u = e.target.value;
-                                setCamUser(u);
-                                const preset = CAMERA_BRAND_PRESETS.find((p) => p.key === camBrand);
-                                if (preset && camIp.trim()) {
-                                  setCamRtsp(preset.buildUrl(camIp.trim(), u, camPass));
-                                }
-                              }}
-                              placeholder="admin"
-                            />
-                            <Input
-                              label="Mot de passe"
-                              type="password"
-                              value={camPass}
-                              onChange={(e) => {
-                                const p = e.target.value;
-                                setCamPass(p);
-                                const preset = CAMERA_BRAND_PRESETS.find((b) => b.key === camBrand);
-                                if (preset && camIp.trim()) {
-                                  setCamRtsp(preset.buildUrl(camIp.trim(), camUser, p));
-                                }
-                              }}
-                              placeholder="••••••"
-                            />
+                            {camBrand !== "ipwebcam" ? (
+                              <>
+                                <Input
+                                  label="Identifiant"
+                                  value={camUser}
+                                  onChange={(e) => {
+                                    const u = e.target.value;
+                                    setCamUser(u);
+                                    const preset = CAMERA_BRAND_PRESETS.find(
+                                      (p) => p.key === camBrand
+                                    );
+                                    if (preset && camIp.trim()) {
+                                      setCamRtsp(preset.buildUrl(camIp.trim(), u, camPass));
+                                    }
+                                  }}
+                                  placeholder="admin"
+                                />
+                                <Input
+                                  label="Mot de passe"
+                                  type="password"
+                                  value={camPass}
+                                  onChange={(e) => {
+                                    const p = e.target.value;
+                                    setCamPass(p);
+                                    const preset = CAMERA_BRAND_PRESETS.find(
+                                      (b) => b.key === camBrand
+                                    );
+                                    if (preset && camIp.trim()) {
+                                      setCamRtsp(preset.buildUrl(camIp.trim(), camUser, p));
+                                    }
+                                  }}
+                                  placeholder="••••••"
+                                />
+                              </>
+                            ) : null}
                           </div>
                         ) : (
                           <Input
-                            label="Lien vidéo local (optionnel, chiffré)"
+                            label="Lien vidéo local (RTSP ou HTTP local, chiffré)"
                             value={camRtsp}
                             onChange={(e) => setCamRtsp(e.target.value)}
-                            placeholder="rtsp://user:pass@192.168.1.50:554/stream1"
+                            placeholder="http://192.168.0.169:8080/video ou rtsp://..."
                           />
                         )}
                       </div>
@@ -788,30 +826,47 @@ export function VisionWorkspace() {
                         </span>
                       </label>
 
-                      <Button type="submit" variant="primary" className="w-full btn-sheen">
+                      <Button type="submit" variant="primary" className="w-full sm:w-auto btn-sheen">
                         {t("registerCamera")}
                       </Button>
                     </form>
                   </CardContent>
                 </Card>
 
-                <Card className="lg:col-span-7">
+                {/* Stacked Full-Width Camera List: Active Cameras First, One Below Another */}
+                <Card>
                   <CardHeader>
-                    <CardTitle>Caméras connectées ({cameras.length})</CardTitle>
+                    <CardTitle>
+                      Caméras du café ({cameras.filter((c) => c.status === "active").length} active
+                      {cameras.filter((c) => c.status === "active").length > 1 ? "s" : ""} ·{" "}
+                      {cameras.length} au total)
+                    </CardTitle>
                     <CardDescription>
-                      Cliquez sur « Installer (1 clic) » pour relier une caméra à votre PC ou boîtier café sans aucune manipulation technique.
+                      Les caméras actives apparaissent en premier, organisées une au-dessous de l&apos;autre avec leur affichage vidéo en direct.
                     </CardDescription>
                   </CardHeader>
-                  <CardContent className="space-y-4">
+                  <CardContent className="space-y-5">
                     {cameras.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                         Aucune caméra ajoutée. Votre café fonctionne à 100 % sans matériel vidéo.
                       </p>
                     ) : (
-                      cameras.map((cam) => (
+                      [...cameras]
+                        .sort((a, b) =>
+                          a.status === "active" && b.status !== "active"
+                            ? -1
+                            : b.status === "active" && a.status !== "active"
+                              ? 1
+                              : 0
+                        )
+                        .map((cam) => (
                         <div
                           key={cam.id}
-                          className="space-y-3 rounded-2xl border border-border bg-background/90 p-4 transition-all hover:border-brass/50 hover:shadow-sm"
+                          className={`space-y-4 rounded-2xl border p-5 transition-all hover:shadow-md ${
+                            cam.status === "active"
+                              ? "border-sage/50 bg-background/95 shadow-xs"
+                              : "border-border bg-background/80"
+                          }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
@@ -928,6 +983,15 @@ export function VisionWorkspace() {
                             >
                               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Affiche CNDP</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              type="button"
+                              onClick={() => void handleDeleteCamera(cam)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Supprimer</span>
                             </Button>
                           </div>
                         </div>

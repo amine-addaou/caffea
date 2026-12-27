@@ -2490,6 +2490,11 @@ export const rotateCameraEdgeToken = (cameraId: string) =>
     method: "POST",
   });
 
+export const deleteVisionCamera = (cameraId: string) =>
+  apiRequest<{ status: string; camera_id: string }>(`/vision/cameras/${cameraId}`, {
+    method: "DELETE",
+  });
+
 export const fetchVisionEvents = (
   params?: { event_type?: string; limit?: number },
   signal?: AbortSignal

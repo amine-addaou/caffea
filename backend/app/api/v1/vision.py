@@ -72,6 +72,14 @@ async def acknowledge_camera_cndp(
     return await svc.acknowledge_camera_cndp(camera_id, payload, principal=principal)
 
 
+@router.delete("/cameras/{camera_id}")
+async def delete_camera(
+    camera_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> dict[str, str]:
+    return await svc.delete_camera(camera_id, principal=principal)
+
+
 @router.post(
     "/cameras/{camera_id}/rotate-token",
     response_model=CameraWithIngestTokenResponse,
