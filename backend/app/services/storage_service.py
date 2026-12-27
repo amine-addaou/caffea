@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -35,6 +36,7 @@ _EXTENSIONS = {
     "application/pdf": ".pdf",
 }
 _OBJECT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_S3_KEY_PREFIX = "s3/"
 PRIVATE_CACHE_CONTROL = "private, no-store"
 
 
@@ -62,10 +64,19 @@ def _r2_client(settings: Settings) -> tuple[S3Client, str]:
     secret_key = settings.r2_secret_access_key
     if not (settings.r2_is_configured and account_id and bucket and access_key and secret_key):
         raise _storage_unavailable()
-    client = boto3.session.Session().client(
+    client = _make_s3_client(
+        f"https://{account_id.lower()}.r2.cloudflarestorage.com", "auto", access_key, secret_key
+    )
+    return client, bucket
+
+
+def _make_s3_client(
+    endpoint: str, region: str, access_key: SecretStr, secret_key: SecretStr
+) -> S3Client:
+    return boto3.session.Session().client(
         "s3",
-        endpoint_url=f"https://{account_id.lower()}.r2.cloudflarestorage.com",
-        region_name="auto",
+        endpoint_url=endpoint,
+        region_name=region,
         aws_access_key_id=access_key.get_secret_value().strip(),
         aws_secret_access_key=secret_key.get_secret_value().strip(),
         config=Config(
@@ -78,14 +89,29 @@ def _r2_client(settings: Settings) -> tuple[S3Client, str]:
             response_checksum_validation="when_required",
         ),
     )
-    return client, bucket
 
 
-def _upload_to_r2(
+def _object_store_client(settings: Settings, key: str) -> tuple[S3Client, str]:
+    if not key.startswith(_S3_KEY_PREFIX):
+        return _r2_client(settings)
+    if not settings.s3_is_configured:
+        raise _storage_unavailable()
+    return (
+        _make_s3_client(
+            settings.s3_endpoint_url,
+            settings.s3_region,
+            settings.s3_access_key_id,
+            settings.s3_secret_access_key,
+        ),
+        settings.s3_bucket_name,
+    )
+
+
+def _upload_to_object_store(
     settings: Settings, key: str, data: bytes, upload: ValidatedUpload, category: FileCategory
 ) -> None:
     try:
-        client, bucket = _r2_client(settings)
+        client, bucket = _object_store_client(settings, key)
         disposition = (
             f'attachment; filename="{upload.sanitized_filename}"'
             if category == "supplier_invoice"
@@ -115,8 +141,12 @@ async def store_private_upload(
     """Persist a validated upload and its tenant-scoped metadata."""
     settings = get_settings()
     object_name = f"{uuid.uuid4()}{upload.extension}"
-    use_r2 = settings.private_storage_backend == "r2"
-    tenant_prefix = f"org_{organization_id}" if use_r2 else f"org/{organization_id}"
+    backend = settings.private_storage_backend
+    tenant_prefix = {
+        "local": f"org/{organization_id}",
+        "r2": f"org_{organization_id}",
+        "s3": f"{_S3_KEY_PREFIX}org_{organization_id}",
+    }[backend]
     key = f"{tenant_prefix}/{category}/{object_name}"
     metadata = FileMetadata(
         organization_id=organization_id,
@@ -130,8 +160,8 @@ async def store_private_upload(
     )
     db.add(metadata)
     await db.flush()
-    if use_r2:
-        await run_in_threadpool(_upload_to_r2, settings, key, data, upload, category)
+    if backend in {"r2", "s3"}:
+        await run_in_threadpool(_upload_to_object_store, settings, key, data, upload, category)
     else:
         try:
             await run_in_threadpool(write_private_object, key, data)
@@ -142,7 +172,7 @@ async def store_private_upload(
 
 def _sign_download(settings: Settings, key: str) -> str | None:
     try:
-        client, bucket = _r2_client(settings)
+        client, bucket = _object_store_client(settings, key)
         client.head_object(Bucket=bucket, Key=key)
         return client.generate_presigned_url(
             "get_object",
@@ -178,14 +208,14 @@ async def resolve_private_download(
         if category == "supplier_invoice"
         else None
     )
-    for prefix in (cloud_prefix, local_prefix):
+    for prefix in (cloud_prefix, f"{_S3_KEY_PREFIX}{cloud_prefix}", local_prefix):
         if key.startswith(prefix):
             object_name = key[len(prefix) :]
             if not object_name.endswith(extension) or not _OBJECT_ID.fullmatch(
                 object_name.removesuffix(extension)
             ):
                 return None
-            if prefix == cloud_prefix:
+            if prefix != local_prefix:
                 url = await run_in_threadpool(_sign_download, get_settings(), key)
                 if url is None:
                     return None

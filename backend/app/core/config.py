@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -59,12 +60,17 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
 
     # Private binaries. The local backend keeps existing development installations usable.
-    private_storage_backend: Literal["local", "r2"] = "local"
+    private_storage_backend: Literal["local", "r2", "s3"] = "local"
     r2_account_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{32}$")
     r2_bucket_name: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
     r2_access_key_id: SecretStr | None = None
     r2_secret_access_key: SecretStr | None = None
     r2_signed_url_ttl_seconds: int = Field(default=300, ge=300, le=600)
+    s3_endpoint_url: str = ""
+    s3_region: str = "us-east-1"
+    s3_bucket_name: str = ""
+    s3_access_key_id: SecretStr = Field(default=SecretStr(""))
+    s3_secret_access_key: SecretStr = Field(default=SecretStr(""))
 
     # Perimeter allowlists
     backend_cors_origins: list[str] = Field(
@@ -175,6 +181,10 @@ class Settings(BaseSettings):
     def _enforce_production_security_invariants(self) -> Settings:
         if self.private_storage_backend == "r2" and not self.r2_is_configured:
             raise ValueError("The R2 storage backend requires the account, bucket and credentials.")
+        if self.private_storage_backend == "s3" and not self.s3_is_configured:
+            raise ValueError(
+                "The S3 storage backend requires a valid endpoint, region, bucket and credentials."
+            )
         if self.app_env in ("staging", "production"):
             raw_secret = self.secret_key.get_secret_value()
             if "CHANGE_ME" in raw_secret or len(raw_secret) < 32:
@@ -212,6 +222,30 @@ class Settings(BaseSettings):
             and self.r2_access_key_id.get_secret_value().strip()
             and self.r2_secret_access_key
             and self.r2_secret_access_key.get_secret_value().strip()
+        )
+
+    @property
+    def s3_is_configured(self) -> bool:
+        try:
+            endpoint = urlsplit(self.s3_endpoint_url)
+            port = endpoint.port
+        except ValueError:
+            return False
+        secure_endpoint = endpoint.scheme == "https" or (
+            endpoint.scheme == "http" and endpoint.hostname in {"localhost", "127.0.0.1", "::1"}
+        )
+        return bool(
+            secure_endpoint
+            and endpoint.hostname
+            and port != 0
+            and endpoint.username is None
+            and endpoint.password is None
+            and endpoint.path in {"", "/"}
+            and not any(char.isspace() or char in "?#\\" for char in self.s3_endpoint_url)
+            and self.s3_region.strip()
+            and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", self.s3_bucket_name)
+            and self.s3_access_key_id.get_secret_value().strip()
+            and self.s3_secret_access_key.get_secret_value().strip()
         )
 
     @property
