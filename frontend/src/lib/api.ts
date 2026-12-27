@@ -177,14 +177,15 @@ function readCsrfCookie(): string | null {
   return match ? decodeURIComponent(match.slice("aci_csrf=".length)) : null;
 }
 
-async function apiRequest<T>(
+async function fetchApiResponse(
   path: string,
-  options: RequestInit = {}
-): Promise<T> {
+  options: RequestInit,
+  accept: string
+): Promise<Response> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
-  headers.set("Accept", "application/json");
-  if (options.body && !headers.has("Content-Type")) {
+  headers.set("Accept", accept);
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
@@ -212,6 +213,11 @@ async function apiRequest<T>(
     throw new ApiClientError(response.status, problem);
   }
 
+  return response;
+}
+
+async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetchApiResponse(path, options, "application/json");
   return (await response.json()) as T;
 }
 
@@ -1248,17 +1254,52 @@ export const confirmPurchaseOrderManually = (poId: string) =>
     method: "POST",
   });
 
+export interface PurchaseOrderReceiptLine {
+  purchase_order_item_id: string;
+  quantity_received_now: string;
+  quantity_received_before?: string;
+}
+
 export const receivePurchaseOrderGoods = (
   poId: string,
   payload: {
     notes?: string;
-    items: Array<{ purchase_order_item_id: string; quantity_received_now: string }>;
+    invoice_reviewed?: true;
+    items: PurchaseOrderReceiptLine[];
   }
 ) =>
   apiRequest<PurchaseOrderData>(`/purchase-orders/${poId}/receive`, {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export interface SupplierInvoiceExtractionData {
+  supplier_name: string | null;
+  invoice_number: string | null;
+  date: string | null;
+  confidence: number;
+  requires_human_review: true;
+  purchase_order_id: string | null;
+  supplier_matches_purchase_order: boolean | null;
+  items: Array<{
+    name: string | null;
+    quantity: string | null;
+    unit: string | null;
+    unit_price: string | null;
+  }>;
+  receipt_draft: PurchaseOrderReceiptLine[];
+}
+
+export function extractSupplierInvoice(file: File, poId: string, signal?: AbortSignal) {
+  const body = new FormData();
+  body.set("file", file);
+  const query = new URLSearchParams({ purchase_order_id: poId });
+  return apiRequest<SupplierInvoiceExtractionData>(`/inventory/invoices/extract?${query}`, {
+    method: "POST",
+    body,
+    signal,
+  });
+}
 
 export const fetchDeliveries = (signal?: AbortSignal) =>
   apiRequest<DeliveryData[]>("/deliveries", { signal });
@@ -1916,18 +1957,70 @@ export const fetchAIConversationDetail = (conversationId: string, signal?: Abort
 export const fetchAIUsageSummary = (signal?: AbortSignal) =>
   apiRequest<AIUsageSummaryData>("/ai/usage", { signal });
 
-export const askAIAssistant = (payload: {
+interface AIAssistantAskPayload {
   message: string;
   conversation_id?: string | null;
   branch_id?: string | null;
   preferred_agent?: string | null;
   response_locale?: "fr" | "en" | "ar" | "ary";
   period_preset?: "today" | "7d" | "30d";
-}) =>
+}
+
+export const askAIAssistant = (payload: AIAssistantAskPayload) =>
   apiRequest<AIAssistantAskResponseData>("/ai/assistant/ask", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export async function streamAIAssistant(
+  payload: AIAssistantAskPayload,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal
+): Promise<AIAssistantAskResponseData> {
+  const response = await fetchApiResponse(
+    "/ai/assistant/ask/stream",
+    { method: "POST", body: JSON.stringify(payload), signal },
+    "text/event-stream"
+  );
+  if (!response.body || !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+    throw new Error("Expected an assistant event stream.");
+  }
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("Assistant stream ended before completion.");
+      buffer += value;
+
+      let boundary = /\r?\n\r?\n/.exec(buffer);
+      while (boundary) {
+        const event = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const [eventLine, dataLine] = event.split(/\r?\n/, 2);
+        if (dataLine?.startsWith("data: ")) {
+          const data = dataLine.slice("data: ".length);
+          if (eventLine === "event: complete") {
+            return JSON.parse(data) as AIAssistantAskResponseData;
+          }
+          if (eventLine === "event: error") {
+            const problem = JSON.parse(data) as ApiProblemError;
+            throw new ApiClientError(problem.status ?? 500, problem);
+          }
+          if (eventLine === "event: delta") {
+            onDelta((JSON.parse(data) as { text: string }).text);
+          }
+        }
+        boundary = /\r?\n\r?\n/.exec(buffer);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Phase 9 — Controlled Idempotent Automations & Multi-Channel Notifications

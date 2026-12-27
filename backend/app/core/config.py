@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -10,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnvironment = Literal["development", "test", "preview", "staging", "production"]
 SupportedLocale = Literal["fr", "en", "ar", "ary"]
+AIPromptVersion = Literal["v1.0", "v1.1"]
 
 SUPPORTED_LOCALES: tuple[SupportedLocale, ...] = ("fr", "en", "ar", "ary")
 RTL_LOCALES: frozenset[str] = frozenset({"ar", "ary"})
@@ -86,7 +88,11 @@ class Settings(BaseSettings):
     ai_gateway_model: str = "aci-grounded-v1"
     ai_gateway_api_key: SecretStr | None = None
     ai_gateway_base_url: str | None = None
-    ai_monthly_org_quota: int = Field(default=500, ge=1, le=100000)
+    ai_prompt_version: AIPromptVersion = "v1.1"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_input_usd_per_million: Decimal = Field(default=Decimal("0.30"), ge=0)
+    gemini_output_usd_per_million: Decimal = Field(default=Decimal("2.50"), ge=0)
     ai_request_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
 
     # Commercial payment provider credentials (optional & unconfigured by default)

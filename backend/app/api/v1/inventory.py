@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncGenerator
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
+from starlette.datastructures import UploadFile as ParsedUploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.requests import ClientDisconnect
 
 from app.api.dependencies import (
     AuthPrincipal,
@@ -12,6 +16,7 @@ from app.api.dependencies import (
     require_permission,
 )
 from app.core.config import Settings, get_settings
+from app.core.errors import AppError
 from app.schemas.phase5 import (
     BranchStockTransferRequest,
     DeliveryCreateOrUpdateRequest,
@@ -31,6 +36,7 @@ from app.schemas.phase5 import (
     SupplierCatalogueUpdateRequest,
     SupplierCreateRequest,
     SupplierInvoiceCreateRequest,
+    SupplierInvoiceExtractionResponse,
     SupplierInvoiceResponse,
     SupplierInvoiceStatusUpdateRequest,
     SupplierMessageCreateRequest,
@@ -43,9 +49,64 @@ from app.schemas.phase5 import (
     SupplierResponse,
     SupplierUpdateRequest,
 )
-from app.services import inventory_service, supplier_portal_service
+from app.security.file_storage import (
+    INVOICE_OCR_ROUTE,
+    MAX_INVOICE_DOCUMENT_BYTES,
+    MAX_INVOICE_OCR_REQUEST_BYTES,
+)
+from app.services import inventory_service, invoice_ocr_service, supplier_portal_service
 
 router = APIRouter(tags=["inventory_suppliers_procurement"])
+
+
+class _InvoiceUploadTooLarge(MultiPartException):
+    pass
+
+
+async def _invoice_upload_stream(request: Request) -> AsyncGenerator[bytes, None]:
+    received = 0
+    try:
+        async for chunk in request.stream():
+            received += len(chunk)
+            if received > MAX_INVOICE_OCR_REQUEST_BYTES:
+                raise _InvoiceUploadTooLarge("Invoice upload exceeds the request limit.")
+            yield chunk
+    except ClientDisconnect as exc:
+        raise MultiPartException("Invoice upload was interrupted.") from exc
+
+
+async def _read_invoice_upload(request: Request) -> tuple[bytes, str | None]:
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if content_type != "multipart/form-data":
+        raise AppError(
+            code="invoice_multipart_required", title="Invoice Upload Required",
+            detail="Upload the invoice as the multipart file field.", status_code=415,
+        )
+    try:
+        form = await MultiPartParser(
+            request.headers, _invoice_upload_stream(request), max_files=1, max_fields=0
+        ).parse()
+    except _InvoiceUploadTooLarge as exc:
+        raise AppError(
+            code="file_too_large", title="File Too Large",
+            detail="Invoice document must not exceed 5 MB.", status_code=413,
+        ) from exc
+    except MultiPartException as exc:
+        raise AppError(
+            code="invalid_invoice_upload", title="Invalid Invoice Upload",
+            detail="Send exactly one complete invoice file.", status_code=422,
+        ) from exc
+
+    try:
+        file = form.get("file")
+        if not isinstance(file, ParsedUploadFile):
+            raise AppError(
+                code="invoice_file_required", title="Invoice File Required",
+                detail="The multipart upload must include a file field.", status_code=422,
+            )
+        return await file.read(MAX_INVOICE_DOCUMENT_BYTES + 1), file.content_type
+    finally:
+        await form.close()
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +396,26 @@ async def list_supplier_invoices_cafe(
     principal: AuthPrincipal = Depends(require_permission("inventory.read")),
 ) -> list[SupplierInvoiceResponse]:
     return await inventory_service.list_supplier_invoices_cafe(principal, supplier_id=supplier_id)
+
+
+@router.post(
+    INVOICE_OCR_ROUTE,
+    response_model=SupplierInvoiceExtractionResponse,
+    openapi_extra={"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+        "type": "object", "required": ["file"],
+        "properties": {"file": {"type": "string", "format": "binary"}},
+    }}}}},
+)
+async def extract_supplier_invoice(
+    request: Request,
+    purchase_order_id: uuid.UUID | None = Query(default=None),
+    principal: AuthPrincipal = Depends(require_permission("inventory.update")),
+    settings: Settings = Depends(get_settings),
+) -> SupplierInvoiceExtractionResponse:
+    data, mime_type = await _read_invoice_upload(request)
+    return await invoice_ocr_service.extract_supplier_invoice(
+        data, mime_type, purchase_order_id, principal=principal, settings=settings
+    )
 
 
 @router.post(

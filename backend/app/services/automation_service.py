@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -123,7 +124,7 @@ async def _recipient_authorized_for_confidential(
     return bool(perms & {"reports.financial.read", "org.settings.manage"})
 
 
-async def _create_notification_row(
+async def create_notification_row(
     db: AsyncSession,
     *,
     organization_id: uuid.UUID,
@@ -132,8 +133,8 @@ async def _create_notification_row(
     category: str,
     severity: str,
     channel: str,
-    title: str,
-    body: str,
+    title: str | Mapping[str, str],
+    body: str | Mapping[str, str],
     is_confidential: bool,
     resource_route: str | None,
 ) -> Notification:
@@ -162,6 +163,8 @@ async def _create_notification_row(
         # external provider credentials and must never pretend live external delivery without them.
         delivery_status = "queued_external_unconfigured"
 
+    title_text = title if isinstance(title, str) else title.get(pref.language, title["en"])
+    body_text = body if isinstance(body, str) else body.get(pref.language, body["en"])
     notif = Notification(
         organization_id=organization_id,
         branch_id=branch_id,
@@ -170,8 +173,8 @@ async def _create_notification_row(
         severity=severity,
         channel=channel,
         delivery_status=delivery_status,
-        title=title.strip()[:180],
-        body=body.strip()[:2000],
+        title=title_text.strip()[:180],
+        body=body_text.strip()[:2000],
         locale=pref.language,
         is_confidential=is_confidential,
         resource_route=resource_route,
@@ -214,7 +217,7 @@ async def _execute_workflow_action(
             )
         )
         for uid in owner_ids:
-            row = await _create_notification_row(
+            row = await create_notification_row(
                 db,
                 organization_id=principal.organization_id,
                 recipient_user_id=uid,
@@ -279,7 +282,7 @@ async def _execute_workflow_action(
         return {"action": "generate_report", "report_id": str(rep.id)}
 
     # draft_purchase_order: creates a high-priority approval notification linking to Inventory
-    notif = await _create_notification_row(
+    notif = await create_notification_row(
         db,
         organization_id=principal.organization_id,
         recipient_user_id=principal.user_id,
@@ -636,7 +639,7 @@ async def dispatch_notification(
             raise ForbiddenError(
                 "Notifications cannot be dispatched to external or inactive users."
             )
-        row = await _create_notification_row(
+        row = await create_notification_row(
             db,
             organization_id=principal.organization_id,
             recipient_user_id=recipient_id,

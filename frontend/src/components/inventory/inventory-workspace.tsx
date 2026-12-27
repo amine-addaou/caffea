@@ -32,6 +32,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { InvoiceReceiptDraft } from "@/components/inventory/invoice-receipt-draft";
 import {
   ApiClientError,
   confirmPurchaseOrderManually,
@@ -1138,6 +1139,9 @@ export function InventoryWorkspace() {
                       ) : (
                         purchaseOrders.map((po) => {
                           const deliv = deliveries.find((d) => d.purchase_order_id === po.id);
+                          const canDraftReceipt = canUpdateInventory && [
+                            "approved", "sent_to_supplier", "supplier_confirmed", "in_transit", "partially_received",
+                          ].includes(po.status);
                           return (
                             <div
                               key={po.id}
@@ -1236,6 +1240,12 @@ export function InventoryWorkspace() {
                                     </Button>
                                   )}
                               </div>
+                              {canDraftReceipt && (
+                                <InvoiceReceiptDraft order={po} onReceived={(receipt) => {
+                                  setBanner(t("invoiceOcr.receiptSaved", { order: receipt.po_number }));
+                                  refresh();
+                                }} />
+                              )}
                             </div>
                           );
                         })
