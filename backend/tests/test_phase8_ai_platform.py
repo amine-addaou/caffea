@@ -27,7 +27,7 @@ from app.ai.gateway import (
     synthesize_via_gateway,
 )
 from app.ai.orchestrator import AGENT_CATALOG, _reporting_period, ask_owner_assistant
-from app.ai.page_help import PAGE_HELP
+from app.ai.page_help import PAGE_HELP, page_help_facts
 from app.ai.prompts import get_prompt_bundle
 from app.ai.provider_usage import ProviderCall
 from app.api.dependencies import AuthPrincipal
@@ -77,6 +77,29 @@ def test_unspecified_period_preserves_selector() -> None:
     ) == ("30d", None, None)
 
 
+@pytest.mark.parametrize(
+    ("question", "expected", "target"),
+    [
+        ("chnahia had la page", "Hadi Dashboard", None),
+        ("fin ymknli nl9a stock", "Stock & Suppliers", "/inventory"),
+        ("How do I export a tax document?", "doesn't answer", None),
+    ],
+)
+async def test_page_help_fallback_answers_the_question(
+    question: str, expected: str, target: str | None,
+) -> None:
+    facts = page_help_facts(question, "dashboard", "en")
+    result = await synthesize_via_gateway(
+        GatewaySynthesisRequest(question, "owner_assistant", "en", "MAD", facts, [], []),
+        settings=Settings(
+            _env_file=None, app_env="test", ai_gateway_provider="deterministic_local",
+        ),
+    )
+    assert expected in result.content
+    assert facts.get("page_help_target") == target
+    assert result.content != PAGE_HELP["dashboard"]
+
+
 async def test_page_help_stream_uses_reference_without_duplicate_guide(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -84,7 +107,7 @@ async def test_page_help_stream_uses_reference_without_duplicate_guide(
 
     def provider(request: Request) -> Response:
         payload = json.loads(request.content)
-        assert "Explain the current application page" in payload["systemInstruction"][
+        assert "Answer the specific question" in payload["systemInstruction"][
             "parts"
         ][0]["text"]
         assert PAGE_HELP["inventory"] in payload["contents"][0]["parts"][0]["text"]
@@ -630,6 +653,17 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
             assert (await owner_a.get("/api/v1/ai/usage")).json()[
                 "monthly_request_count"
             ] == usage_after + 1
+            stock_help = await owner_a.post(
+                "/api/v1/ai/assistant/ask",
+                json={"message": "fin ymknli nl9a stock", "help_mode": True,
+                      "page_context": "dashboard", "response_locale": "en"},
+                headers={"X-CSRF-Token": csrf_a},
+            )
+            assert stock_help.status_code == 200
+            assert stock_help.json()["tool_executions"] == []
+            stock_reply = stock_help.json()["reply"]
+            assert "ghadi tl9a stock" in stock_reply["content"]
+            assert stock_reply["provenance"]["page_help_target"] == "/inventory"
             assert (await cashier_a.post(
                 "/api/v1/ai/assistant/ask",
                 json={"message": "Explain inventory", "help_mode": True,

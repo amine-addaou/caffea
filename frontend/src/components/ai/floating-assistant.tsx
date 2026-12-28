@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useLocale } from "next-intl";
-import { MessageCircle, Send, Square, X, Plus } from "lucide-react";
+import { Send, Square, X, Plus } from "lucide-react";
 import { Link, usePathname } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,22 @@ const PAGES = [
 ] as const;
 type Page = (typeof PAGES)[number];
 
+function HappyCoffeeCup() {
+  return (
+    <span aria-hidden="true" className="relative inline-block h-8 w-9 shrink-0 text-current">
+      <span className="absolute top-0 left-3 h-2 w-0.5 rotate-12 rounded-full bg-current opacity-80" />
+      <span className="absolute top-0 left-[18px] h-1.5 w-0.5 rotate-12 rounded-full bg-current opacity-80" />
+      <span className="absolute top-2 left-6 h-3 w-2 rounded-r-full border-2 border-current" />
+      <span className="absolute top-2 left-1 h-[19px] w-6 rounded-t-sm rounded-b-[9px] bg-current">
+        <span className="absolute top-[5px] left-[6px] size-[3px] rounded-full bg-espresso" />
+        <span className="absolute top-[5px] right-[6px] size-[3px] rounded-full bg-espresso" />
+        <span className="absolute top-[9px] left-[8px] h-[5px] w-2 rounded-b-full border-2 border-t-0 border-espresso" />
+      </span>
+      <span className="absolute bottom-0.5 left-0.5 h-0.5 w-7 rounded-full bg-current" />
+    </span>
+  );
+}
+
 const COPY = {
   en: {
     open: "Open CAFFÉA assistant",
@@ -38,6 +54,7 @@ const COPY = {
     stop: "Stop",
     fresh: "New conversation",
     full: "Full assistant",
+    openInventory: "Open Stock & Suppliers",
     intro: "Ask how this page works, or choose Café data to query your café.",
     scope: "Café data uses all branches allowed by your account.",
     prompt: "Explain this page and how to get started.",
@@ -56,6 +73,7 @@ const COPY = {
     stop: "Arrêter",
     fresh: "Nouvelle conversation",
     full: "Assistant complet",
+    openInventory: "Ouvrir Stocks et fournisseurs",
     intro:
       "Posez une question sur cette page ou consultez les données de votre café.",
     scope:
@@ -77,6 +95,7 @@ const COPY = {
     stop: "إيقاف",
     fresh: "محادثة جديدة",
     full: "المساعد الكامل",
+    openInventory: "افتح المخزون والموردين",
     intro: "اسأل عن هذه الصفحة أو اختر بيانات المقهى للاستعلام عن مقهاك.",
     scope: "تشمل البيانات الفروع المسموح بها لحسابك.",
     prompt: "اشرح هذه الصفحة وكيف أبدأ.",
@@ -95,6 +114,7 @@ const COPY = {
     stop: "وقف",
     fresh: "محادثة جديدة",
     full: "المساعد الكامل",
+    openInventory: "حلّ الستوك والموردين",
     intro: "سول على هاد الصفحة ولا اختار معطيات القهوة.",
     scope: "المعطيات كتهم الفروع المسموحين للحساب ديالك.",
     prompt: "شرح ليا هاد الصفحة وكيفاش نبدا.",
@@ -159,7 +179,7 @@ function AssistantPanel({
     null,
   );
   const [messages, setMessages] = React.useState<
-    Array<{ question: string; answer: string; provider: string | null }>
+    Array<{ question: string; answer: string; provider: string | null; openInventory: boolean }>
   >([]);
   const [pending, setPending] = React.useState<{
     question: string;
@@ -214,6 +234,7 @@ function AssistantPanel({
           question: text.trim(),
           answer: result.reply.content,
           provider: result.reply.provider_used,
+          openInventory: result.reply.provenance?.page_help_target === "/inventory",
         },
       ]);
       setConversationId(result.conversation_id);
@@ -254,11 +275,12 @@ function AssistantPanel({
           className="mb-3 flex h-[min(36rem,calc(100dvh-7rem))] w-[min(25rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl"
         >
           <header className="flex items-center justify-between border-b border-border px-4 py-3">
-            <div>
-              <h2 id={`${id}-title`} className="font-semibold">
-                CAFFÉA
-              </h2>
-              <p className="text-xs text-muted-foreground">/{page}</p>
+            <div className="flex items-center gap-2">
+              <span className="grid size-10 place-items-center rounded-xl bg-espresso text-brass-soft"><HappyCoffeeCup /></span>
+              <div>
+                <h2 id={`${id}-title`} className="font-semibold">CAFFÉA</h2>
+                <p className="text-xs text-muted-foreground">/{page}</p>
+              </div>
             </div>
             <div className="flex gap-1">
               <Button
@@ -328,6 +350,11 @@ function AssistantPanel({
                 <p className="whitespace-pre-wrap break-words rounded-xl bg-muted px-3 py-2">
                   {message.answer}
                 </p>
+                {message.openInventory && (
+                  <Link href="/inventory" className="inline-block text-sm font-medium underline underline-offset-4">
+                    {t.openInventory}
+                  </Link>
+                )}
                 {message.provider === "deterministic_local" && (
                   <p className="text-xs text-muted-foreground">{t.fallback}</p>
                 )}
@@ -406,9 +433,9 @@ function AssistantPanel({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((value) => !value)}
-        className="ms-auto flex h-14 w-14 rounded-full p-0 shadow-xl"
+        className="ms-auto flex h-14 w-14 rounded-full bg-espresso p-0 text-brass-soft shadow-xl"
       >
-        <MessageCircle size={25} aria-hidden="true" />
+        <HappyCoffeeCup />
       </Button>
     </div>
   );
