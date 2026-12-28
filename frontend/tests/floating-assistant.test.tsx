@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -23,8 +24,8 @@ vi.mock("@/i18n/navigation", () => ({
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/lib/api", () => ({
-  ApiClientError: Error,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   fetchAuthMe: vi.fn(),
   streamAIAssistant: vi.fn(),
 }));
@@ -46,6 +47,41 @@ beforeEach(() => {
   } as AIAssistantAskResponseData);
 });
 afterEach(cleanup);
+
+it("reacts to a request, streamed text, and a completed reply", async () => {
+  let sendDelta: ((text: string) => void) | undefined;
+  let complete: ((reply: AIAssistantAskResponseData) => void) | undefined;
+  vi.mocked(streamAIAssistant).mockImplementationOnce((_, onDelta) => {
+    sendDelta = onDelta;
+    return new Promise((resolve) => { complete = resolve; });
+  });
+
+  render(<FloatingAssistant />);
+  const trigger = await screen.findByRole("button", { name: "Open CAFFÉA assistant" });
+  const mascot = trigger.querySelector("[data-expression]");
+  expect(mascot).toHaveAttribute("data-expression", "idle");
+  expect(mascot).toHaveAttribute("aria-hidden", "true");
+
+  fireEvent.click(trigger);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Hello" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(mascot).toHaveAttribute("data-expression", "thinking");
+
+  act(() => sendDelta?.("Hel"));
+  expect(mascot).toHaveAttribute("data-expression", "talking");
+
+  await act(async () => complete?.({
+    conversation_id: "conversation-a",
+    reply: { content: "Hello!", provider_used: "gemini" },
+  } as AIAssistantAskResponseData));
+  expect(mascot).toHaveAttribute("data-expression", "happy");
+
+  vi.mocked(streamAIAssistant).mockRejectedValueOnce(new Error("Request failed"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Try again" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Unable to answer");
+  expect(mascot).toHaveAttribute("data-expression", "retry");
+});
 
 it("offers a direct Inventory link for the server’s stock guidance", async () => {
   pathname = "/dashboard";
