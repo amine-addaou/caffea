@@ -47,6 +47,40 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("offers a direct Inventory link for the server’s stock guidance", async () => {
+  pathname = "/dashboard";
+  vi.mocked(streamAIAssistant).mockResolvedValueOnce({
+    conversation_id: "conversation-a",
+    routed_agent: "owner_assistant",
+    tool_executions: [],
+    reply: {
+      id: "reply-a",
+      conversation_id: "conversation-a",
+      role: "assistant",
+      agent_name: "owner_assistant",
+      content: "Sir l-menu dyal l-workspace, 7ell Stock & Suppliers.",
+      response_locale: "ary",
+      provider_used: "deterministic_local",
+      model_used: null,
+      prompt_version: null,
+      provenance: { page_help_target: "/inventory" },
+      suggested_actions: [],
+      security_flags: [],
+      created_at: "2026-12-28T12:00:00Z",
+    },
+  });
+
+  render(<FloatingAssistant />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open CAFFÉA assistant" }));
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "fin ymknli nl9a stock" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByRole("link", { name: "Open Stock & Suppliers" })).toHaveAttribute(
+    "href", "/inventory",
+  );
+});
+
 it("sends current page context and uses the final reply once", async () => {
   const view = render(<FloatingAssistant />);
   fireEvent.click(

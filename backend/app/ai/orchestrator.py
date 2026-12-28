@@ -26,7 +26,7 @@ from app.ai.gateway import (
     stream_via_gateway,
     synthesize_via_gateway,
 )
-from app.ai.page_help import PAGE_HELP
+from app.ai.page_help import page_help_facts
 from app.ai.provider_usage import ProviderCall
 from app.api.dependencies import AuthPrincipal
 from app.core.config import Settings
@@ -990,9 +990,13 @@ async def _run_reserved_turn(
             else await _collect_agent_facts(agent, payload, principal, today=now.date())
         )
         if payload.help_mode and not security_flags:
-            tool_result.facts["page_help"] = PAGE_HELP.get(
-                payload.page_context or "assistant", PAGE_HELP["assistant"]
+            tool_result.facts.update(
+                page_help_facts(
+                    payload.message, payload.page_context or "assistant", response_locale,
+                )
             )
+            if target := tool_result.facts.get("page_help_target"):
+                provenance["page_help_target"] = target
         denied_permissions.extend(tool_result.denied_permissions)
         tool_drafts.extend(
             replace(draft, tool_name=tool_name) if tool_name else draft

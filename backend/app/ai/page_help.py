@@ -1,5 +1,9 @@
 """Application guidance maintained by the server, independent of browser page content."""
 
+import re
+
+from app.schemas.phase8 import AILocale
+
 PAGE_HELP: dict[str, str] = {
     "dashboard": (
         "Dashboard shows café indicators and alerts. Use the workspace navigation to open the "
@@ -76,8 +80,55 @@ PAGE_HELP: dict[str, str] = {
 }
 
 HELP_INSTRUCTION = (
-    "Explain the current application page using only the supplied page_help reference. "
-    "Answer in the requested language. If the reference does not cover the question, say so. "
+    "Answer the specific question using only the supplied page_help reference. "
+    "Understand Moroccan Darija written in Latin letters and numbers as well as Arabic script. "
+    "Use the language of the question when clear, otherwise use the requested locale. "
+    "If the reference does not answer the question, say so instead of summarizing the page. "
     "Never claim to see form values, inspect an uploaded file, or execute an action. "
     "Direct the user to Café data mode for live business questions."
 )
+
+_LATIN_DARIJA = re.compile(
+    r"\b(?:ch?nahia|chnahiya|chnahi|chnou|chno|wach|kifach|ymknli|ymkenli|nl[9q]a|had)\b"
+)
+_STOCK = re.compile(r"\b(?:stock|inventory|inventaire|st[oou]+k|المخزون|الستوك)\b")
+_WHERE = re.compile(r"\b(?:where|find|open|access|où|trouver|fin|فين|أين|اين)\b")
+_OVERVIEW = re.compile(
+    r"\b(?:explain this page|what is this page|expliquez? cette page|"
+    r"(?:ch?nahia|chnahiya|chnahi|chnou|chno)\s+had\s+(?:la\s+)?page|"
+    r"شرح ليا هاد الصفحة|اشرح هذه الصفحة)\b"
+)
+
+_STOCK_DIRECTIONS: dict[AILocale, str] = {
+    "en": "In the workspace menu, open Stock & Suppliers. Your inventory is in the Stock tab.",
+    "fr": "Dans le menu, ouvre Stocks et fournisseurs, puis l'onglet Stock.",
+    "ar": "من قائمة مساحة العمل، افتح المخزون والموردين ثم تبويب المخزون.",
+    "ary": "Sir l-menu dyal l-workspace, 7ell Stock & Suppliers, w ghadi tl9a stock f tab Stock.",
+}
+_MISSING_ANSWER: dict[AILocale, str] = {
+    "en": "The page guide doesn't answer that question. For live figures, choose Café data.",
+    "fr": "Le guide ne répond pas à cette question. Pour les chiffres, choisis Données du café.",
+    "ar": "لا يتضمن دليل الصفحة إجابة عن هذا السؤال. للأرقام الحالية، اختر بيانات المقهى.",
+    "ary": "Dalil dyal la page ma fihch jawab. Ila bghiti l-ar9am, khtar Café data.",
+}
+
+
+def page_help_facts(message: str, page: str, locale: AILocale) -> dict[str, str]:
+    question = message.casefold()
+    if _LATIN_DARIJA.search(question):
+        locale = "ary"
+    reference = PAGE_HELP[page]
+    facts = {"page_help": reference, "page_help_fallback": _MISSING_ANSWER[locale]}
+    if _STOCK.search(question) and _WHERE.search(question):
+        facts["page_help_answer"] = _STOCK_DIRECTIONS[locale]
+        facts["page_help_target"] = "/inventory"
+    elif _OVERVIEW.search(question):
+        facts["page_help_fallback"] = reference
+        if page == "dashboard" and locale == "ary":
+            facts["page_help_answer"] = (
+                "Hadi Dashboard dyal l-café. Hna kat-chouf l-bi3, 7alat stock w tanbihat. "
+                "Men l-menu t9der tmchi l Stock & Suppliers bach tchouf stock."
+            )
+    elif page == "inventory" and re.search(r"\b(?:invoice|facture)\b", question):
+        facts["page_help_fallback"] = reference
+    return facts

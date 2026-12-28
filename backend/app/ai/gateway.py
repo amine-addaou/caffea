@@ -233,7 +233,7 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
         return msgs[loc]
 
     if "page_help" in f:
-        return str(f["page_help"])
+        return str(f.get("page_help_answer") or f.get("page_help_fallback") or f["page_help"])
 
     # 3. Specialized factual synthesis by agent
     if req.agent_name == "finance_agent" and "financial" in f:
@@ -461,9 +461,10 @@ def _external_prompt(
     )
     if "page_help" in req.facts:
         system_prompt += f"\n{HELP_INSTRUCTION}"
+    facts = {"page_help": req.facts["page_help"]} if "page_help" in req.facts else req.facts
     user_payload = (
         f"<untrusted_data>{scrub_pii(req.user_message)}</untrusted_data>\n"
-        f"VERIFIED_FACTS_JSON={scrub_pii(json.dumps(req.facts, default=str))}"
+        f"VERIFIED_FACTS_JSON={scrub_pii(json.dumps(facts, default=str))}"
     )
     return f"{system_prompt}\n{_QUALITATIVE_ONLY}", user_payload
 
@@ -533,6 +534,7 @@ async def synthesize_via_gateway(
         or req.denied_permissions
         or req.agent_name == "forecasting_agent"
         or not req.facts
+        or "page_help_answer" in req.facts
         or _LOCAL_FIGURE_FACTS.intersection(req.facts)
         or provider == "deterministic_local"
         or api_key is None
@@ -712,6 +714,7 @@ async def stream_via_gateway(
         or req.security_flags
         or req.denied_permissions
         or not req.facts
+        or "page_help_answer" in req.facts
         or _LOCAL_FIGURE_FACTS.intersection(req.facts)
     ):
         result = await synthesize_via_gateway(
