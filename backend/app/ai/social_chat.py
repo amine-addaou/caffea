@@ -32,21 +32,16 @@ def social_intent(message: str) -> SocialIntent | None:
     return None
 
 
-LOCAL_GREETING: dict[AILocale, str] = {
-    "en": "Hi! I'm doing well, thanks for asking. How can I help?",
-    "fr": "Salut ! Ça va bien, merci. Comment puis-je t'aider ?",
-    "ar": "مرحباً! أنا بخير، شكراً لسؤالك. كيف يمكنني مساعدتك؟",
-    "ary": "Salam! Labas, lah y7fdek. Kifach n9der n3awnek?",
-}
-LOCAL_IDENTITY: dict[AILocale, str] = {
-    "en": "I'm the CAFFÉA assistant. I'm using local replies right now. How can I help?",
-    "fr": "Je suis l'assistant CAFFÉA. Je réponds en mode local pour le moment.",
-    "ar": "أنا مساعد كافيا وأجيب حالياً باستخدام الردود المحلية. كيف أساعدك؟",
-    "ary": "Ana l-mosa3id dyal CAFFÉA. Daba kanjawbek b mode local. Kifach n3awnek?",
+AI_REPLY_UNAVAILABLE: dict[AILocale, str] = {
+    "en": "The AI reply is unavailable right now. Please try again later.",
+    "fr": "La réponse IA est indisponible pour le moment. Réessaie plus tard.",
+    "ar": "رد الذكاء الاصطناعي غير متاح حالياً. حاول لاحقاً.",
+    "ary": "Jawab dyal l-AI ma khddamch daba. 3awed jerrab men b3d.",
 }
 
 SOCIAL_INSTRUCTION = (
-    "This is a social chat. Respond warmly and briefly in the user's language. "
+    "This is a social chat. Respond warmly and briefly in the user's language, "
+    "including Moroccan Darija written in Latin letters and numbers. "
     "For greetings or small talk, reply naturally and invite the user to ask for help. "
     "If asked who you are, introduce yourself as Gemini, powering the CAFFÉA assistant. "
     "Do not claim to have checked café records or taken any action."

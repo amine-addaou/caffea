@@ -123,6 +123,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"),
     )
     gemini_api_key: SecretStr | None = None
+    assistant_gemini_api_key: SecretStr | None = None
     ai_gateway_base_url: str | None = None
     ai_prompt_version: AIPromptVersion = "v1.1"
     gemini_model: str = "gemini-3.5-flash-lite"
