@@ -2422,9 +2422,16 @@ export interface VisionAlertReviewData {
   updated_at: string;
 }
 
-export const fetchVisionOverview = (branchId?: string, signal?: AbortSignal) => {
-  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
-  return apiRequest<VisionOverviewData>(`/vision/overview${qs}`, { signal });
+export const fetchVisionOverview = (
+  branchId?: string,
+  signal?: AbortSignal,
+  since?: string
+) => {
+  const qs = new URLSearchParams();
+  if (branchId) qs.set("branch_id", branchId);
+  if (since) qs.set("since", since);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<VisionOverviewData>(`/vision/overview${suffix}`, { signal });
 };
 
 export const fetchVisionCameras = (signal?: AbortSignal) =>
@@ -2500,18 +2507,50 @@ export const deleteVisionCamera = (cameraId: string) =>
   });
 
 export const fetchVisionEvents = (
-  params?: { event_type?: string; limit?: number },
+  params?: { event_type?: string; limit?: number; since?: string },
   signal?: AbortSignal
 ) => {
   const qs = new URLSearchParams();
   if (params?.event_type) qs.set("event_type", params.event_type);
   if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.since) qs.set("since", params.since);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiRequest<VisionEventData[]>(`/vision/events${suffix}`, { signal });
 };
 
 export const fetchVisionReviews = (signal?: AbortSignal) =>
   apiRequest<VisionAlertReviewData[]>("/vision/reviews", { signal });
+
+export interface BrowserVisionIngestPayload {
+  event_type: "people_count" | "occupancy_snapshot" | "counter_eye" | "smart_till_check";
+  zone_id?: string;
+  zone_name?: string;
+  people_in?: number;
+  people_out?: number;
+  occupancy_count?: number;
+  occupancy_capacity?: number;
+  counter_stage?: "preparation" | "ready" | "pickup";
+  queue_length?: number;
+  avg_wait_seconds?: number;
+  observed_till_interactions?: number;
+  window_minutes?: number;
+  confidence?: number;
+  model_name?: string;
+  edge_node_id?: string;
+  metadata_json?: Record<string, unknown>;
+}
+
+export const ingestBrowserVisionEvent = (
+  cameraId: string,
+  payload: BrowserVisionIngestPayload
+) =>
+  apiRequest<{ event_id: string; captured_at: string; review_alert_created: boolean }>(
+    `/vision/cameras/${cameraId}/live-ingest`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
 
 export const decideVisionReview = (
   reviewId: string,

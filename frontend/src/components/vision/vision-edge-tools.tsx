@@ -28,7 +28,12 @@ import {
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { CameraDeviceData, VisionEventData } from "@/lib/api";
+import {
+  ingestBrowserVisionEvent,
+  type BrowserVisionIngestPayload,
+  type CameraDeviceData,
+  type VisionEventData,
+} from "@/lib/api";
 
 export const DEFAULT_STREET_PRIVACY_MASK = [
   {
@@ -154,15 +159,111 @@ function zoneFillColor(zoneType: string): { fill: string; stroke: string } {
   return { fill: "rgba(194, 152, 74, 0.24)", stroke: "#c2984a" };
 }
 
-export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData }) {
+type DetectedPersonBox = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  score: number;
+  zoneLabel: string;
+  stroke: string;
+};
+
+type CocoSsdModelLike = {
+  detect: (
+    img: HTMLCanvasElement
+  ) => Promise<Array<{ bbox: [number, number, number, number]; class: string; score: number }>>;
+};
+
+function pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = Number(polygon[i]?.[0] ?? 0);
+    const yi = Number(polygon[i]?.[1] ?? 0);
+    const xj = Number(polygon[j]?.[0] ?? 0);
+    const yj = Number(polygon[j]?.[1] ?? 0);
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function CameraZoneBlueprintSvg({
+  camera,
+  onTelemetrySent,
+}: {
+  camera: CameraDeviceData;
+  onTelemetrySent?: () => void;
+}) {
   const zones = camera.zones.length > 0 ? camera.zones : DEFAULT_CAFE_ZONES;
   const masks =
     camera.privacy_mask_zones.length > 0 ? camera.privacy_mask_zones : DEFAULT_STREET_PRIVACY_MASK;
 
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const streamRef = React.useRef<MediaStream | null>(null);
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const modelRef = React.useRef<CocoSsdModelLike | null>(null);
+  const detectingRef = React.useRef<boolean>(false);
+  const prevTotalRef = React.useRef<number>(0);
+  const pendingInRef = React.useRef<number>(0);
+  const pendingOutRef = React.useRef<number>(0);
+  const latestMetricsRef = React.useRef<{
+    occupancy: number;
+    capacity: number;
+    queue: number;
+    waitSec: number;
+    tillInteractions: number;
+    confidence: number;
+  }>({ occupancy: 0, capacity: 24, queue: 0, waitSec: 0, tillInteractions: 0, confidence: 0.85 });
+
+  const isIpCamera = Boolean(camera.rtsp_host_masked);
   const [liveOn, setLiveOn] = React.useState(false);
+  const [edgePreviewOn, setEdgePreviewOn] = React.useState(false);
+  const [edgePreviewError, setEdgePreviewError] = React.useState(false);
+  const [edgeStreamNonce, setEdgeStreamNonce] = React.useState(0);
+  const [showZonesOverlay, setShowZonesOverlay] = React.useState(false);
+  const [edgeLiveStats, setEdgeLiveStats] = React.useState<{
+    personsNow: number;
+    entriesTotal: number;
+    lastSync: string | null;
+  }>({ personsNow: 0, entriesTotal: 0, lastSync: null });
+  const lastSyncedEntriesRef = React.useRef<number>(0);
+  const lastSyncedExitsRef = React.useRef<number>(0);
+  const lastSyncedTillRef = React.useRef<number>(0);
+  const [darkCameraWarning, setDarkCameraWarning] = React.useState(false);
+  const [uploadedMediaUrl, setUploadedMediaUrl] = React.useState<string | null>(null);
+  const [uploadedMediaType, setUploadedMediaType] = React.useState<"video" | "image" | null>(null);
+  const uploadedImgRef = React.useRef<HTMLImageElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [modelState, setModelState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [videoDims, setVideoDims] = React.useState<string | null>(null);
+  const [devices, setDevices] = React.useState<Array<{ deviceId: string; label: string }>>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = React.useState<string>("");
+  const [detections, setDetections] = React.useState<DetectedPersonBox[]>([]);
   const [camError, setCamError] = React.useState<string | null>(null);
+  const [liveStats, setLiveStats] = React.useState<{
+    personsNow: number;
+    occupancy: number;
+    capacity: number;
+    queue: number;
+    entries: number;
+    sentCount: number;
+    lastSync: string | null;
+  }>({
+    personsNow: 0,
+    occupancy: 0,
+    capacity: 24,
+    queue: 0,
+    entries: 0,
+    sentCount: 0,
+    lastSync: null,
+  });
+
+  const canSendTelemetry =
+    camera.status === "active" &&
+    camera.cndp_review_acknowledged &&
+    camera.public_signage_confirmed;
 
   const stopLiveCamera = React.useCallback(() => {
     if (streamRef.current) {
@@ -171,9 +272,21 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
     }
     if (videoRef.current) {
       videoRef.current.srcObject = null;
+      videoRef.current.removeAttribute("src");
     }
+    if (uploadedMediaUrl) {
+      URL.revokeObjectURL(uploadedMediaUrl);
+      setUploadedMediaUrl(null);
+      setUploadedMediaType(null);
+    }
+    prevTotalRef.current = 0;
+    pendingInRef.current = 0;
+    pendingOutRef.current = 0;
+    setDetections([]);
+    setVideoDims(null);
+    setDarkCameraWarning(false);
     setLiveOn(false);
-  }, []);
+  }, [uploadedMediaUrl]);
 
   React.useEffect(() => {
     return () => {
@@ -183,64 +296,667 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
     };
   }, []);
 
-  const handleToggleLiveCamera = async () => {
-    if (liveOn) {
-      stopLiveCamera();
-      return;
+  // Load real COCO-SSD AI person detector locally in the browser (zero facial recognition)
+  React.useEffect(() => {
+    if (!liveOn) return;
+    let cancelled = false;
+
+    async function ensureModel() {
+      if (modelRef.current) {
+        setModelState("ready");
+        return;
+      }
+      setModelState("loading");
+      try {
+        const tf = await import("@tensorflow/tfjs");
+        await tf.ready();
+        const cocoSsd = await import("@tensorflow-models/coco-ssd");
+        const loaded = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+        if (!cancelled) {
+          modelRef.current = loaded as unknown as CocoSsdModelLike;
+          setModelState("ready");
+        }
+      } catch {
+        if (!cancelled) {
+          setModelState("error");
+          setCamError("Impossible de charger le modèle IA dans ce navigateur (vérifiez votre connexion internet).");
+        }
+      }
     }
+
+    void ensureModel();
+    return () => {
+      cancelled = true;
+    };
+  }, [liveOn]);
+
+  // Run real COCO-SSD inference at ~1.5 FPS on Law 09-08 masked canvas + sync every 10s
+  React.useEffect(() => {
+    if (!liveOn) return;
+
+    const W = 320;
+    const H = 180;
+    if (!canvasRef.current) {
+      const c = document.createElement("canvas");
+      c.width = W;
+      c.height = H;
+      canvasRef.current = c;
+    }
+    const ctx = canvasRef.current.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    const seatingZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "seating_area"
+    ) as Record<string, unknown> | undefined;
+    const pickupZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "counter_pickup"
+    ) as Record<string, unknown> | undefined;
+    const tillZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "till_zone"
+    ) as Record<string, unknown> | undefined;
+
+    const seatingCapacity = Math.max(1, Number(seatingZone?.capacity ?? 24));
+    const seatingPoly = ((seatingZone?.polygon ?? seatingZone?.points ?? [
+      [0.05, 0.2],
+      [0.54, 0.2],
+      [0.54, 0.92],
+      [0.05, 0.92],
+    ]) as number[][]);
+    const pickupPoly = ((pickupZone?.polygon ?? pickupZone?.points ?? [
+      [0.58, 0.2],
+      [0.95, 0.2],
+      [0.95, 0.56],
+      [0.58, 0.56],
+    ]) as number[][]);
+    const tillPoly = ((tillZone?.polygon ?? tillZone?.points ?? [
+      [0.58, 0.62],
+      [0.95, 0.62],
+      [0.95, 0.94],
+      [0.58, 0.94],
+    ]) as number[][]);
+
+    const analyzeInterval = window.setInterval(() => {
+      const video = videoRef.current;
+      const img = uploadedImgRef.current;
+      const model = modelRef.current;
+      if (!model || detectingRef.current) return;
+
+      const usingImage = uploadedMediaType === "image" && img && img.complete && img.naturalWidth > 0;
+      const usingVideo =
+        uploadedMediaType !== "image" && video && video.readyState >= 2 && video.videoWidth > 0;
+      if (!usingImage && !usingVideo) return;
+
+      detectingRef.current = true;
+      if (usingImage && img) {
+        ctx.drawImage(img, 0, 0, W, H);
+      } else if (video) {
+        ctx.drawImage(video, 0, 0, W, H);
+      }
+
+      // Check if webcam feed is completely black (e.g. closed laptop shutter / privacy switch)
+      const sample = ctx.getImageData(0, Math.floor(H * 0.2), W, Math.floor(H * 0.7)).data;
+      let lumaSum = 0;
+      let sampleCount = 0;
+      for (let i = 0; i < sample.length; i += 32) {
+        lumaSum += 0.299 * (sample[i] ?? 0) + 0.587 * (sample[i + 1] ?? 0) + 0.114 * (sample[i + 2] ?? 0);
+        sampleCount += 1;
+      }
+      const avgLuma = sampleCount > 0 ? lumaSum / sampleCount : 0;
+      setDarkCameraWarning(!usingImage && avgLuma < 4.5);
+
+      // Paint Law 09-08 street privacy masks pure black BEFORE AI inference
+      ctx.fillStyle = "#000000";
+      for (const m of masks) {
+        const mObj = m as Record<string, unknown>;
+        const poly = (mObj.polygon ?? mObj.points) as number[][] | undefined;
+        if (!Array.isArray(poly) || poly.length < 3) continue;
+        ctx.beginPath();
+        poly.forEach((pt, i) => {
+          const px = Number(pt[0]) * W;
+          const py = Number(pt[1]) * H;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      void model
+        .detect(canvasRef.current!)
+        .then((preds) => {
+          const personPreds = preds.filter((p) => p.class === "person" && p.score >= 0.42);
+          let seatingCount = 0;
+          let pickupCount = 0;
+          let tillCount = 0;
+          let scoreSum = 0;
+          const boxes: DetectedPersonBox[] = [];
+
+          for (const p of personPreds) {
+            const [bx, by, bw, bh] = p.bbox;
+            const cx = (bx + bw / 2) / W;
+            const cy = (by + bh / 2) / H;
+
+            // Ignore anyone whose center falls inside a Law 09-08 privacy mask
+            const inMask = masks.some((m) => {
+              const poly = ((m as Record<string, unknown>).polygon ??
+                (m as Record<string, unknown>).points) as number[][] | undefined;
+              return Array.isArray(poly) && pointInPolygon(cx, cy, poly);
+            });
+            if (inMask) continue;
+
+            scoreSum += p.score;
+            let zoneLabel = "Personne";
+            let stroke = "#4ade80";
+            if (pointInPolygon(cx, cy, pickupPoly)) {
+              pickupCount += 1;
+              zoneLabel = "Comptoir";
+              stroke = "#eab308";
+            } else if (pointInPolygon(cx, cy, tillPoly)) {
+              tillCount += 1;
+              zoneLabel = "Caisse";
+              stroke = "#f97316";
+            } else {
+              seatingCount += 1;
+              zoneLabel = pointInPolygon(cx, cy, seatingPoly) ? "Salle" : "Client";
+              stroke = "#4ade80";
+            }
+
+            boxes.push({
+              x: bx,
+              y: by,
+              w: bw,
+              h: bh,
+              score: p.score,
+              zoneLabel,
+              stroke,
+            });
+          }
+
+          const totalDetected = boxes.length;
+          const prev = prevTotalRef.current;
+          if (totalDetected > prev) {
+            pendingInRef.current += totalDetected - prev;
+          } else if (totalDetected < prev) {
+            pendingOutRef.current += prev - totalDetected;
+          }
+          prevTotalRef.current = totalDetected;
+
+          const avgConf = totalDetected > 0 ? Number((scoreSum / totalDetected).toFixed(2)) : 0.85;
+          const estWaitSec = pickupCount > 0 ? Math.min(480, pickupCount * 35) : 0;
+
+          latestMetricsRef.current = {
+            occupancy: Math.min(seatingCapacity, seatingCount),
+            capacity: seatingCapacity,
+            queue: pickupCount,
+            waitSec: estWaitSec,
+            tillInteractions: latestMetricsRef.current.tillInteractions + (tillCount > 0 ? 1 : 0),
+            confidence: avgConf,
+          };
+
+          setDetections(boxes);
+          setLiveStats((s) => ({
+            ...s,
+            personsNow: totalDetected,
+            occupancy: Math.min(seatingCapacity, seatingCount),
+            capacity: seatingCapacity,
+            queue: pickupCount,
+            entries: s.entries + (totalDetected > prev ? totalDetected - prev : 0),
+          }));
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          detectingRef.current = false;
+        });
+    }, 700);
+
+    const emitInterval = window.setInterval(() => {
+      if (!canSendTelemetry || !modelRef.current) return;
+      const m = latestMetricsRef.current;
+      const inDelta = pendingInRef.current;
+      const outDelta = pendingOutRef.current;
+      pendingInRef.current = 0;
+      pendingOutRef.current = 0;
+
+      const payloads: BrowserVisionIngestPayload[] = [];
+      if (camera.enabled_modules.includes("occupancy_intelligence")) {
+        payloads.push({
+          event_type: "occupancy_snapshot",
+          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+          zone_name: String(seatingZone?.name ?? "Salle Principale"),
+          occupancy_count: m.occupancy,
+          occupancy_capacity: m.capacity,
+          confidence: m.confidence,
+          model_name: "coco-ssd-browser-ai",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_coco_ssd", privacy_mask_applied: true },
+        });
+      }
+      if (camera.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
+        payloads.push({
+          event_type: "people_count",
+          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+          zone_name: String(seatingZone?.name ?? "Salle Principale"),
+          people_in: inDelta,
+          people_out: outDelta,
+          confidence: m.confidence,
+          model_name: "coco-ssd-browser-ai",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_coco_ssd", privacy_mask_applied: true },
+        });
+      }
+      if (camera.enabled_modules.includes("counter_eye")) {
+        payloads.push({
+          event_type: "counter_eye",
+          zone_id: String(pickupZone?.zone_id ?? "z_pickup"),
+          zone_name: String(pickupZone?.name ?? "Retrait Comptoir"),
+          counter_stage: "pickup",
+          queue_length: m.queue,
+          avg_wait_seconds: m.waitSec,
+          confidence: m.confidence,
+          model_name: "coco-ssd-browser-ai",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_coco_ssd", privacy_mask_applied: true },
+        });
+      }
+      if (camera.enabled_modules.includes("smart_till_check") && m.tillInteractions > 0) {
+        const tillObs = m.tillInteractions;
+        latestMetricsRef.current.tillInteractions = 0;
+        payloads.push({
+          event_type: "smart_till_check",
+          zone_id: String(tillZone?.zone_id ?? "z_till"),
+          zone_name: String(tillZone?.name ?? "Zone Caisse"),
+          observed_till_interactions: tillObs,
+          window_minutes: 5,
+          confidence: m.confidence,
+          model_name: "coco-ssd-browser-ai",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: { source: "browser_coco_ssd", privacy_mask_applied: true },
+        });
+      }
+
+      if (payloads.length === 0) return;
+
+      void Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)))
+        .then(() => {
+          setLiveStats((s) => ({
+            ...s,
+            sentCount: s.sentCount + payloads.length,
+            lastSync: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            }),
+          }));
+          onTelemetrySent?.();
+        })
+        .catch(() => undefined);
+    }, 10000);
+
+    return () => {
+      window.clearInterval(analyzeInterval);
+      window.clearInterval(emitInterval);
+    };
+  }, [
+    liveOn,
+    uploadedMediaType,
+    canSendTelemetry,
+    camera.id,
+    camera.enabled_modules,
+    zones,
+    masks,
+    onTelemetrySent,
+  ]);
+
+  const handleSelectTestFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+    if (uploadedMediaUrl) {
+      URL.revokeObjectURL(uploadedMediaUrl);
+    }
+    const url = URL.createObjectURL(file);
+    const isImg = file.type.startsWith("image/");
+    setCamError(null);
+    setDarkCameraWarning(false);
+    setUploadedMediaUrl(url);
+    setUploadedMediaType(isImg ? "image" : "video");
+    if (!isImg && videoRef.current) {
+      videoRef.current.srcObject = null;
+      videoRef.current.src = url;
+      videoRef.current.loop = true;
+      videoRef.current.muted = true;
+      void videoRef.current.play().catch(() => undefined);
+    }
+    setLiveOn(true);
+    e.target.value = "";
+  };
+
+  const startStream = React.useCallback(async (deviceId?: string) => {
     setCamError(null);
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setCamError("Caméra directe non disponible sur ce navigateur.");
       return;
     }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
     try {
+      const videoConstraint: MediaTrackConstraints = deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: videoConstraint,
         audio: false,
       });
       streamRef.current = stream;
+
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play().catch(() => undefined);
+      }
       setLiveOn(true);
-      window.requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => undefined);
-        }
-      });
+
+      // List all cameras so user can switch if laptop has multiple lenses / virtual cameras
+      if (navigator.mediaDevices.enumerateDevices) {
+        const all = await navigator.mediaDevices.enumerateDevices();
+        const cams = all
+          .filter((d) => d.kind === "videoinput")
+          .map((d, idx) => ({
+            deviceId: d.deviceId,
+            label: d.label || `Caméra ${idx + 1}`,
+          }));
+        setDevices(cams);
+        const activeTrack = stream.getVideoTracks()[0];
+        const activeId = activeTrack?.getSettings()?.deviceId;
+        if (activeId) setSelectedDeviceId(activeId);
+      }
     } catch {
       setCamError(
-        "Autorisez l'accès caméra dans votre navigateur (ou vérifiez qu'une caméra est branchée)."
+        "Autorisez l'accès caméra dans votre navigateur (et vérifiez qu'aucune autre application n'utilise la webcam)."
       );
     }
+  }, []);
+
+  // Poll live RT-DETR counts from 127.0.0.1:8765/stats.json and sync automatically via owner session
+  React.useEffect(() => {
+    if (!edgePreviewOn) return;
+    let cancelled = false;
+    let lastEmitAt = 0;
+
+    const seatingZone = zones.find(
+      (z) => String((z as Record<string, unknown>).zone_type ?? "") === "seating_area"
+    ) as Record<string, unknown> | undefined;
+    const seatingCapacity = Math.max(1, Number(seatingZone?.capacity ?? 24));
+
+    const poll = async () => {
+      try {
+        const res = await fetch("http://127.0.0.1:8765/stats.json", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          persons_now?: number;
+          entries_total?: number;
+          exits_total?: number;
+          counter_queue?: number;
+          avg_wait_seconds?: number;
+          till_interactions?: number;
+          confidence?: number;
+          model_name?: string;
+        };
+        if (cancelled) return;
+
+        const personsNow = Number(data.persons_now ?? 0);
+        const entriesTotal = Number(data.entries_total ?? 0);
+        const exitsTotal = Number(data.exits_total ?? 0);
+        const counterQueue = Number(data.counter_queue ?? 0);
+        const avgWaitSeconds = Number(data.avg_wait_seconds ?? 0);
+        const tillTotal = Number(data.till_interactions ?? 0);
+        const conf = Number(data.confidence ?? 0.85) || 0.85;
+        const modelName = String(data.model_name || "rtdetr-r18-apache2-onnx");
+
+        setEdgeLiveStats((prev) => ({ ...prev, personsNow, entriesTotal }));
+
+        const nowMs = Date.now();
+        if (!canSendTelemetry || nowMs - lastEmitAt < 8000) return;
+        lastEmitAt = nowMs;
+
+        const inDelta = Math.max(0, entriesTotal - lastSyncedEntriesRef.current);
+        const outDelta = Math.max(0, exitsTotal - lastSyncedExitsRef.current);
+        const tillDelta = Math.max(0, tillTotal - lastSyncedTillRef.current);
+        lastSyncedEntriesRef.current = entriesTotal;
+        lastSyncedExitsRef.current = exitsTotal;
+        lastSyncedTillRef.current = tillTotal;
+
+        const payloads: BrowserVisionIngestPayload[] = [];
+        if (camera.enabled_modules.includes("occupancy_intelligence")) {
+          payloads.push({
+            event_type: "occupancy_snapshot",
+            zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+            zone_name: String(seatingZone?.name ?? "Salle Principale"),
+            occupancy_count: Math.min(seatingCapacity, personsNow),
+            occupancy_capacity: seatingCapacity,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+        if (camera.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
+          payloads.push({
+            event_type: "people_count",
+            zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+            zone_name: String(seatingZone?.name ?? "Salle Principale"),
+            people_in: inDelta,
+            people_out: outDelta,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+        if (camera.enabled_modules.includes("counter_eye")) {
+          payloads.push({
+            event_type: "counter_eye",
+            zone_id: "z_pickup",
+            zone_name: "Retrait Comptoir",
+            counter_stage: "pickup",
+            queue_length: counterQueue,
+            avg_wait_seconds: avgWaitSeconds,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+        if (camera.enabled_modules.includes("smart_till_check") && tillDelta > 0) {
+          payloads.push({
+            event_type: "smart_till_check",
+            zone_id: "z_till",
+            zone_name: "Zone Caisse",
+            observed_till_interactions: tillDelta,
+            window_minutes: 5,
+            confidence: conf,
+            model_name: modelName,
+            edge_node_id: `edge-${camera.id.slice(0, 8)}`,
+            metadata_json: { source: "edge_rtdetr_live_sync", privacy_mask_applied: true },
+          });
+        }
+
+        if (payloads.length > 0) {
+          await Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)));
+          if (!cancelled) {
+            setEdgeLiveStats((prev) => ({
+              ...prev,
+              lastSync: new Date().toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              }),
+            }));
+            onTelemetrySent?.();
+          }
+        }
+      } catch {
+        // Ignore transient loopback poll errors
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [edgePreviewOn, canSendTelemetry, camera.id, camera.enabled_modules, zones, onTelemetrySent]);
+
+  const handleToggleEdgePreview = () => {
+    if (edgePreviewOn) {
+      setEdgePreviewOn(false);
+      setEdgePreviewError(false);
+      return;
+    }
+    if (liveOn) stopLiveCamera();
+    setEdgePreviewError(false);
+    setEdgeStreamNonce((n) => n + 1);
+    setEdgePreviewOn(true);
+  };
+
+  const handleToggleLiveCamera = async () => {
+    if (liveOn) {
+      stopLiveCamera();
+      return;
+    }
+    if (edgePreviewOn) setEdgePreviewOn(false);
+    await startStream(selectedDeviceId || undefined);
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span className="font-medium text-foreground">
-          Vue caméra en direct &amp; zones surveillées
-        </span>
-        <button
-          type="button"
-          onClick={() => void handleToggleLiveCamera()}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-            liveOn
-              ? "border-terracotta/45 bg-terracotta/15 text-terracotta hover:bg-terracotta/25"
-              : "border-brass/50 bg-brass/15 text-primary hover:bg-brass/25 dark:text-brass-soft"
-          }`}
-        >
-          {liveOn ? (
-            <>
-              <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Arrêter l&apos;affichage</span>
-            </>
-          ) : (
-            <>
-              <Video className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Afficher la caméra en direct</span>
-            </>
-          )}
-        </button>
+        <div>
+          <span className="font-semibold text-foreground">
+            Caméra IA en direct — Détection personnes COCO-SSD (0 installation)
+          </span>
+          <p className="text-[11px] text-muted-foreground">
+            Affiche votre caméra en direct avec les cadres IA temps réel · 0 vidéo enregistrée · 0 reconnaissance faciale.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {liveOn && devices.length > 1 ? (
+            <select
+              aria-label="Choisir la caméra"
+              value={selectedDeviceId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedDeviceId(nextId);
+                void startStream(nextId);
+              }}
+              className="h-8 rounded-full border border-border bg-card px-3 text-[11px] text-foreground"
+            >
+              {devices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {liveOn || edgePreviewOn ? (
+            <button
+              type="button"
+              onClick={() => setShowZonesOverlay((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
+            >
+              <span>{showZonesOverlay ? "Masquer les zones" : "Afficher les zones"}</span>
+            </button>
+          ) : null}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/*,image/*"
+            onChange={handleSelectTestFile}
+            className="hidden"
+          />
+          {isIpCamera ? (
+            <button
+              type="button"
+              onClick={handleToggleEdgePreview}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+                edgePreviewOn
+                  ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+              }`}
+            >
+              {edgePreviewOn ? (
+                <>
+                  <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Arrêter l&apos;affichage S21 / IP</span>
+                </>
+              ) : (
+                <>
+                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Afficher la caméra S21 / IP en direct</span>
+                </>
+              )}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:border-brass/60 cursor-pointer"
+          >
+            <span>Tester avec une vidéo / photo</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleToggleLiveCamera()}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+              liveOn
+                ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+                : isIpCamera
+                  ? "border-border bg-card text-foreground hover:border-brass/60"
+                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+            }`}
+          >
+            {liveOn ? (
+              <>
+                <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Arrêter la webcam</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {isIpCamera
+                    ? "Caméra de cet appareil"
+                    : "Lancer l'IA en direct (0 installation)"}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
+
+      {liveOn && !canSendTelemetry ? (
+        <p className="rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-[11px] text-foreground">
+          Aperçu actif. Cliquez sur <strong>Confirmer CNDP</strong> puis <strong>Activer</strong> ci-dessous pour enregistrer les chiffres dans vos statistiques.
+        </p>
+      ) : null}
+
+      {darkCameraWarning ? (
+        <p className="rounded-lg border border-brass/50 bg-brass/15 px-3 py-2 text-xs text-foreground">
+          <strong>⚠️ Image noire détectée sur votre webcam :</strong> le cache physique de la caméra
+          de votre PC est peut-être fermé (ou la touche confidentialité caméra <code>F8</code> est
+          activée). Ouvrez-le, choisissez une autre caméra, utilisez{" "}
+          <strong>Tester avec une vidéo / photo</strong>, ou ouvrez cette page directement sur votre{" "}
+          <strong>téléphone</strong> !
+        </p>
+      ) : null}
 
       {camError ? (
         <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-1.5 text-[11px] text-terracotta">
@@ -248,26 +964,106 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
         </p>
       ) : null}
 
+      {edgePreviewOn && edgePreviewError ? (
+        <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-2 text-xs text-terracotta">
+          Flux local S21 / IP indisponible sur <code>127.0.0.1:8765</code>. Vérifiez que le boîtier
+          local <code>caffea-edge-node</code> est démarré sur ce PC et que IP Webcam tourne sur
+          votre téléphone.
+        </p>
+      ) : null}
+
       <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner">
-        {liveOn ? (
+        {edgePreviewOn ? (
           <>
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              className="absolute inset-0 h-full w-full object-cover"
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`http://127.0.0.1:8765/live.mjpg?t=${edgeStreamNonce}`}
+              alt={`Flux direct S21 / IP de ${camera.name}`}
+              onLoad={() => setEdgePreviewError(false)}
+              onError={() => setEdgePreviewError(true)}
+              className="absolute inset-0 z-0 h-full w-full object-cover"
             />
-            <span className="absolute bottom-2.5 start-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>EN DIRECT · 0 vidéo enregistrée</span>
-            </span>
+            <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>
+                  IA RT-DETR EN DIRECT · {edgeLiveStats.personsNow} personne
+                  {edgeLiveStats.personsNow > 1 ? "s" : ""} · Passages : +
+                  {edgeLiveStats.entriesTotal}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
+                {edgeLiveStats.lastSync
+                  ? `Synchronisé à ${edgeLiveStats.lastSync} · 0 vidéo au cloud`
+                  : "Synchronisation auto · 0 vidéo au cloud"}
+              </span>
+            </div>
           </>
+        ) : null}
+        {/* Always mounted in DOM so srcObject binds reliably with zero race condition */}
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            if (v.videoWidth > 0 && v.videoHeight > 0) {
+              setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
+            }
+            void v.play().catch(() => undefined);
+          }}
+          className={`absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300 ${
+            liveOn && uploadedMediaType !== "image"
+              ? "opacity-100"
+              : "opacity-0 pointer-events-none"
+          }`}
+        />
+
+        {liveOn && uploadedMediaType === "image" && uploadedMediaUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            ref={uploadedImgRef}
+            src={uploadedMediaUrl}
+            alt="Aperçu test IA"
+            onLoad={(e) => {
+              const im = e.currentTarget;
+              setVideoDims(`${im.naturalWidth}×${im.naturalHeight}`);
+            }}
+            className="absolute inset-0 z-0 h-full w-full object-cover"
+          />
+        ) : null}
+
+        {liveOn ? (
+          <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  modelState === "ready"
+                    ? "bg-emerald-400 animate-pulse"
+                    : "bg-amber-400 animate-pulse"
+                }`}
+              />
+              <span>
+                {modelState === "loading"
+                  ? "Chargement du modèle IA personnes (COCO-SSD)..."
+                  : `IA COCO-SSD · ${liveStats.personsNow} personne${liveStats.personsNow > 1 ? "s" : ""} détectée${liveStats.personsNow > 1 ? "s" : ""} · Salle : ${liveStats.occupancy}/${liveStats.capacity} · Passages : +${liveStats.entries}`}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
+              {videoDims ? `${videoDims} · ` : ""}
+              {liveStats.lastSync
+                ? `Synchronisé à ${liveStats.lastSync} (${liveStats.sentCount} mesures)`
+                : canSendTelemetry
+                  ? "Envoi auto toutes les 10s · 0 vidéo stockée"
+                  : "Mode aperçu local · 0 vidéo stockée"}
+            </span>
+          </div>
         ) : null}
 
         <svg
           viewBox="0 0 320 180"
-          className="relative z-10 h-full w-full"
+          className="relative z-10 h-full w-full pointer-events-none"
           role="img"
           aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
         >
@@ -284,47 +1080,87 @@ export function CameraZoneBlueprintSvg({ camera }: { camera: CameraDeviceData })
             </pattern>
           </defs>
 
-          {/* Subtle reference grid */}
-          <line
-            x1="0"
-            y1="90"
-            x2="320"
-            y2="90"
-            stroke="rgba(255,255,255,0.12)"
-            strokeDasharray="4 4"
-          />
-          <line
-            x1="160"
-            y1="0"
-            x2="160"
-            y2="180"
-            stroke="rgba(255,255,255,0.10)"
-            strokeDasharray="4 4"
-          />
+          {/* Subtle reference grid & zones: hidden during live video unless user clicks "Afficher les zones" */}
+          {(!liveOn && !edgePreviewOn) || showZonesOverlay ? (
+            <>
+              <line
+                x1="0"
+                y1="90"
+                x2="320"
+                y2="90"
+                stroke="rgba(255,255,255,0.12)"
+                strokeDasharray="4 4"
+              />
+              <line
+                x1="160"
+                y1="0"
+                x2="160"
+                y2="180"
+                stroke="rgba(255,255,255,0.10)"
+                strokeDasharray="4 4"
+              />
 
-          {/* Operational Zones */}
-          {zones.map((z, idx) => {
-            const zObj = z as Record<string, unknown>;
-            const pts = toSvgPoints(zObj.polygon ?? zObj.points);
-            if (!pts) return null;
-            const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
-            const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
-            const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
-            const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
-            return (
-              <g key={String(zObj.zone_id ?? idx)}>
-                <polygon
-                  points={pts}
-                  fill={colors.fill}
-                  stroke={colors.stroke}
-                  strokeWidth="1.5"
-                />
-                <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
-                  {String(zObj.name ?? zObj.zone_id ?? "Zone")}
-                </text>
-              </g>
-            );
-          })}
+              {/* Operational Zones */}
+              {zones.map((z, idx) => {
+                const zObj = z as Record<string, unknown>;
+                const pts = toSvgPoints(zObj.polygon ?? zObj.points);
+                if (!pts) return null;
+                const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
+                const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
+                const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
+                const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
+                return (
+                  <g key={String(zObj.zone_id ?? idx)}>
+                    <polygon
+                      points={pts}
+                      fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
+                      stroke={colors.stroke}
+                      strokeWidth="1.5"
+                    />
+                    <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
+                      {String(zObj.name ?? zObj.zone_id ?? "Zone")}
+                    </text>
+                  </g>
+                );
+              })}
+            </>
+          ) : null}
+
+          {/* Real-time AI Person Bounding Boxes (Anonymous silhouettes, 0 facial recognition) */}
+          {liveOn
+            ? detections.map((det, idx) => (
+                <g key={idx}>
+                  <rect
+                    x={det.x}
+                    y={det.y}
+                    width={det.w}
+                    height={det.h}
+                    fill="rgba(74, 222, 128, 0.12)"
+                    stroke={det.stroke}
+                    strokeWidth="1.8"
+                    rx="3"
+                  />
+                  <rect
+                    x={det.x}
+                    y={Math.max(2, det.y - 12)}
+                    width={Math.max(58, det.zoneLabel.length * 5.2 + 26)}
+                    height="11"
+                    fill="#0d0b0a"
+                    fillOpacity="0.82"
+                    rx="2"
+                  />
+                  <text
+                    x={det.x + 3}
+                    y={Math.max(10, det.y - 4)}
+                    fill={det.stroke}
+                    fontSize="7.5"
+                    fontFamily="monospace"
+                  >
+                    {det.zoneLabel} {Math.round(det.score * 100)}%
+                  </text>
+                </g>
+              ))
+            : null}
 
           {/* Privacy Masks (Blacked out before inference — Law 09-08) */}
           {masks.map((m, idx) => {
@@ -501,13 +1337,12 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
     <>
       <Button
         size="sm"
-        variant="primary"
+        variant="secondary"
         type="button"
         onClick={() => setModalOpen(true)}
-        className="btn-sheen"
       >
-        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Installer (1 clic)</span>
+        <Server className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Boîtier 24/7 (Installateur)</span>
       </Button>
 
       {modalOpen ? (

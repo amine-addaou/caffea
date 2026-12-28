@@ -78,6 +78,7 @@ const ALL_MODULES: ReadonlyArray<{ key: VisionModuleKey; label: string }> = [
 ];
 
 type CameraBrandPreset =
+  | "browser_device"
   | "hikvision"
   | "dahua"
   | "tapo"
@@ -91,6 +92,11 @@ const CAMERA_BRAND_PRESETS: ReadonlyArray<{
   label: string;
   buildUrl: (ip: string, user: string, pass: string) => string;
 }> = [
+  {
+    key: "browser_device",
+    label: "Caméra de cet appareil (0 installation)",
+    buildUrl: () => "",
+  },
   {
     key: "hikvision",
     label: "Hikvision",
@@ -175,7 +181,7 @@ export function VisionWorkspace() {
     "entrance" | "seating" | "counter" | "till_area" | "multi_purpose"
   >("multi_purpose");
   const [camRtsp, setCamRtsp] = React.useState("");
-  const [camBrand, setCamBrand] = React.useState<CameraBrandPreset>("hikvision");
+  const [camBrand, setCamBrand] = React.useState<CameraBrandPreset>("browser_device");
   const [camIp, setCamIp] = React.useState("");
   const [camUser, setCamUser] = React.useState("admin");
   const [camPass, setCamPass] = React.useState("");
@@ -195,8 +201,29 @@ export function VisionWorkspace() {
     Record<string, "verified_benign" | "pos_sync_gap" | "escalated_audit" | "dismissed">
   >({});
 
+  const [statsSince, setStatsSince] = React.useState<string | undefined>(() => {
+    if (typeof window === "undefined") return undefined;
+    return window.localStorage.getItem("caffea.vision.statsSince") || undefined;
+  });
   const [refreshTick, setRefreshTick] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
+
+  const handleResetStatsZero = () => {
+    const nowIso = new Date().toISOString();
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("caffea.vision.statsSince", nowIso);
+    }
+    setStatsSince(nowIso);
+    setNotice("Compteurs remis à 0 ! Les nouvelles détections en direct apparaîtront ici dès maintenant.");
+  };
+
+  const handleRestore24hStats = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("caffea.vision.statsSince");
+    }
+    setStatsSince(undefined);
+    setNotice("Historique complet des 24 dernières heures restauré.");
+  };
 
   React.useEffect(() => {
     let active = true;
@@ -213,9 +240,9 @@ export function VisionWorkspace() {
         }
         const [branchList, ov, camList, evList, revList] = await Promise.all([
           fetchBranches(controller.signal),
-          fetchVisionOverview(undefined, controller.signal),
+          fetchVisionOverview(undefined, controller.signal, statsSince),
           fetchVisionCameras(controller.signal),
-          fetchVisionEvents({ limit: 80 }, controller.signal),
+          fetchVisionEvents({ limit: 80, since: statsSince }, controller.signal),
           fetchVisionReviews(controller.signal),
         ]);
         if (!active) return;
@@ -246,7 +273,7 @@ export function VisionWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, statsSince]);
 
   const toggleModule = (mod: VisionModuleKey) => {
     setCamModules((prev) => {
@@ -285,10 +312,12 @@ export function VisionWorkspace() {
       setCamName("");
       setCamLocation("");
       setCamRtsp("");
-      setNotice("Edge camera registered. Confirm CNDP review & signage before activating.");
+      setNotice(
+        "Caméra enregistrée ! Cliquez sur « Confirmer CNDP » → « Activer » → « Lancer l'IA en direct (0 installation) »."
+      );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to register camera.");
+      setError(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer la caméra.");
     }
   };
 
@@ -301,10 +330,12 @@ export function VisionWorkspace() {
         public_signage_confirmed: true,
         cndp_declaration_reference: cndpRefByCam[cameraId]?.trim() || undefined,
       });
-      setNotice("Morocco Law 09-08 / CNDP review & on-site signage attestation recorded.");
+      setNotice("Conformité Loi 09-08 / CNDP et affichage en salle confirmés.");
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to save CNDP acknowledgment.");
+      setError(
+        err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer la confirmation CNDP."
+      );
     }
   };
 
@@ -315,8 +346,8 @@ export function VisionWorkspace() {
       await updateVisionCamera(cameraId, { status: nextStatus });
       setNotice(
         nextStatus === "active"
-          ? "Camera telemetry activated."
-          : "Camera paused — incoming edge telemetry will be rejected until resumed."
+          ? "Caméra activée ! Cliquez sur « Lancer l'IA en direct (0 installation) » pour démarrer le suivi."
+          : "Caméra mise en pause."
       );
       refresh();
     } catch (err) {
@@ -403,6 +434,25 @@ export function VisionWorkspace() {
               size="sm"
               variant="secondary"
               type="button"
+              onClick={handleResetStatsZero}
+              title="Remettre les compteurs et la courbe à zéro pour un nouveau test"
+            >
+              <span>Remettre à 0</span>
+            </Button>
+            {statsSince ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                type="button"
+                onClick={handleRestore24hStats}
+              >
+                <span>Voir 24h</span>
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="secondary"
+              type="button"
               onClick={() => {
                 setPrintCndpRef(cameras[0]?.cndp_declaration_reference ?? null);
                 setCndpModalOpen(true);
@@ -478,19 +528,26 @@ export function VisionWorkspace() {
           <Card className="animate-pop-spring border-sage/50 bg-sage/8">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base text-sage">
-                <KeyRound className="h-4 w-4" aria-hidden="true" />
-                <span>Clé d&apos;accès unique — {issuedToken.cameraName}</span>
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <span>Caméra « {issuedToken.cameraName} » prête !</span>
               </CardTitle>
               <CardDescription>
-                Copiez cette clé maintenant : l&apos;assistant d&apos;installation en 1 clic vous la demandera une seule fois.
+                Aucune installation n&apos;est nécessaire : confirmez simplement la conformité CNDP,
+                cliquez sur <strong>Activer</strong>, puis sur{" "}
+                <strong>Lancer l&apos;IA en direct (0 installation)</strong>.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2">
-              <pre className="overflow-x-auto rounded-xl border border-border bg-background p-3 font-mono text-xs select-all">
-                {issuedToken.token}
-              </pre>
+            <CardContent className="space-y-2.5">
+              <details className="rounded-xl border border-border/80 bg-background/80 px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                  Afficher la clé technique (uniquement pour boîtier 24/7 Hikvision / Dahua)
+                </summary>
+                <pre className="mt-2 overflow-x-auto rounded-lg border border-border bg-background p-2.5 font-mono text-xs select-all">
+                  {issuedToken.token}
+                </pre>
+              </details>
               <Button size="sm" variant="secondary" onClick={() => setIssuedToken(null)}>
-                Masquer la clé
+                Compris, fermer
               </Button>
             </CardContent>
           </Card>
@@ -696,10 +753,10 @@ export function VisionWorkspace() {
                         />
                       </div>
 
-                      {/* 1-Click Camera Brand Selector (Zero RTSP syntax for clients!) */}
+                      {/* 1-Click Camera Source Selector (Zero-Install default + IP presets) */}
                       <div className="space-y-2.5 rounded-xl border border-border bg-muted/25 p-3.5">
                         <p className="text-xs font-semibold text-foreground">
-                          Marque de votre caméra (configuration automatique)
+                          Source de la caméra (recommandé : 0 installation)
                         </p>
                         <div className="flex flex-wrap gap-1.5">
                           {CAMERA_BRAND_PRESETS.map((preset) => (
@@ -708,7 +765,10 @@ export function VisionWorkspace() {
                               type="button"
                               onClick={() => {
                                 setCamBrand(preset.key);
-                                if (preset.key !== "custom" && camIp.trim()) {
+                                if (preset.key === "browser_device") {
+                                  setCamRtsp("");
+                                  setCamIp("");
+                                } else if (preset.key !== "custom" && camIp.trim()) {
                                   setCamRtsp(preset.buildUrl(camIp.trim(), camUser, camPass));
                                 }
                               }}
@@ -723,7 +783,13 @@ export function VisionWorkspace() {
                           ))}
                         </div>
 
-                        {camBrand !== "custom" ? (
+                        {camBrand === "browser_device" ? (
+                          <p className="rounded-lg border border-sage/35 bg-sage/8 px-3 py-2 text-xs text-foreground">
+                            <strong className="text-sage">Mode le plus simple :</strong> utilisez
+                            directement la caméra de votre téléphone, tablette ou PC — aucun
+                            logiciel, aucun boîtier Docker, aucune adresse IP à configurer.
+                          </p>
+                        ) : camBrand !== "custom" ? (
                           <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
                             <Input
                               label="Adresse IP locale"
@@ -893,7 +959,7 @@ export function VisionWorkspace() {
                             </div>
                           </div>
 
-                          <CameraZoneBlueprintSvg camera={cam} />
+                          <CameraZoneBlueprintSvg camera={cam} onTelemetrySent={refresh} />
 
                           <div className="flex flex-wrap gap-1.5">
                             {cam.enabled_modules.map((m) => (
@@ -906,13 +972,13 @@ export function VisionWorkspace() {
                           {!cam.cndp_review_acknowledged || !cam.public_signage_confirmed ? (
                             <div className="space-y-2 rounded-lg border border-brass/35 bg-brass/5 p-3">
                               <p className="text-xs font-medium text-foreground">
-                                Law 09-08 / CNDP Gate Pending: confirm legal compliance review &
-                                visible customer signage before activating.
+                                Étape obligatoire (Loi 09-08 / CNDP) : confirmez l&apos;affichage
+                                d&apos;information en salle avant d&apos;activer la caméra.
                               </p>
                               <div className="flex flex-wrap items-end gap-2">
                                 <div className="flex-1 min-w-[180px]">
                                   <Input
-                                    label="CNDP Declaration Ref (Optional)"
+                                    label="Référence déclaration CNDP (Optionnel)"
                                     value={cndpRefByCam[cam.id] ?? ""}
                                     onChange={(e) =>
                                       setCndpRefByCam((prev) => ({
