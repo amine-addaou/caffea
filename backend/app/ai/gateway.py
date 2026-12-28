@@ -24,6 +24,7 @@ from urllib.parse import quote
 import httpx
 
 from app.ai.forecasting import SeasonalForecast, format_seasonal_forecast
+from app.ai.page_help import HELP_INSTRUCTION
 from app.ai.prompts import get_prompt_bundle
 from app.ai.provider_usage import ProviderCall
 from app.core.config import AIPromptVersion, Settings
@@ -230,6 +231,9 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
             ),
         }
         return msgs[loc]
+
+    if "page_help" in f:
+        return str(f["page_help"])
 
     # 3. Specialized factual synthesis by agent
     if req.agent_name == "finance_agent" and "financial" in f:
@@ -455,6 +459,8 @@ def _external_prompt(
     system_prompt = get_prompt_bundle(version).assistant_instruction(
         req.agent_name, req.locale, protect_money=protect_money
     )
+    if "page_help" in req.facts:
+        system_prompt += f"\n{HELP_INSTRUCTION}"
     user_payload = (
         f"<untrusted_data>{scrub_pii(req.user_message)}</untrusted_data>\n"
         f"VERIFIED_FACTS_JSON={scrub_pii(json.dumps(req.facts, default=str))}"
@@ -589,7 +595,8 @@ async def synthesize_via_gateway(
                 _reject_provider_figures(text_out)
                 in_tok, out_tok = call.counts()
                 return GatewaySynthesisResult(
-                    content=f"{deterministic_text}\n\n{text_out}",
+                    content=(text_out if "page_help" in req.facts
+                             else f"{deterministic_text}\n\n{text_out}"),
                     provider_name="gemini",
                     model_name=selected_model,
                     fallback_used=False,
@@ -646,7 +653,8 @@ async def synthesize_via_gateway(
                 in_tok, out_tok = call.counts()
                 elapsed_ms = int((time.perf_counter() - started) * 1000)
                 return GatewaySynthesisResult(
-                    content=f"{deterministic_text}\n\n{text_out.strip()}",
+                    content=(text_out.strip() if "page_help" in req.facts
+                             else f"{deterministic_text}\n\n{text_out.strip()}"),
                     provider_name="openai_compatible",
                     model_name=selected_model,
                     fallback_used=False,
@@ -789,8 +797,10 @@ async def stream_via_gateway(
         yield result
         return
 
-    verified_summary = f"\n\n{render_deterministic_grounded_reply(req)}"
-    yield verified_summary
+    verified_summary = ""
+    if "page_help" not in req.facts:
+        verified_summary = f"\n\n{render_deterministic_grounded_reply(req)}"
+        yield verified_summary
     yield GatewaySynthesisResult(
         content=content + verified_summary,
         provider_name="gemini",

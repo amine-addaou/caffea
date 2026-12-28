@@ -26,6 +26,7 @@ from app.ai.gateway import (
     stream_via_gateway,
     synthesize_via_gateway,
 )
+from app.ai.page_help import PAGE_HELP
 from app.ai.provider_usage import ProviderCall
 from app.api.dependencies import AuthPrincipal
 from app.core.config import Settings
@@ -58,9 +59,20 @@ from app.services import (
 from app.services.audit_service import record_audit_event
 
 logger = logging.getLogger(__name__)
+_DAY_COUNTS = {
+    word: count
+    for words in (
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen "
+        "fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+        "zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize "
+        "quatorze quinze seize dix-sept dix-huit dix-neuf vingt",
+    )
+    for count, word in enumerate(words.split())
+}
+_DAY_COUNT_PATTERN = r"\d+|" + "|".join(sorted(_DAY_COUNTS, key=len, reverse=True))
 _RECENT_DAYS = re.compile(
-    r"\b(?:last|past|previous)\s+(\d+)\s+days?\b"
-    r"|\b(\d+)\s+derniers?\s+jours?\b"
+    rf"\b(?:last|past|previous|for|over)\s+({_DAY_COUNT_PATTERN})\s+days?\b"
+    rf"|\b({_DAY_COUNT_PATTERN})\s+(?:derniers?\s+)?jours?\b"
     r"|\b(?:آخر|اخر|خلال)\s+(\d+)\s+(?:يوم\w*|أيام|ايام|نهار)\b",
     re.IGNORECASE,
 )
@@ -446,7 +458,8 @@ def _reporting_period(
     match = _RECENT_DAYS.search(payload.message)
     if match is None:
         return payload.period_preset, None, None
-    days = int(next(value for value in match.groups() if value is not None))
+    value = next(value for value in match.groups() if value is not None).lower()
+    days = int(value) if value.isdecimal() else _DAY_COUNTS[value]
     if not 1 <= days <= 366:
         raise AppError(
             code="invalid_period",
@@ -918,7 +931,10 @@ async def _run_reserved_turn(
     assert principal.organization_id is not None
     now = datetime.now(UTC)
     response_locale = await _resolve_response_locale(principal, payload.response_locale)
-    routed_agent = route_agent(payload.message, payload.preferred_agent)
+    routed_agent = (
+        "owner_assistant" if payload.help_mode
+        else route_agent(payload.message, payload.preferred_agent)
+    )
     security_flags = detect_security_threats(payload.message)
 
     selection = None
@@ -927,6 +943,7 @@ async def _run_reserved_turn(
     )
     if (
         not security_flags
+        and not payload.help_mode
         and payload.preferred_agent is None
         and routed_agent != "forecasting_agent"
         and all(permission in principal.permissions for permission in routed_permissions)
@@ -953,10 +970,12 @@ async def _run_reserved_turn(
     tool_drafts: list[_ToolAuditDraft] = []
     suggested_actions: list[SuggestedApprovalAction] = []
     provenance: dict[str, Any] = {
-        "data_source": "postgresql_live_ledger",
+        "data_source": "application_page_guide" if payload.help_mode else "postgresql_live_ledger",
         "generated_at": now.isoformat(),
         "agent": routed_agent,
         "period_preset": payload.period_preset,
+        "page_context": payload.page_context,
+        "help_mode": payload.help_mode,
     }
 
     # 2. Collect verified facts with the signed-in user's scope.
@@ -967,9 +986,13 @@ async def _run_reserved_turn(
     for tool_name, agent in routes:
         tool_result = (
             _AgentToolResult({}, [], [], [], {})
-            if security_flags
+            if security_flags or payload.help_mode
             else await _collect_agent_facts(agent, payload, principal, today=now.date())
         )
+        if payload.help_mode and not security_flags:
+            tool_result.facts["page_help"] = PAGE_HELP.get(
+                payload.page_context or "assistant", PAGE_HELP["assistant"]
+            )
         denied_permissions.extend(tool_result.denied_permissions)
         tool_drafts.extend(
             replace(draft, tool_name=tool_name) if tool_name else draft

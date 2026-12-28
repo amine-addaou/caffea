@@ -31,6 +31,12 @@ class AIAssistantAskRequest(BaseModel):
     preferred_agent: AgentName | None = None
     response_locale: AILocale | None = None
     period_preset: Literal["today", "7d", "30d"] = "7d"
+    page_context: Literal[
+        "dashboard", "analytics", "inventory", "operations", "workforce", "employees",
+        "equipment", "customers", "automations", "billing", "profile", "vision",
+        "supplier-portal", "assistant", "onboarding",
+    ] | None = None
+    help_mode: bool = False
 
 
 class SuggestedApprovalAction(BaseModel):
