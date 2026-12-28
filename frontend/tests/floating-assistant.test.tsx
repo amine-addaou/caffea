@@ -63,7 +63,7 @@ it("offers a direct Inventory link for the server’s stock guidance", async () 
       provider_used: "deterministic_local",
       model_used: null,
       prompt_version: null,
-      provenance: { page_help_target: "/inventory" },
+      provenance: { workspace_target: "/inventory" },
       suggested_actions: [],
       security_flags: [],
       created_at: "2026-12-28T12:00:00Z",
@@ -76,7 +76,7 @@ it("offers a direct Inventory link for the server’s stock guidance", async () 
     target: { value: "fin ymknli nl9a stock" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  expect(await screen.findByRole("link", { name: "Open Stock & Suppliers" })).toHaveAttribute(
+  expect(await screen.findByRole("link", { name: "Open workspace page" })).toHaveAttribute(
     "href", "/inventory",
   );
 });
@@ -96,7 +96,6 @@ it("sends current page context and uses the final reply once", async () => {
   expect(streamAIAssistant).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       page_context: "inventory",
-      help_mode: true,
       message: "Explain invoices",
     }),
     expect.any(Function),
@@ -105,7 +104,7 @@ it("sends current page context and uses the final reply once", async () => {
   pathname = "/analytics";
   view.rerender(<FloatingAssistant />);
   expect(screen.getByText("/analytics")).toBeInTheDocument();
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "data" } });
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("textbox"), {
     target: { value: "Show sales" },
   });
@@ -114,7 +113,6 @@ it("sends current page context and uses the final reply once", async () => {
     expect(streamAIAssistant).toHaveBeenLastCalledWith(
       expect.objectContaining({
         page_context: "analytics",
-        help_mode: false,
         conversation_id: "conversation-a",
       }),
       expect.any(Function),

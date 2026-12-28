@@ -1,7 +1,5 @@
 """Application guidance maintained by the server, independent of browser page content."""
 
-import re
-
 PAGE_HELP: dict[str, str] = {
     "dashboard": (
         "Dashboard shows café indicators and alerts. Use the workspace navigation to open the "
@@ -9,12 +7,14 @@ PAGE_HELP: dict[str, str] = {
         "permissions."
     ),
     "analytics": (
-        "Analytics shows sales and financial reports. Select the reporting period and "
+        "Analytics shows sales and financial reports. The daily sales chart plots paid sales "
+        "revenue by day in the café currency. Select the reporting period and "
         "available branch filters before reading totals. Financial figures require financial "
         "reporting permission."
     ),
     "inventory": (
-        "Inventory contains stock, suppliers and purchase orders. Draft receipt from invoice "
+        "Stock & Suppliers contains the Stock tab, suppliers and purchase orders. "
+        "Draft receipt from invoice "
         "accepts a supplier invoice for Gemini extraction. Review the extracted supplier, "
         "items and quantities. Extraction alone does not receive goods. Receiving stock "
         "requires a separate human confirmation. Purchase orders require Owner approval "
@@ -76,27 +76,3 @@ PAGE_HELP: dict[str, str] = {
         "information shown on the current form."
     ),
 }
-
-HELP_INSTRUCTION = (
-    "Answer the specific question using only the supplied page_help reference. "
-    "Understand Moroccan Darija written in Latin letters and numbers as well as Arabic script. "
-    "Use the language of the question when clear, otherwise use the requested locale. "
-    "If the reference does not answer the question, say so instead of summarizing the page. "
-    "Never claim to see form values, inspect an uploaded file, or execute an action. "
-    "Direct the user to Café data mode for live business questions."
-)
-
-_STOCK = re.compile(r"\b(?:stock|inventory|inventaire|st[oou]+k|المخزون|الستوك)\b")
-_WHERE = re.compile(r"\b(?:where|find|open|access|où|trouver|fin|فين|أين|اين)\b")
-
-
-def page_help_facts(message: str, page: str) -> dict[str, str]:
-    question = message.casefold()
-    facts = {"page_help": PAGE_HELP[page]}
-    if _STOCK.search(question) and _WHERE.search(question):
-        facts["page_help"] += (
-            " The workspace menu entry for inventory is Stock & Suppliers. "
-            "The Stock tab lists inventory, and the application can display an Inventory link."
-        )
-        facts["page_help_target"] = "/inventory"
-    return facts

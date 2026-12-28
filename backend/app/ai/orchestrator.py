@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from anyio import CancelScope
 from sqlalchemy import func, or_, select
@@ -22,13 +23,13 @@ from sqlalchemy.orm import selectinload
 from app.ai.forecasting import build_seasonal_forecast
 from app.ai.gateway import (
     GatewaySynthesisRequest,
+    render_deterministic_grounded_reply,
     select_gemini_tools,
     stream_via_gateway,
     synthesize_via_gateway,
 )
-from app.ai.page_help import page_help_facts
+from app.ai.page_help import PAGE_HELP
 from app.ai.provider_usage import ProviderCall
-from app.ai.social_chat import social_intent
 from app.api.dependencies import AuthPrincipal
 from app.core.config import Settings
 from app.core.errors import AppError, ForbiddenError
@@ -343,6 +344,20 @@ _READ_ONLY_TOOLS = {
     ),
     "get_shift_summary": _ReadOnlyTool(
         "workforce_agent", "org.read", "Read counts of shifts, pending tasks and handovers."
+    ),
+}
+_CONVERSATIONAL_TOOLS = {
+    **_READ_ONLY_TOOLS,
+    "get_sales_forecast": _ReadOnlyTool(
+        "forecasting_agent", "reports.operational.read",
+        "Read the verified seasonal sales forecast.",
+    ),
+    "get_customer_experience_summary": _ReadOnlyTool(
+        "customer_experience_agent", "reports.operational.read",
+        "Read reservation volume and how customers place their orders.",
+    ),
+    "get_marketing_opportunities": _ReadOnlyTool(
+        "marketing_agent", "reports.operational.read", "Read slow-moving items for promotion ideas."
     ),
 }
 
@@ -872,13 +887,36 @@ async def stream_owner_assistant(
     started = time.perf_counter()
     try:
         async with tenant_scoped_session(org_id, user_id=principal.user_id) as db:
-            currency = (
+            currency, timezone = (
                 await db.execute(
-                    select(Organization.currency).where(Organization.id == org_id)
+                    select(Organization.currency, Organization.timezone).where(
+                        Organization.id == org_id,
+                    )
                 )
-            ).scalar_one()
+            ).one()
+            conversation_locale = None
+            history: list[dict[str, str]] = []
             if payload.conversation_id is not None:
-                await _get_owned_conversation(db, payload.conversation_id, principal.user_id)
+                conversation = await _get_owned_conversation(
+                    db, payload.conversation_id, principal.user_id,
+                )
+                if conversation.response_locale in ("fr", "en", "ar", "ary"):
+                    conversation_locale = cast(AILocale, conversation.response_locale)
+                if payload.page_context is not None or payload.help_mode:
+                    recent = await db.scalars(
+                        select(AIMessage).where(AIMessage.conversation_id == conversation.id)
+                        .order_by(
+                            AIMessage.created_at.desc(), AIMessage.role.asc(), AIMessage.id.desc(),
+                        ).limit(8)
+                    )
+                    history = [
+                        {"role": item.role, "text": item.content[:1000]}
+                        for item in reversed(recent.all())
+                        if not item.security_flags and (
+                            item.role == "user"
+                            or item.provenance.get("data_source") == "workspace_chat"
+                        )
+                    ]
             if payload.branch_id is not None:
                 branch = await db.scalar(
                     select(Branch.id).where(
@@ -898,6 +936,8 @@ async def stream_owner_assistant(
             _run_reserved_turn(
                 payload, principal=tool_principal, settings=settings, stream=stream,
                 currency=currency, reservation_id=reservation_id, provider_calls=provider_calls,
+                timezone=timezone, conversation_locale=conversation_locale,
+                history=history,
             )
         ) as events:
             async for event in events:
@@ -928,17 +968,25 @@ async def _run_reserved_turn(
     currency: str,
     reservation_id: uuid.UUID,
     provider_calls: list[ProviderCall],
+    timezone: str,
+    conversation_locale: AILocale | None,
+    history: list[dict[str, str]],
 ) -> AsyncGenerator[str | AIAssistantAskResponse, None]:
     assert principal.organization_id is not None
     now = datetime.now(UTC)
-    response_locale = await _resolve_response_locale(principal, payload.response_locale)
-    social = social_intent(payload.message)
-    assistant_key_only = payload.page_context is not None or payload.help_mode or social is not None
+    response_locale = await _resolve_response_locale(
+        principal,
+        payload.response_locale or conversation_locale,
+    )
+    assistant_key_only = payload.page_context is not None or payload.help_mode
     routed_agent = (
-        "owner_assistant" if payload.help_mode or social
+        "owner_assistant" if assistant_key_only
         else route_agent(payload.message, payload.preferred_agent)
     )
     security_flags = detect_security_threats(payload.message)
+    page = payload.page_context or "assistant"
+    chat_context = {"current_page": page, "recent_conversation": history}
+    tools = _CONVERSATIONAL_TOOLS if assistant_key_only else _READ_ONLY_TOOLS
 
     selection = None
     routed_permissions = next(
@@ -946,27 +994,33 @@ async def _run_reserved_turn(
     )
     if (
         not security_flags
-        and not payload.help_mode
-        and social is None
-        and payload.preferred_agent is None
-        and routed_agent != "forecasting_agent"
-        and all(permission in principal.permissions for permission in routed_permissions)
+        and (assistant_key_only or (
+            payload.preferred_agent is None
+            and routed_agent != "forecasting_agent"
+            and all(permission in principal.permissions for permission in routed_permissions)
+        ))
     ):
         available = {
             name: tool.description
-            for name, tool in _READ_ONLY_TOOLS.items()
+            for name, tool in tools.items()
             if tool.permission in principal.permissions
         }
+        if assistant_key_only:
+            available["get_cafe_clock"] = "Read the current date and time in the café timezone."
         selection = await select_gemini_tools(
             payload.message, available, locale=response_locale, settings=settings,
             provider_calls=provider_calls,
             assistant_key_only=assistant_key_only,
+            chat_context=chat_context if assistant_key_only else None,
+            workspace_pages=tuple(PAGE_HELP) if assistant_key_only else (),
         )
+        if selection and selection.reply_locale:
+            response_locale = selection.reply_locale
 
     selected = [
-        (name, _READ_ONLY_TOOLS[name].agent)
+        (name, tools[name].agent)
         for name in (selection.names if selection else ())
-        if name in _READ_ONLY_TOOLS and _READ_ONLY_TOOLS[name].permission in principal.permissions
+        if name in tools and tools[name].permission in principal.permissions
     ]
     if selected:
         routed_agent = selected[0][1]
@@ -975,34 +1029,26 @@ async def _run_reserved_turn(
     tool_drafts: list[_ToolAuditDraft] = []
     suggested_actions: list[SuggestedApprovalAction] = []
     provenance: dict[str, Any] = {
-        "data_source": "application_page_guide" if payload.help_mode else "postgresql_live_ledger",
+        "data_source": "workspace_chat" if assistant_key_only else "postgresql_live_ledger",
         "generated_at": now.isoformat(),
         "agent": routed_agent,
         "period_preset": payload.period_preset,
         "page_context": payload.page_context,
-        "help_mode": payload.help_mode,
     }
+    if selection and selection.target_page:
+        provenance["workspace_target"] = f"/{selection.target_page}"
 
     # 2. Collect verified facts with the signed-in user's scope.
     requests: list[GatewaySynthesisRequest] = []
     routes: list[tuple[str | None, AgentName]] = (
-        list(selected) if selected else [(None, routed_agent)]
+        list(selected) if assistant_key_only or selected else [(None, routed_agent)]
     )
     for tool_name, agent in routes:
         tool_result = (
             _AgentToolResult({}, [], [], [], {})
-            if security_flags or payload.help_mode or social
+            if security_flags
             else await _collect_agent_facts(agent, payload, principal, today=now.date())
         )
-        if social and not security_flags:
-            tool_result.facts["social_chat"] = social
-            provenance["data_source"] = "social_chat"
-        elif payload.help_mode and not security_flags:
-            tool_result.facts.update(page_help_facts(
-                payload.message, payload.page_context or "assistant",
-            ))
-            if target := tool_result.facts.get("page_help_target"):
-                provenance["page_help_target"] = target
         denied_permissions.extend(tool_result.denied_permissions)
         tool_drafts.extend(
             replace(draft, tool_name=tool_name) if tool_name else draft
@@ -1023,22 +1069,47 @@ async def _run_reserved_turn(
             )
         )
 
+    if assistant_key_only:
+        facts: dict[str, Any] = {
+            name: req.facts for (name, _), req in zip(routes, requests, strict=True)
+            if name is not None
+        }
+        details = [render_deterministic_grounded_reply(req) for req in requests]
+        if selected:
+            provenance["data_source"] = "postgresql_live_ledger"
+        if selection and "get_cafe_clock" in selection.names:
+            try:
+                clock = ZoneInfo(timezone)
+            except (ZoneInfoNotFoundError, ValueError):
+                clock = ZoneInfo("UTC")
+            local_now = now.astimezone(clock)
+            facts["get_cafe_clock"] = {
+                "date": local_now.date().isoformat(), "time": local_now.strftime("%H:%M"),
+                "timezone": clock.key,
+            }
+            details.append(f"{local_now:%Y-%m-%d %H:%M} ({clock.key})")
+            if not selected:
+                provenance["data_source"] = "server_clock"
+        requests = [GatewaySynthesisRequest(
+            user_message=payload.message, agent_name=routed_agent, locale=response_locale,
+            currency=currency, facts=facts or ({"general_chat": True} if selection else {}),
+            denied_permissions=denied_permissions, security_flags=security_flags,
+            assistant_key_only=True,
+            chat_context={**chat_context, "workspace_guide": PAGE_HELP},
+            verified_details="\n\n".join(details) if details else None,
+        )]
+
     # 3. Compose replies from the verified facts without letting the provider invent figures.
     if len(requests) > 1:
-        selected_settings = settings if assistant_key_only else settings.model_copy(
-            update={"ai_gateway_provider": "deterministic_local"},
-        )
+        local_settings = settings.model_copy(update={"ai_gateway_provider": "deterministic_local"})
         replies = [
-            await synthesize_via_gateway(
-                request, settings=selected_settings, provider_calls=provider_calls,
-            ) for request in requests
+            await synthesize_via_gateway(request, settings=local_settings) for request in requests
         ]
         gw_result = replace(
-            next((reply for reply in replies if reply.provider_name == "gemini"), replies[0]),
+            replies[0],
             content="\n\n".join(reply.content for reply in replies),
             input_tokens=sum(reply.input_tokens for reply in replies),
             output_tokens=sum(reply.output_tokens for reply in replies),
-            estimated_cost_usd=sum((reply.estimated_cost_usd for reply in replies), Decimal(0)),
             latency_ms=sum(reply.latency_ms for reply in replies),
         )
         if stream:
@@ -1076,6 +1147,8 @@ async def _run_reserved_turn(
         conv: AIConversation | None = None
         if payload.conversation_id is not None:
             conv = await _get_owned_conversation(db, payload.conversation_id, principal.user_id)
+            if not security_flags:
+                conv.response_locale = response_locale
         if conv is None:
             conv = AIConversation(
                 organization_id=principal.organization_id,
