@@ -7,6 +7,7 @@ import { Link, usePathname } from "@/i18n/navigation";
 import type { AppLocale } from "@/i18n/routing";
 import { Button } from "@/components/ui/button";
 import { ApiClientError, fetchAuthMe, streamAIAssistant } from "@/lib/api";
+import mascotStyles from "./coffee-mascot.module.css";
 
 const PAGES = [
   "dashboard",
@@ -27,18 +28,23 @@ const PAGES = [
 ] as const;
 type Page = (typeof PAGES)[number];
 
-function HappyCoffeeCup() {
+type CupExpression = "idle" | "thinking" | "talking" | "happy" | "retry";
+
+function HappyCoffeeCup({ expression }: { expression: CupExpression }) {
   return (
-    <span aria-hidden="true" className="relative inline-block h-8 w-9 shrink-0 text-current">
-      <span className="absolute top-0 left-3 h-2 w-0.5 rotate-12 rounded-full bg-current opacity-80" />
-      <span className="absolute top-0 left-[18px] h-1.5 w-0.5 rotate-12 rounded-full bg-current opacity-80" />
-      <span className="absolute top-2 left-6 h-3 w-2 rounded-r-full border-2 border-current" />
-      <span className="absolute top-2 left-1 h-[19px] w-6 rounded-t-sm rounded-b-[9px] bg-current">
-        <span className="absolute top-[5px] left-[6px] size-[3px] rounded-full bg-espresso" />
-        <span className="absolute top-[5px] right-[6px] size-[3px] rounded-full bg-espresso" />
-        <span className="absolute top-[9px] left-[8px] h-[5px] w-2 rounded-b-full border-2 border-t-0 border-espresso" />
+    <span aria-hidden="true" data-expression={expression} className={mascotStyles.mascot}>
+      <span className={mascotStyles.bean} />
+      <span className={mascotStyles.bean} />
+      <span className={mascotStyles.cup}>
+        <span className={mascotStyles.handle} />
+        <span className={mascotStyles.bowl}>
+          <span className={mascotStyles.rim} />
+          <span className={mascotStyles.face}>
+            <span className={mascotStyles.eyes}><span /><span /></span>
+            <span className={mascotStyles.mouth} />
+          </span>
+        </span>
       </span>
-      <span className="absolute bottom-0.5 left-0.5 h-0.5 w-7 rounded-full bg-current" />
     </span>
   );
 }
@@ -175,6 +181,9 @@ function AssistantPanel({
   const input = React.useRef<HTMLTextAreaElement>(null);
   const log = React.useRef<HTMLDivElement>(null);
   const id = React.useId();
+  const expression: CupExpression = pending
+    ? (pending.answer ? "talking" : "thinking")
+    : status ? "retry" : messages.length ? "happy" : "idle";
 
   React.useEffect(() => () => request.current?.abort(), []);
   React.useEffect(() => {
@@ -260,7 +269,9 @@ function AssistantPanel({
         >
           <header className="flex items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="grid size-10 place-items-center rounded-xl bg-espresso text-brass-soft"><HappyCoffeeCup /></span>
+              <span className={`grid size-10 place-items-center rounded-xl ${mascotStyles.badge}`}>
+                <HappyCoffeeCup expression={expression} />
+              </span>
               <div>
                 <h2 id={`${id}-title`} className="font-semibold">CAFFÉA</h2>
                 <p className="text-xs text-muted-foreground">/{page}</p>
@@ -403,9 +414,9 @@ function AssistantPanel({
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((value) => !value)}
-        className="ms-auto flex h-14 w-14 rounded-full bg-espresso p-0 text-brass-soft shadow-xl"
+        className={`ms-auto flex h-14 w-14 rounded-full p-0 shadow-xl ${mascotStyles.badge}`}
       >
-        <HappyCoffeeCup />
+        <HappyCoffeeCup expression={expression} />
       </Button>
     </div>
   );
