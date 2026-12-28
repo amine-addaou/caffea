@@ -30,6 +30,7 @@ from app.ai.orchestrator import AGENT_CATALOG, _reporting_period, ask_owner_assi
 from app.ai.page_help import PAGE_HELP, page_help_facts
 from app.ai.prompts import get_prompt_bundle
 from app.ai.provider_usage import ProviderCall
+from app.ai.social_chat import social_intent
 from app.api.dependencies import AuthPrincipal
 from app.api.v1.ai import stream_ai_assistant
 from app.core.config import Settings, get_settings
@@ -46,6 +47,57 @@ requires_live_pg = pytest.mark.skipif(
     os.environ.get("RUN_PG_TESTS") != "1",
     reason="Set RUN_PG_TESTS=1 with live PostgreSQL 18 to execute Phase 8 tests.",
 )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("Hello, how are you?", "greeting"), ("Hi! Who are you?", "identity"),
+     ("salam labas", "greeting"), ("Hello, show me today's sales", None)],
+)
+def test_social_chat_only_intercepts_standalone_questions(text: str, expected: str | None) -> None:
+    assert social_intent(text) == expected
+
+
+@pytest.mark.parametrize("available", [True, False])
+async def test_social_identity_uses_gemini_or_a_truthful_fallback(
+    monkeypatch: pytest.MonkeyPatch, available: bool,
+) -> None:
+    answer = "I'm Gemini, powering the CAFFÉA assistant."
+    calls = []
+
+    def provider(request: Request) -> Response:
+        calls.append(request)
+        payload = json.loads(request.content)
+        assert "introduce yourself as Gemini" in payload["systemInstruction"]["parts"][0]["text"]
+        if not available:
+            return Response(503)
+        frame = {
+            "candidates": [{"content": {"parts": [{"text": answer}]}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 12},
+        }
+        return Response(200, text=f"data: {json.dumps(frame)}\n\n")
+
+    monkeypatch.setattr(
+        "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
+    )
+    request = GatewaySynthesisRequest(
+        "Who are you?", "owner_assistant", "en", "MAD", {"social_chat": "identity"}, [], [],
+    )
+    settings = Settings(
+        _env_file=None, app_env="test", ai_gateway_provider="openai_compatible",
+        gemini_api_key=SecretStr("mock-key"),
+    )
+    events = [event async for event in stream_via_gateway(request, settings=settings)]
+    assert len(calls) == 1
+    result = events[-1]
+    assert isinstance(result, GatewaySynthesisResult)
+    if available:
+        assert result.provider_name == "gemini"
+        assert result.content == answer
+    else:
+        assert result.provider_name == "deterministic_local"
+        assert "local replies" in result.content
+        assert "Gemini" not in result.content
 
 
 @pytest.mark.parametrize(
@@ -664,6 +716,15 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
             stock_reply = stock_help.json()["reply"]
             assert "ghadi tl9a stock" in stock_reply["content"]
             assert stock_reply["provenance"]["page_help_target"] == "/inventory"
+            social_reply = await owner_a.post(
+                "/api/v1/ai/assistant/ask",
+                json={"message": "Hello, how are you?", "page_context": "dashboard",
+                      "response_locale": "en"},
+                headers={"X-CSRF-Token": csrf_a},
+            )
+            assert social_reply.status_code == 200
+            assert social_reply.json()["tool_executions"] == []
+            assert "How can I help?" in social_reply.json()["reply"]["content"]
             assert (await cashier_a.post(
                 "/api/v1/ai/assistant/ask",
                 json={"message": "Explain inventory", "help_mode": True,
