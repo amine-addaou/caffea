@@ -27,6 +27,7 @@ from app.ai.forecasting import SeasonalForecast, format_seasonal_forecast
 from app.ai.page_help import HELP_INSTRUCTION
 from app.ai.prompts import get_prompt_bundle
 from app.ai.provider_usage import ProviderCall
+from app.ai.social_chat import LOCAL_GREETING, LOCAL_IDENTITY, SOCIAL_INSTRUCTION
 from app.core.config import AIPromptVersion, Settings
 from app.core.errors import AppError
 from app.schemas.phase8 import AgentName, AILocale
@@ -34,6 +35,7 @@ from app.schemas.phase8 import AgentName, AILocale
 logger = logging.getLogger(__name__)
 MAX_ASSISTANT_TOOL_CALLS = 3
 _LOCAL_FIGURE_FACTS = {"financial", "procurement", "overview", "forecast"}
+_GUIDANCE_FACTS = {"page_help", "social_chat"}
 _QUALITATIVE_ONLY = (
     "Provide short qualitative guidance only. The application displays verified figures "
     "separately. Do not write amounts, counts, dates, or percentages, even in words."
@@ -232,6 +234,8 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
         }
         return msgs[loc]
 
+    if "social_chat" in f:
+        return (LOCAL_IDENTITY if f["social_chat"] == "identity" else LOCAL_GREETING)[loc]
     if "page_help" in f:
         return str(f.get("page_help_answer") or f.get("page_help_fallback") or f["page_help"])
 
@@ -461,6 +465,8 @@ def _external_prompt(
     )
     if "page_help" in req.facts:
         system_prompt += f"\n{HELP_INSTRUCTION}"
+    if "social_chat" in req.facts:
+        system_prompt += f"\n{SOCIAL_INSTRUCTION}"
     facts = {"page_help": req.facts["page_help"]} if "page_help" in req.facts else req.facts
     user_payload = (
         f"<untrusted_data>{scrub_pii(req.user_message)}</untrusted_data>\n"
@@ -478,11 +484,13 @@ COMPLEX_REASONING_AGENTS: frozenset[str] = frozenset({"finance_agent", "forecast
 
 
 def _resolve_active_provider_and_key(
-    settings: Settings,
+    settings: Settings, *, social_chat: bool = False,
 ) -> tuple[str, str | None]:
     """Resolve effective AI provider and secret key with zero-config fallback."""
-    if settings.ai_gateway_provider == "gemini":
-        key_obj = settings.gemini_api_key or settings.ai_gateway_api_key
+    if settings.ai_gateway_provider == "gemini" or social_chat:
+        key_obj = settings.gemini_api_key
+        if key_obj is None and settings.ai_gateway_provider == "gemini":
+            key_obj = settings.ai_gateway_api_key
         key_val = key_obj.get_secret_value().strip() if key_obj is not None else ""
         return ("gemini", key_val) if key_val else ("deterministic_local", None)
     if settings.ai_gateway_provider == "openai_compatible":
@@ -506,14 +514,15 @@ def _resolve_active_provider_and_key(
 
 
 def _resolve_model_for_agent(
-    *, provider: str, agent_name: AgentName, settings: Settings
+    *, provider: str, agent_name: AgentName, settings: Settings, social_chat: bool = False,
 ) -> str:
     """Select fast vs complex model per agent responsibility."""
     model = settings.ai_gateway_model.strip()
     if agent_name in COMPLEX_REASONING_AGENTS and settings.ai_gateway_complex_model:
         model = settings.ai_gateway_complex_model
     elif provider == "gemini" and (
-        "gemini_model" in settings.model_fields_set or model in {"", "aci-grounded-v1"}
+        social_chat or "gemini_model" in settings.model_fields_set
+        or model in {"", "aci-grounded-v1"}
     ):
         model = settings.gemini_model
     return model.removeprefix("models/") if provider == "gemini" else model
@@ -526,7 +535,8 @@ async def synthesize_via_gateway(
     """Execute provider-independent AI Gateway with deterministic fallback and metering."""
     started = time.perf_counter()
     deterministic_text = render_deterministic_grounded_reply(req)
-    provider, api_key = _resolve_active_provider_and_key(settings)
+    social_chat = "social_chat" in req.facts
+    provider, api_key = _resolve_active_provider_and_key(settings, social_chat=social_chat)
 
     # Security blocks & permission denials NEVER call external LLM providers
     if (
@@ -555,7 +565,7 @@ async def synthesize_via_gateway(
         req, settings.ai_prompt_version, protect_money=True
     )
     selected_model = _resolve_model_for_agent(
-        provider=provider, agent_name=req.agent_name, settings=settings
+        provider=provider, agent_name=req.agent_name, settings=settings, social_chat=social_chat,
     )
 
     if provider == "gemini":
@@ -597,7 +607,7 @@ async def synthesize_via_gateway(
                 _reject_provider_figures(text_out)
                 in_tok, out_tok = call.counts()
                 return GatewaySynthesisResult(
-                    content=(text_out if "page_help" in req.facts
+                    content=(text_out if _GUIDANCE_FACTS.intersection(req.facts)
                              else f"{deterministic_text}\n\n{text_out}"),
                     provider_name="gemini",
                     model_name=selected_model,
@@ -707,7 +717,8 @@ async def stream_via_gateway(
     provider_calls: list[ProviderCall] | None = None,
 ) -> AsyncGenerator[str | GatewaySynthesisResult, None]:
     """Yield visible response deltas followed by the complete, metered reply."""
-    provider, api_key = _resolve_active_provider_and_key(settings)
+    social_chat = "social_chat" in req.facts
+    provider, api_key = _resolve_active_provider_and_key(settings, social_chat=social_chat)
     if (
         provider != "gemini"
         or api_key is None
@@ -729,7 +740,7 @@ async def stream_via_gateway(
         req, settings.ai_prompt_version, protect_money=True
     )
     model = _resolve_model_for_agent(
-        provider="gemini", agent_name=req.agent_name, settings=settings
+        provider="gemini", agent_name=req.agent_name, settings=settings, social_chat=social_chat,
     )
     deltas: list[str] = []
     call = ProviderCall("gemini", model)
@@ -788,7 +799,9 @@ async def stream_via_gateway(
                 status_code=502,
             ) from exc
         local_result = await synthesize_via_gateway(
-            req, settings=settings.model_copy(update={"ai_gateway_provider": "deterministic_local"})
+            req, settings=settings.model_copy(update={
+                "ai_gateway_provider": "deterministic_local", "gemini_api_key": None,
+            }),
         )
         result = replace(
             local_result,
@@ -801,7 +814,7 @@ async def stream_via_gateway(
         return
 
     verified_summary = ""
-    if "page_help" not in req.facts:
+    if not _GUIDANCE_FACTS.intersection(req.facts):
         verified_summary = f"\n\n{render_deterministic_grounded_reply(req)}"
         yield verified_summary
     yield GatewaySynthesisResult(

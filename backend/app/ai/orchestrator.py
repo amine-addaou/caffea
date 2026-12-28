@@ -28,6 +28,7 @@ from app.ai.gateway import (
 )
 from app.ai.page_help import page_help_facts
 from app.ai.provider_usage import ProviderCall
+from app.ai.social_chat import social_intent
 from app.api.dependencies import AuthPrincipal
 from app.core.config import Settings
 from app.core.errors import AppError, ForbiddenError
@@ -931,8 +932,9 @@ async def _run_reserved_turn(
     assert principal.organization_id is not None
     now = datetime.now(UTC)
     response_locale = await _resolve_response_locale(principal, payload.response_locale)
+    social = social_intent(payload.message)
     routed_agent = (
-        "owner_assistant" if payload.help_mode
+        "owner_assistant" if payload.help_mode or social
         else route_agent(payload.message, payload.preferred_agent)
     )
     security_flags = detect_security_threats(payload.message)
@@ -944,6 +946,7 @@ async def _run_reserved_turn(
     if (
         not security_flags
         and not payload.help_mode
+        and social is None
         and payload.preferred_agent is None
         and routed_agent != "forecasting_agent"
         and all(permission in principal.permissions for permission in routed_permissions)
@@ -986,10 +989,13 @@ async def _run_reserved_turn(
     for tool_name, agent in routes:
         tool_result = (
             _AgentToolResult({}, [], [], [], {})
-            if security_flags or payload.help_mode
+            if security_flags or payload.help_mode or social
             else await _collect_agent_facts(agent, payload, principal, today=now.date())
         )
-        if payload.help_mode and not security_flags:
+        if social and not security_flags:
+            tool_result.facts["social_chat"] = social
+            provenance["data_source"] = "social_chat"
+        elif payload.help_mode and not security_flags:
             tool_result.facts.update(
                 page_help_facts(
                     payload.message, payload.page_context or "assistant", response_locale,
