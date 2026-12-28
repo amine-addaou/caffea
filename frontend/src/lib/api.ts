@@ -1964,6 +1964,10 @@ interface AIAssistantAskPayload {
   preferred_agent?: string | null;
   response_locale?: "fr" | "en" | "ar" | "ary";
   period_preset?: "today" | "7d" | "30d";
+  page_context?: "dashboard" | "analytics" | "inventory" | "operations" | "workforce" |
+    "employees" | "equipment" | "customers" | "automations" | "billing" | "profile" |
+    "vision" | "supplier-portal" | "assistant" | "onboarding";
+  help_mode?: boolean;
 }
 
 export const askAIAssistant = (payload: AIAssistantAskPayload) =>
