@@ -933,6 +933,7 @@ async def _run_reserved_turn(
     now = datetime.now(UTC)
     response_locale = await _resolve_response_locale(principal, payload.response_locale)
     social = social_intent(payload.message)
+    assistant_key_only = payload.page_context is not None or payload.help_mode or social is not None
     routed_agent = (
         "owner_assistant" if payload.help_mode or social
         else route_agent(payload.message, payload.preferred_agent)
@@ -959,6 +960,7 @@ async def _run_reserved_turn(
         selection = await select_gemini_tools(
             payload.message, available, locale=response_locale, settings=settings,
             provider_calls=provider_calls,
+            assistant_key_only=assistant_key_only,
         )
 
     selected = [
@@ -996,11 +998,9 @@ async def _run_reserved_turn(
             tool_result.facts["social_chat"] = social
             provenance["data_source"] = "social_chat"
         elif payload.help_mode and not security_flags:
-            tool_result.facts.update(
-                page_help_facts(
-                    payload.message, payload.page_context or "assistant", response_locale,
-                )
-            )
+            tool_result.facts.update(page_help_facts(
+                payload.message, payload.page_context or "assistant",
+            ))
             if target := tool_result.facts.get("page_help_target"):
                 provenance["page_help_target"] = target
         denied_permissions.extend(tool_result.denied_permissions)
@@ -1019,20 +1019,26 @@ async def _run_reserved_turn(
                 facts=tool_result.facts,
                 denied_permissions=tool_result.denied_permissions,
                 security_flags=security_flags,
+                assistant_key_only=assistant_key_only,
             )
         )
 
-    # 3. Compose multi-tool replies from the verified facts using existing local formatters.
+    # 3. Compose replies from the verified facts without letting the provider invent figures.
     if len(requests) > 1:
-        local_settings = settings.model_copy(update={"ai_gateway_provider": "deterministic_local"})
+        selected_settings = settings if assistant_key_only else settings.model_copy(
+            update={"ai_gateway_provider": "deterministic_local"},
+        )
         replies = [
-            await synthesize_via_gateway(request, settings=local_settings) for request in requests
+            await synthesize_via_gateway(
+                request, settings=selected_settings, provider_calls=provider_calls,
+            ) for request in requests
         ]
         gw_result = replace(
-            replies[0],
+            next((reply for reply in replies if reply.provider_name == "gemini"), replies[0]),
             content="\n\n".join(reply.content for reply in replies),
             input_tokens=sum(reply.input_tokens for reply in replies),
             output_tokens=sum(reply.output_tokens for reply in replies),
+            estimated_cost_usd=sum((reply.estimated_cost_usd for reply in replies), Decimal(0)),
             latency_ms=sum(reply.latency_ms for reply in replies),
         )
         if stream:

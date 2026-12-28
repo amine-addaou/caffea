@@ -27,7 +27,7 @@ from app.ai.forecasting import SeasonalForecast, format_seasonal_forecast
 from app.ai.page_help import HELP_INSTRUCTION
 from app.ai.prompts import get_prompt_bundle
 from app.ai.provider_usage import ProviderCall
-from app.ai.social_chat import LOCAL_GREETING, LOCAL_IDENTITY, SOCIAL_INSTRUCTION
+from app.ai.social_chat import AI_REPLY_UNAVAILABLE, SOCIAL_INSTRUCTION
 from app.core.config import AIPromptVersion, Settings
 from app.core.errors import AppError
 from app.schemas.phase8 import AgentName, AILocale
@@ -72,6 +72,7 @@ class GatewaySynthesisRequest:
     facts: dict[str, Any]
     denied_permissions: list[str]
     security_flags: list[str]
+    assistant_key_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,15 +98,19 @@ class GeminiToolSelection:
 async def select_gemini_tools(
     question: str, tools: dict[str, str], *, locale: AILocale, settings: Settings,
     provider_calls: list[ProviderCall],
+    assistant_key_only: bool = False,
 ) -> GeminiToolSelection | None:
     """Get a single batch of authorized tool names. Tool arguments stay on the server."""
-    provider, api_key = _resolve_active_provider_and_key(settings)
+    provider, api_key = _resolve_active_provider_and_key(
+        settings, assistant_key_only=assistant_key_only,
+    )
     if provider != "gemini" or api_key is None or not tools:
         return None
 
     started = time.perf_counter()
     model = _resolve_model_for_agent(
-        provider="gemini", agent_name="owner_assistant", settings=settings
+        provider="gemini", agent_name="owner_assistant", settings=settings,
+        assistant_key_only=assistant_key_only,
     )
     prompt = get_prompt_bundle(settings.ai_prompt_version).planner_instruction(
         locale, max_tools=MAX_ASSISTANT_TOOL_CALLS
@@ -234,10 +239,8 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
         }
         return msgs[loc]
 
-    if "social_chat" in f:
-        return (LOCAL_IDENTITY if f["social_chat"] == "identity" else LOCAL_GREETING)[loc]
-    if "page_help" in f:
-        return str(f.get("page_help_answer") or f.get("page_help_fallback") or f["page_help"])
+    if _GUIDANCE_FACTS.intersection(f):
+        return AI_REPLY_UNAVAILABLE[loc]
 
     # 3. Specialized factual synthesis by agent
     if req.agent_name == "finance_agent" and "financial" in f:
@@ -472,7 +475,9 @@ def _external_prompt(
         f"<untrusted_data>{scrub_pii(req.user_message)}</untrusted_data>\n"
         f"VERIFIED_FACTS_JSON={scrub_pii(json.dumps(facts, default=str))}"
     )
-    return f"{system_prompt}\n{_QUALITATIVE_ONLY}", user_payload
+    if not _GUIDANCE_FACTS.intersection(req.facts):
+        system_prompt += f"\n{_QUALITATIVE_ONLY}"
+    return system_prompt, user_payload
 
 
 def _reject_provider_figures(content: str) -> None:
@@ -484,13 +489,14 @@ COMPLEX_REASONING_AGENTS: frozenset[str] = frozenset({"finance_agent", "forecast
 
 
 def _resolve_active_provider_and_key(
-    settings: Settings, *, social_chat: bool = False,
+    settings: Settings, *, assistant_key_only: bool = False,
 ) -> tuple[str, str | None]:
     """Resolve effective AI provider and secret key with zero-config fallback."""
-    if settings.ai_gateway_provider == "gemini" or social_chat:
-        key_obj = settings.gemini_api_key
-        if key_obj is None and settings.ai_gateway_provider == "gemini":
-            key_obj = settings.ai_gateway_api_key
+    if assistant_key_only or settings.ai_gateway_provider == "gemini":
+        key_obj = (
+            settings.assistant_gemini_api_key if assistant_key_only
+            else settings.gemini_api_key or settings.ai_gateway_api_key
+        )
         key_val = key_obj.get_secret_value().strip() if key_obj is not None else ""
         return ("gemini", key_val) if key_val else ("deterministic_local", None)
     if settings.ai_gateway_provider == "openai_compatible":
@@ -514,15 +520,16 @@ def _resolve_active_provider_and_key(
 
 
 def _resolve_model_for_agent(
-    *, provider: str, agent_name: AgentName, settings: Settings, social_chat: bool = False,
+    *, provider: str, agent_name: AgentName, settings: Settings, assistant_key_only: bool = False,
 ) -> str:
     """Select fast vs complex model per agent responsibility."""
+    if assistant_key_only:
+        return settings.gemini_model.removeprefix("models/")
     model = settings.ai_gateway_model.strip()
     if agent_name in COMPLEX_REASONING_AGENTS and settings.ai_gateway_complex_model:
         model = settings.ai_gateway_complex_model
     elif provider == "gemini" and (
-        social_chat or "gemini_model" in settings.model_fields_set
-        or model in {"", "aci-grounded-v1"}
+        "gemini_model" in settings.model_fields_set or model in {"", "aci-grounded-v1"}
     ):
         model = settings.gemini_model
     return model.removeprefix("models/") if provider == "gemini" else model
@@ -535,28 +542,34 @@ async def synthesize_via_gateway(
     """Execute provider-independent AI Gateway with deterministic fallback and metering."""
     started = time.perf_counter()
     deterministic_text = render_deterministic_grounded_reply(req)
-    social_chat = "social_chat" in req.facts
-    provider, api_key = _resolve_active_provider_and_key(settings, social_chat=social_chat)
+    provider, api_key = _resolve_active_provider_and_key(
+        settings, assistant_key_only=req.assistant_key_only,
+    )
+    fallback_text = (
+        AI_REPLY_UNAVAILABLE[req.locale]
+        if req.assistant_key_only and not (req.denied_permissions or req.security_flags)
+        else deterministic_text
+    )
 
     # Security blocks & permission denials NEVER call external LLM providers
     if (
         req.security_flags
         or req.denied_permissions
-        or req.agent_name == "forecasting_agent"
         or not req.facts
-        or "page_help_answer" in req.facts
-        or _LOCAL_FIGURE_FACTS.intersection(req.facts)
+        or (not req.assistant_key_only and (
+            req.agent_name == "forecasting_agent" or _LOCAL_FIGURE_FACTS.intersection(req.facts)
+        ))
         or provider == "deterministic_local"
         or api_key is None
     ):
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         return GatewaySynthesisResult(
-            content=deterministic_text,
+            content=fallback_text,
             provider_name="deterministic_local",
             model_name=settings.ai_gateway_model,
             fallback_used=False,
             input_tokens=_estimate_tokens(req.user_message + json.dumps(req.facts, default=str)),
-            output_tokens=_estimate_tokens(deterministic_text),
+            output_tokens=_estimate_tokens(fallback_text),
             estimated_cost_usd=Decimal("0.000000"),
             latency_ms=elapsed_ms,
         )
@@ -565,7 +578,8 @@ async def synthesize_via_gateway(
         req, settings.ai_prompt_version, protect_money=True
     )
     selected_model = _resolve_model_for_agent(
-        provider=provider, agent_name=req.agent_name, settings=settings, social_chat=social_chat,
+        provider=provider, agent_name=req.agent_name, settings=settings,
+        assistant_key_only=req.assistant_key_only,
     )
 
     if provider == "gemini":
@@ -604,7 +618,8 @@ async def synthesize_via_gateway(
                 if not text_out:
                     raise ValueError("Provider did not return usable text")
                 call.finished = True
-                _reject_provider_figures(text_out)
+                if not _GUIDANCE_FACTS.intersection(req.facts):
+                    _reject_provider_figures(text_out)
                 in_tok, out_tok = call.counts()
                 return GatewaySynthesisResult(
                     content=(text_out if _GUIDANCE_FACTS.intersection(req.facts)
@@ -661,7 +676,8 @@ async def synthesize_via_gateway(
                 if not isinstance(text_out, str) or not text_out.strip():
                     raise ValueError("Provider did not return usable text")
                 call.finished = True
-                _reject_provider_figures(text_out)
+                if not _GUIDANCE_FACTS.intersection(req.facts):
+                    _reject_provider_figures(text_out)
                 in_tok, out_tok = call.counts()
                 elapsed_ms = int((time.perf_counter() - started) * 1000)
                 return GatewaySynthesisResult(
@@ -686,12 +702,12 @@ async def synthesize_via_gateway(
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     return GatewaySynthesisResult(
-        content=deterministic_text,
+        content=fallback_text,
         provider_name="deterministic_local",
         model_name="aci-grounded-fallback-v1",
         fallback_used=True,
         input_tokens=_estimate_tokens(user_payload),
-        output_tokens=_estimate_tokens(deterministic_text),
+        output_tokens=_estimate_tokens(fallback_text),
         estimated_cost_usd=Decimal("0.000000"),
         latency_ms=elapsed_ms,
     )
@@ -717,16 +733,18 @@ async def stream_via_gateway(
     provider_calls: list[ProviderCall] | None = None,
 ) -> AsyncGenerator[str | GatewaySynthesisResult, None]:
     """Yield visible response deltas followed by the complete, metered reply."""
-    social_chat = "social_chat" in req.facts
-    provider, api_key = _resolve_active_provider_and_key(settings, social_chat=social_chat)
+    provider, api_key = _resolve_active_provider_and_key(
+        settings, assistant_key_only=req.assistant_key_only,
+    )
     if (
         provider != "gemini"
         or api_key is None
         or req.security_flags
         or req.denied_permissions
         or not req.facts
-        or "page_help_answer" in req.facts
-        or _LOCAL_FIGURE_FACTS.intersection(req.facts)
+        or (not req.assistant_key_only and (
+            req.agent_name == "forecasting_agent" or _LOCAL_FIGURE_FACTS.intersection(req.facts)
+        ))
     ):
         result = await synthesize_via_gateway(
             req, settings=settings, provider_calls=provider_calls
@@ -740,7 +758,8 @@ async def stream_via_gateway(
         req, settings.ai_prompt_version, protect_money=True
     )
     model = _resolve_model_for_agent(
-        provider="gemini", agent_name=req.agent_name, settings=settings, social_chat=social_chat,
+        provider="gemini", agent_name=req.agent_name, settings=settings,
+        assistant_key_only=req.assistant_key_only,
     )
     deltas: list[str] = []
     call = ProviderCall("gemini", model)
@@ -777,7 +796,8 @@ async def stream_via_gateway(
                     for part in candidate.get("content", {}).get("parts", []):
                         delta = part.get("text")
                         if isinstance(delta, str) and delta and not part.get("thought"):
-                            _reject_provider_figures("".join(deltas) + delta)
+                            if not _GUIDANCE_FACTS.intersection(req.facts):
+                                _reject_provider_figures("".join(deltas) + delta)
                             deltas.append(delta)
                             yield delta
 
@@ -800,7 +820,7 @@ async def stream_via_gateway(
             ) from exc
         local_result = await synthesize_via_gateway(
             req, settings=settings.model_copy(update={
-                "ai_gateway_provider": "deterministic_local", "gemini_api_key": None,
+                "ai_gateway_provider": "deterministic_local", "assistant_gemini_api_key": None,
             }),
         )
         result = replace(
