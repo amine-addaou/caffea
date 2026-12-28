@@ -29,12 +29,10 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
   ApiClientError,
-  fetchAIAgents,
   fetchAIConversationDetail,
   fetchAIConversations,
   fetchAIUsageSummary,
   streamAIAssistant,
-  type AIAgentCatalogData,
   type AIConversationSummaryData,
   type AIMessageData,
   type AIToolExecutionData,
@@ -80,9 +78,7 @@ export function AIAssistantWorkspace() {
 
   const [aiLocale, setAiLocale] = React.useState<AppLocale>(uiLocale);
   const [period, setPeriod] = React.useState<"today" | "7d" | "30d">("7d");
-  const [preferredAgent, setPreferredAgent] = React.useState<string>("");
 
-  const [agents, setAgents] = React.useState<AIAgentCatalogData[]>([]);
   const [conversations, setConversations] = React.useState<AIConversationSummaryData[]>([]);
   const [activeConvId, setActiveConvId] = React.useState<string | null>(null);
   const [messages, setMessages] = React.useState<AIMessageData[]>([]);
@@ -110,13 +106,11 @@ export function AIAssistantWorkspace() {
     const controller = new AbortController();
     async function loadBase() {
       try {
-        const [agList, convList, usageData] = await Promise.all([
-          fetchAIAgents(controller.signal),
+        const [convList, usageData] = await Promise.all([
           fetchAIConversations(controller.signal),
           fetchAIUsageSummary(controller.signal),
         ]);
         if (!active) return;
-        setAgents(agList);
         setConversations(convList);
         setUsage(usageData);
       } catch (err) {
@@ -141,6 +135,7 @@ export function AIAssistantWorkspace() {
     try {
       const detail = await fetchAIConversationDetail(convId);
       setActiveConvId(convId);
+      setAiLocale(detail.conversation.response_locale as AppLocale);
       setMessages(detail.messages);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Unable to load conversation.");
@@ -161,7 +156,7 @@ export function AIAssistantWorkspace() {
         {
           message: text,
           conversation_id: activeConvId,
-          preferred_agent: preferredAgent || null,
+          page_context: "assistant",
           response_locale: aiLocale,
           period_preset: period,
         },
@@ -173,6 +168,7 @@ export function AIAssistantWorkspace() {
       refresh();
       const detail = await fetchAIConversationDetail(res.conversation_id, controller.signal);
       setActiveConvId(res.conversation_id);
+      setAiLocale(res.reply.response_locale as AppLocale);
       setMessages(detail.messages);
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -289,9 +285,6 @@ export function AIAssistantWorkspace() {
                 </CardHeader>
                 <CardContent className="space-y-1.5 font-mono text-xs text-muted-foreground">
                   <p>
-                    Provider: <span className="text-foreground">{usage.active_provider}</span>
-                  </p>
-                  <p>
                     Quota: {usage.monthly_request_count} / {usage.monthly_request_quota} req
                   </p>
                   <p>
@@ -327,19 +320,6 @@ export function AIAssistantWorkspace() {
                   <option value="today">Today</option>
                   <option value="7d">Last 7 days</option>
                   <option value="30d">Last 30 days</option>
-                </select>
-                <select
-                  aria-label="Specialized agent"
-                  value={preferredAgent}
-                  onChange={(e) => setPreferredAgent(e.target.value)}
-                  className="h-9 flex-1 rounded-xl border border-input bg-background px-2.5 text-xs"
-                >
-                  <option value="">Auto-Route Agent</option>
-                  {agents.map((ag) => (
-                    <option key={ag.agent_name} value={ag.agent_name}>
-                      {ag.agent_name}
-                    </option>
-                  ))}
                 </select>
               </div>
             </CardHeader>

@@ -1967,7 +1967,6 @@ interface AIAssistantAskPayload {
   page_context?: "dashboard" | "analytics" | "inventory" | "operations" | "workforce" |
     "employees" | "equipment" | "customers" | "automations" | "billing" | "profile" |
     "vision" | "supplier-portal" | "assistant" | "onboarding";
-  help_mode?: boolean;
 }
 
 export const askAIAssistant = (payload: AIAssistantAskPayload) =>

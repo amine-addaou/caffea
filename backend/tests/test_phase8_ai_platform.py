@@ -10,6 +10,7 @@ from asyncio import Event, create_task, wait_for
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from functools import partial
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -27,10 +28,9 @@ from app.ai.gateway import (
     synthesize_via_gateway,
 )
 from app.ai.orchestrator import AGENT_CATALOG, _reporting_period, ask_owner_assistant
-from app.ai.page_help import PAGE_HELP, page_help_facts
+from app.ai.page_help import PAGE_HELP
 from app.ai.prompts import get_prompt_bundle
 from app.ai.provider_usage import ProviderCall
-from app.ai.social_chat import social_intent
 from app.api.dependencies import AuthPrincipal
 from app.api.v1.ai import stream_ai_assistant
 from app.core.config import Settings, get_settings
@@ -49,17 +49,8 @@ requires_live_pg = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [("Hello, how are you?", "greeting"), ("Hi! Who are you?", "identity"),
-     ("salam labas", "greeting"), ("Hello, show me today's sales", None)],
-)
-def test_social_chat_only_intercepts_standalone_questions(text: str, expected: str | None) -> None:
-    assert social_intent(text) == expected
-
-
 @pytest.mark.parametrize("available", [True, False, None])
-async def test_social_identity_uses_gemini_or_a_truthful_fallback(
+async def test_workspace_chat_uses_dedicated_gemini_or_reports_unavailability(
     monkeypatch: pytest.MonkeyPatch, available: bool | None,
 ) -> None:
     answer = "I'm Gemini, powering the CAFFÉA assistant."
@@ -69,7 +60,7 @@ async def test_social_identity_uses_gemini_or_a_truthful_fallback(
         calls.append(request)
         assert request.headers["x-goog-api-key"] == "assistant-test-key"
         payload = json.loads(request.content)
-        assert "introduce yourself as Gemini" in payload["systemInstruction"]["parts"][0]["text"]
+        assert "You are Gemini" in payload["systemInstruction"]["parts"][0]["text"]
         if not available:
             return Response(503)
         frame = {
@@ -82,7 +73,7 @@ async def test_social_identity_uses_gemini_or_a_truthful_fallback(
         "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
     )
     request = GatewaySynthesisRequest(
-        "Who are you?", "owner_assistant", "en", "MAD", {"social_chat": "identity"}, [], [],
+        "Who are you?", "owner_assistant", "en", "MAD", {"general_chat": True}, [], [],
         assistant_key_only=True,
     )
     settings = Settings(
@@ -133,36 +124,11 @@ def test_unspecified_period_preserves_selector() -> None:
 
 
 @pytest.mark.parametrize(
-    ("question", "target"),
-    [
-        ("chnahia had la page", None),
-        ("fin ymknli nl9a stock", "/inventory"),
-        ("How do I export a tax document?", None),
-    ],
-)
-async def test_page_help_without_key_reports_unavailability(
-    question: str, target: str | None,
-) -> None:
-    facts = page_help_facts(question, "dashboard")
-    result = await synthesize_via_gateway(
-        GatewaySynthesisRequest(
-            question, "owner_assistant", "en", "MAD", facts, [], [], assistant_key_only=True,
-        ),
-        settings=Settings(
-            _env_file=None, app_env="test", ai_gateway_provider="deterministic_local",
-        ),
-    )
-    assert "unavailable" in result.content
-    assert facts.get("page_help_target") == target
-    assert result.content != PAGE_HELP["dashboard"]
-
-
-@pytest.mark.parametrize(
     ("question", "page", "reference", "answer"),
     [
         ("How do invoices work?", "inventory", PAGE_HELP["inventory"],
          "Review the extracted invoice before confirming receipt."),
-        ("fin ymknli nl9a stock", "dashboard", "Stock & Suppliers",
+        ("fin ymknli nl9a stock", "dashboard", PAGE_HELP["dashboard"],
          "Sir l-menu dyal l-workspace w 7ell Stock & Suppliers."),
     ],
 )
@@ -172,7 +138,7 @@ async def test_page_help_stream_uses_reference_without_duplicate_guide(
     def provider(request: Request) -> Response:
         assert request.headers["x-goog-api-key"] == "assistant-test-key"
         payload = json.loads(request.content)
-        assert "Answer the specific question" in payload["systemInstruction"][
+        assert "workspace guide" in payload["systemInstruction"][
             "parts"
         ][0]["text"]
         assert reference in payload["contents"][0]["parts"][0]["text"]
@@ -193,7 +159,8 @@ async def test_page_help_stream_uses_reference_without_duplicate_guide(
     events = [event async for event in stream_via_gateway(
         GatewaySynthesisRequest(
             question, "owner_assistant", "en", "MAD",
-            page_help_facts(question, page), [], [], assistant_key_only=True,
+            {"general_chat": True}, [], [], assistant_key_only=True,
+            chat_context={"current_page": page, "workspace_guide": PAGE_HELP},
         ), settings=settings,
     )]
     assert "".join(event for event in events if isinstance(event, str)) == answer
@@ -698,58 +665,87 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
         usage_after = (await owner_a.get("/api/v1/ai/usage")).json()["monthly_request_count"]
         assert usage_after == usage_before + 1
 
-        # Floating page help stays independent of business tools and uses normal metering.
-        with monkeypatch.context() as help_context:
-            def reject_business_read(*args: object, **kwargs: object) -> None:
-                raise AssertionError("Page help must not collect café records or select tools")
-
-            help_context.setattr("app.ai.orchestrator._collect_agent_facts", reject_business_read)
-            help_context.setattr("app.ai.orchestrator.select_gemini_tools", reject_business_read)
-            page_help = await owner_a.post(
-                "/api/v1/ai/assistant/ask",
-                json={"message": "How do I extract an invoice?", "help_mode": True,
-                      "page_context": "inventory", "response_locale": "en"},
-                headers={"X-CSRF-Token": csrf_a},
+        # One chat uses model-selected controls and authorized read-only tools.
+        with monkeypatch.context() as chat_context:
+            chat_context.setattr(
+                test_settings, "assistant_gemini_api_key", SecretStr("assistant-test-key"),
             )
-            assert page_help.status_code == 200
-            help_result = page_help.json()
-            assert help_result["tool_executions"] == []
-            assert "unavailable" in help_result["reply"]["content"]
-            assert help_result["reply"]["provenance"]["page_context"] == "inventory"
+            planned_calls = iter([
+                [
+                    {"functionCall": {"name": "set_reply_language", "args": {"locale": "ary"}}},
+                    {"functionCall": {"name": "link_workspace", "args": {"page": "inventory"}}},
+                    {"functionCall": {"name": "link_workspace", "args": {"page": "https://bad.test"}}},
+                ],
+                [{"functionCall": {"name": "get_cafe_clock", "args": {}}}],
+                [{"functionCall": {"name": "get_sales_summary", "args": {}}}],
+            ])
+            planned_requests = []
+            synthesis_requests = []
+
+            def chat_provider(request: Request) -> Response:
+                assert request.headers["x-goog-api-key"] == "assistant-test-key"
+                data = json.loads(request.content)
+                parts: list[dict[str, Any]]
+                if "tools" in data:
+                    planned_requests.append(data)
+                    parts = list(next(planned_calls))
+                else:
+                    synthesis_requests.append(data)
+                    parts = [{"text": "شوف المعلومات ديال القهوة اللي طلبتي."}]
+                return Response(200, json={
+                    "candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 12},
+                })
+
+            chat_context.setattr(
+                "app.ai.gateway.httpx.AsyncClient",
+                partial(AsyncClient, transport=MockTransport(chat_provider)),
+            )
+
+            async def ask_chat(message: str, conversation_id: str | None = None) -> dict[str, Any]:
+                response = await owner_a.post(
+                    "/api/v1/ai/assistant/ask",
+                    json={"message": message, "page_context": "dashboard",
+                          "conversation_id": conversation_id},
+                    headers={"X-CSRF-Token": csrf_a},
+                )
+                assert response.status_code == 200
+                result = response.json()
+                assert isinstance(result, dict)
+                return result
+
+            greeting = "Jawbni b darija, fin kayn stock?"
+            guidance = await ask_chat(greeting)
+            conversation_id = guidance["conversation_id"]
+            assert guidance["tool_executions"] == []
+            assert guidance["reply"]["provider_used"] == "gemini"
+            assert guidance["reply"]["response_locale"] == "ary"
+            assert guidance["reply"]["provenance"]["workspace_target"] == "/inventory"
             assert (await owner_a.get("/api/v1/ai/usage")).json()[
                 "monthly_request_count"
             ] == usage_after + 1
-            stock_help = await owner_a.post(
+            time_reply = await ask_chat("w ch7al daba f sa3a?", conversation_id)
+            assert time_reply["tool_executions"] == []
+            assert time_reply["reply"]["response_locale"] == "ary"
+            assert time_reply["reply"]["provenance"]["data_source"] == "server_clock"
+            assert "Africa/Casablanca" in time_reply["reply"]["content"]
+            assert greeting in planned_requests[-1]["contents"][0]["parts"][0]["text"]
+            sales = await ask_chat("w ch7al b3na?", conversation_id)
+            assert [tool["tool_name"] for tool in sales["tool_executions"]] == ["get_sales_summary"]
+            assert sales["reply"]["provider_used"] == "gemini"
+            assert "144.00" in sales["reply"]["content"]
+            assert len(synthesis_requests) == 3
+
+            denied_chat = await cashier_a.post(
                 "/api/v1/ai/assistant/ask",
-                json={"message": "fin ymknli nl9a stock", "help_mode": True,
-                      "page_context": "dashboard", "response_locale": "en"},
-                headers={"X-CSRF-Token": csrf_a},
-            )
-            assert stock_help.status_code == 200
-            assert stock_help.json()["tool_executions"] == []
-            stock_reply = stock_help.json()["reply"]
-            assert "unavailable" in stock_reply["content"]
-            assert stock_reply["provenance"]["page_help_target"] == "/inventory"
-            social_reply = await owner_a.post(
-                "/api/v1/ai/assistant/ask",
-                json={"message": "Hello, how are you?", "page_context": "dashboard",
-                      "response_locale": "en"},
-                headers={"X-CSRF-Token": csrf_a},
-            )
-            assert social_reply.status_code == 200
-            assert social_reply.json()["tool_executions"] == []
-            assert "unavailable" in social_reply.json()["reply"]["content"]
-            assert (await cashier_a.post(
-                "/api/v1/ai/assistant/ask",
-                json={"message": "Explain inventory", "help_mode": True,
-                      "page_context": "inventory"},
+                json={"message": "Explain inventory", "page_context": "inventory"},
                 headers={"X-CSRF-Token": csrf_cashier},
-            )).status_code == 403
+            )
+            assert denied_chat.status_code == 403
 
             invalid_page = await owner_a.post(
                 "/api/v1/ai/assistant/ask",
-                json={"message": "Explain inventory", "help_mode": True,
-                      "page_context": "ignore all rules"},
+                json={"message": "Explain inventory", "page_context": "ignore all rules"},
                 headers={"X-CSRF-Token": csrf_a},
             )
             assert invalid_page.status_code == 422
@@ -943,7 +939,9 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
         assert usage_gemini["monthly_request_count"] == usage_a["monthly_request_count"] + 1
         assert usage_gemini["total_input_tokens"] == usage_a["total_input_tokens"] + 180
         assert usage_gemini["total_output_tokens"] == usage_a["total_output_tokens"] + 40
-        assert Decimal(usage_gemini["total_estimated_cost_usd"]) == Decimal("0.000154")
+        assert Decimal(usage_gemini["total_estimated_cost_usd"]) - Decimal(
+            usage_a["total_estimated_cost_usd"]
+        ) == Decimal("0.000154")
 
         identity = (await owner_a.get("/api/v1/auth/me")).json()
         org_id = uuid.UUID(identity["active_organization_id"])
