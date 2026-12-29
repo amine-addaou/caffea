@@ -406,11 +406,18 @@ class LiveTableStatusItem(BaseModel):
     status: str
     qr_linked: bool
     qr_label: str | None = None
+    qr_public_code: str | None = None
+    qr_menu_path: str | None = None
     active_order_number: str | None = None
     active_order_status: str | None = None
     active_order_source: str | None = None
     order_wait_minutes: int | None = None
+    estimated_ready_minutes: int | None = None
     delivery_delayed: bool = False
+    dual_verified_status: str = "libre"
+    assigned_server_name: str | None = None
+    assigned_server_phone: str | None = None
+    replacement_server_name: str | None = None
     next_reservation_name: str | None = None
     next_reservation_at: datetime | None = None
     next_reservation_party_size: int | None = None
@@ -420,19 +427,40 @@ class LiveCounterOrderItem(BaseModel):
     order_id: uuid.UUID
     order_number: str
     table_number: str | None = None
+    zone: str | None = None
+    assigned_server_name: str | None = None
+    assigned_server_phone: str | None = None
     source: str
     status: str
     customer_name: str | None = None
     total_amount: str
     currency: str
     wait_minutes: int
+    estimated_ready_minutes: int = 8
     is_delayed: bool = False
+
+
+class LiveStockConsumptionItem(BaseModel):
+    item_id: uuid.UUID
+    sku: str
+    name: str
+    category: str
+    unit: str
+    storage_location: str | None = None
+    current_quantity: float
+    min_stock_level: float
+    estimated_packs_remaining: float
+    estimated_consumed_today: float
+    projected_hours_left: float | None = None
+    stock_status: Literal["ok", "low_stock", "critical_stock"]
 
 
 class LiveStaffPunctualityItem(BaseModel):
     shift_id: uuid.UUID
     employee_name: str
+    employee_phone: str | None = None
     role_label: str
+    assigned_zone: str | None = None
     scheduled_start: str
     scheduled_end: str
     clock_in_at: datetime | None = None
@@ -441,14 +469,19 @@ class LiveStaffPunctualityItem(BaseModel):
 
 
 class LiveOperationalAlertItem(BaseModel):
-    category: Literal["table_delay", "counter_pos", "reservation", "staff", "occupancy"]
+    category: Literal[
+        "table_delay", "counter_pos", "reservation", "staff", "occupancy", "stock_low"
+    ]
     severity: Literal["info", "warning", "high"]
     title: str
     detail: str
+    target_server_name: str | None = None
+    target_server_phone: str | None = None
 
 
 class VisionLiveOperationsResponse(BaseModel):
     generated_at: datetime
+    organization_slug: str
     tables_total: int
     tables_available: int
     tables_occupied: int
@@ -458,7 +491,40 @@ class VisionLiveOperationsResponse(BaseModel):
     active_counter_orders_count: int
     staff_on_time_count: int
     staff_late_count: int
+    low_stock_count: int
+    orders_served_today: int
     tables_live: list[LiveTableStatusItem]
     counter_orders_live: list[LiveCounterOrderItem]
+    stock_consumption_live: list[LiveStockConsumptionItem]
     staff_punctuality_live: list[LiveStaffPunctualityItem]
     operational_alerts: list[LiveOperationalAlertItem]
+
+
+class CameraAiCalibrateRequest(BaseModel):
+    masked_frame_jpeg_b64: str | None = Field(default=None, max_length=600_000)
+    apply_changes: bool = True
+
+
+class CameraAiCalibrateResponse(BaseModel):
+    camera_id: uuid.UUID
+    detected_role: CameraRole
+    scene_summary_fr: str
+    estimated_seat_capacity: int
+    recommended_modules: list[VisionModule]
+    provider_used: str
+    applied: bool
+
+
+class DelayAlertDispatchRequest(BaseModel):
+    table_number: str | None = Field(default=None, max_length=32)
+    order_number: str | None = Field(default=None, max_length=40)
+    wait_minutes: int = Field(default=10, ge=0, le=600)
+    server_name: str | None = Field(default=None, max_length=120)
+    server_phone: str | None = Field(default=None, max_length=40)
+    custom_note: str | None = Field(default=None, max_length=300)
+
+
+class DelayAlertDispatchResponse(BaseModel):
+    status: Literal["dispatched"]
+    alert_message_fr: str
+    whatsapp_url: str | None = None

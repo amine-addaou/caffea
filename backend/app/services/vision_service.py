@@ -12,12 +12,14 @@ Guarantees:
 from __future__ import annotations
 
 import ipaddress
+import json
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Literal
-from urllib.parse import urlparse
+from typing import Literal, cast
+from urllib.parse import quote, urlparse
 
+import httpx
 from fastapi import status
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +29,8 @@ from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_tenant_scope, db_session, tenant_scoped_session
 from app.models.employees import EmployeeProfile
-from app.models.operations import CafeTable, Order, QRCode, Reservation
+from app.models.inventory import InventoryItem
+from app.models.operations import CafeTable, Order, OrderItem, QRCode, Reservation
 from app.models.tenant import Branch, Organization
 from app.models.vision import (
     CameraDevice,
@@ -45,11 +48,16 @@ from app.schemas.phase11 import (
     BridgeDiscoveredReportRequest,
     BridgePairingCreateRequest,
     BridgePairingResponse,
+    CameraAiCalibrateRequest,
+    CameraAiCalibrateResponse,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
+    CameraRole,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    DelayAlertDispatchRequest,
+    DelayAlertDispatchResponse,
     EdgeCameraConfigResponse,
     EdgeHeartbeatAckResponse,
     EdgeHeartbeatRequest,
@@ -58,10 +66,12 @@ from app.schemas.phase11 import (
     LiveCounterOrderItem,
     LiveOperationalAlertItem,
     LiveStaffPunctualityItem,
+    LiveStockConsumptionItem,
     LiveTableStatusItem,
     VisionAlertReviewResponse,
     VisionEventResponse,
     VisionLiveOperationsResponse,
+    VisionModule,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
     WebRTCAnswerSubmitRequest,
@@ -71,6 +81,7 @@ from app.schemas.phase11 import (
 from app.security.encryption import decrypt_secret, encrypt_secret
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
+from app.services.automation_service import create_notification_row
 from app.services.billing_service import enforce_camera_entitlement
 
 EVENT_TO_MODULE_MAP: dict[str, str] = {
@@ -1352,24 +1363,111 @@ async def ingest_bridge_camera_event(
 
 
 # ---------------------------------------------------------------------------
-# Unified Live Cafe Operations Correlation (Vision + POS + Tables/QR + Shifts)
+# Unified Live Cafe Operations Correlation (Vision + POS + Tables/QR + Shifts + Stock)
 # ---------------------------------------------------------------------------
+
+VALID_CAMERA_ROLES: frozenset[str] = frozenset(
+    {"entrance", "counter", "dining_room", "till", "multi_purpose"}
+)
+VALID_VISION_MODULES: frozenset[str] = frozenset(
+    {"people_counting", "occupancy_intelligence", "counter_eye", "smart_till_check"}
+)
+
+
+def _match_zone_server_and_replacement(
+    zone: str,
+    shifts: list[WorkforceShift],
+    employees_by_id: dict[uuid.UUID, EmployeeProfile],
+    now: datetime,
+) -> tuple[str | None, str | None, str | None]:
+    """Match a cafe zone to its active assigned server and backup/replacement shift."""
+    if not shifts:
+        return None, None, None
+
+    zone_norm = zone.strip().lower()
+    now_t = now.time()
+
+    def _matches_zone(s: WorkforceShift) -> bool:
+        haystack = f"{s.role_label} {s.notes or ''}".lower()
+        return bool(zone_norm) and zone_norm in haystack
+
+    def _is_active_now(s: WorkforceShift) -> bool:
+        if s.start_time <= s.end_time:
+            return s.start_time <= now_t <= s.end_time
+        return now_t >= s.start_time or now_t <= s.end_time
+
+    zone_shifts = [s for s in shifts if _matches_zone(s)]
+    pool = zone_shifts if zone_shifts else shifts
+
+    active_pool = [s for s in pool if _is_active_now(s)]
+    primary_shift = active_pool[0] if active_pool else pool[0]
+    primary_emp = employees_by_id.get(primary_shift.employee_profile_id)
+    primary_name = primary_emp.full_name if primary_emp else "Serveur"
+    primary_phone = primary_emp.phone_number if primary_emp else None
+
+    replacement_name: str | None = None
+    for candidate in pool + shifts:
+        if candidate.employee_profile_id != primary_shift.employee_profile_id:
+            rep_emp = employees_by_id.get(candidate.employee_profile_id)
+            if rep_emp is not None:
+                replacement_name = rep_emp.full_name
+                break
+
+    return primary_name, primary_phone, replacement_name
+
+
+def _estimate_category_consumption(
+    item: InventoryItem, total_drinks_today: int
+) -> float:
+    """Estimate daily stock consumption from POS/QR orders for unlinked cafe staples."""
+    if total_drinks_today <= 0:
+        return 0.0
+    cat = f"{item.category} {item.name}".lower()
+    unit = item.unit.lower()
+    if any(k in cat for k in ("coffee", "cafe", "café", "espresso", "grain", "bean")):
+        per_drink = 18.0 if unit in ("g", "gr", "gram") else 0.018
+        return round(total_drinks_today * per_drink, 3)
+    if any(k in cat for k in ("milk", "lait", "dairy", "avoine", "amande")):
+        per_drink = 150.0 if unit == "ml" else 0.15
+        return round(total_drinks_today * per_drink, 3)
+    if any(k in cat for k in ("cup", "gobelet", "tasse", "pack", "emballage", "lid")):
+        return round(float(total_drinks_today), 2)
+    if any(k in cat for k in ("sugar", "sucre", "syrup", "sirop")):
+        per_drink = 15.0 if unit in ("g", "ml") else 0.015
+        return round(total_drinks_today * per_drink, 3)
+    return 0.0
+
+
+def _estimate_packs_remaining(current_qty: float, unit: str) -> float:
+    u = unit.lower().strip()
+    if u in ("g", "gr", "ml"):
+        return round(current_qty / 1000.0, 2)
+    if u in ("pcs", "unit", "unite", "unité", "piece", "pièce") and current_qty >= 50:
+        return round(current_qty / 50.0, 2)
+    return round(current_qty, 2)
 
 
 async def get_vision_live_operations(
     principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
 ) -> VisionLiveOperationsResponse:
-    """Cross-correlate Vision telemetry with live POS orders, QR tables, reservations & shifts."""
+    """Cross-correlate Vision telemetry with POS orders, QR tables, reservations, shifts & stock."""
     assert principal.organization_id is not None
     if branch_id is not None:
         _assert_branch_access(principal, branch_id)
 
     now = datetime.now(UTC)
     today = now.date()
+    today_start = datetime(today.year, today.month, today.day, tzinfo=UTC)
     res_horizon = now + timedelta(hours=6)
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        # 1. Tables + linked QR codes
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        org_slug = org.slug if org else "caffea"
+
         tbl_stmt = (
             select(CafeTable)
             .where(CafeTable.is_active.is_(True))
@@ -1380,6 +1478,10 @@ async def get_vision_live_operations(
             select(Order)
             .where(Order.status.in_(["pending", "preparing", "ready"]))
             .order_by(Order.created_at.asc())
+        )
+        today_ord_stmt = select(Order).where(
+            Order.created_at >= today_start,
+            Order.status != "cancelled",
         )
         res_stmt = (
             select(Reservation)
@@ -1398,29 +1500,54 @@ async def get_vision_live_operations(
         att_stmt = select(AttendanceRecord).where(
             AttendanceRecord.clock_in_at >= now - timedelta(hours=18)
         )
+        inv_stmt = (
+            select(InventoryItem)
+            .where(InventoryItem.is_active.is_(True))
+            .order_by(InventoryItem.name.asc())
+            .limit(40)
+        )
 
         if branch_id is not None:
             tbl_stmt = tbl_stmt.where(CafeTable.branch_id == branch_id)
             qr_stmt = qr_stmt.where(QRCode.branch_id == branch_id)
             ord_stmt = ord_stmt.where(Order.branch_id == branch_id)
+            today_ord_stmt = today_ord_stmt.where(Order.branch_id == branch_id)
             res_stmt = res_stmt.where(Reservation.branch_id == branch_id)
             shift_stmt = shift_stmt.where(WorkforceShift.branch_id == branch_id)
             att_stmt = att_stmt.where(AttendanceRecord.branch_id == branch_id)
+            inv_stmt = inv_stmt.where(InventoryItem.branch_id == branch_id)
         elif not principal.all_branches:
             ids = principal.allowed_branch_ids
             tbl_stmt = tbl_stmt.where(CafeTable.branch_id.in_(ids))
             qr_stmt = qr_stmt.where(QRCode.branch_id.in_(ids))
             ord_stmt = ord_stmt.where(Order.branch_id.in_(ids))
+            today_ord_stmt = today_ord_stmt.where(Order.branch_id.in_(ids))
             res_stmt = res_stmt.where(Reservation.branch_id.in_(ids))
             shift_stmt = shift_stmt.where(WorkforceShift.branch_id.in_(ids))
             att_stmt = att_stmt.where(AttendanceRecord.branch_id.in_(ids))
+            inv_stmt = inv_stmt.where(InventoryItem.branch_id.in_(ids))
 
         tables = list((await db.execute(tbl_stmt)).scalars().all())
         qr_codes = list((await db.execute(qr_stmt)).scalars().all())
         active_orders = list((await db.execute(ord_stmt)).scalars().all())
+        today_orders = list((await db.execute(today_ord_stmt)).scalars().all())
         reservations = list((await db.execute(res_stmt)).scalars().all())
         shifts = list((await db.execute(shift_stmt)).scalars().all())
         attendances = list((await db.execute(att_stmt)).scalars().all())
+        inventory_items = list((await db.execute(inv_stmt)).scalars().all())
+
+        today_order_ids = [o.id for o in today_orders]
+        order_items_today: list[OrderItem] = []
+        if today_order_ids:
+            order_items_today = list(
+                (
+                    await db.execute(
+                        select(OrderItem).where(OrderItem.order_id.in_(today_order_ids))
+                    )
+                )
+                .scalars()
+                .all()
+            )
 
         emp_ids = {s.employee_profile_id for s in shifts}
         employees_by_id: dict[uuid.UUID, EmployeeProfile] = {}
@@ -1439,7 +1566,7 @@ async def get_vision_live_operations(
         qr_by_table: dict[uuid.UUID, QRCode] = {
             q.table_id: q for q in qr_codes if q.table_id is not None
         }
-        table_num_by_id: dict[uuid.UUID, str] = {t.id: t.table_number for t in tables}
+        table_by_id: dict[uuid.UUID, CafeTable] = {t.id: t for t in tables}
 
         order_by_table: dict[uuid.UUID, Order] = {}
         for o in active_orders:
@@ -1453,7 +1580,7 @@ async def get_vision_live_operations(
 
         alerts: list[LiveOperationalAlertItem] = []
 
-        # Build live table cards
+        # Build live table cards with QR print path, dual-verification & zone server
         tables_live: list[LiveTableStatusItem] = []
         tables_available = 0
         tables_occupied = 0
@@ -1467,6 +1594,7 @@ async def get_vision_live_operations(
             active_ord = order_by_table.get(t.id)
             next_res = res_by_table.get(t.id)
             wait_min: int | None = None
+            eta_min: int | None = None
             delayed = False
             if active_ord is not None:
                 created = (
@@ -1475,6 +1603,7 @@ async def get_vision_live_operations(
                     else active_ord.created_at.replace(tzinfo=UTC)
                 )
                 wait_min = max(0, int((now - created).total_seconds() // 60))
+                eta_min = 0 if active_ord.status == "ready" else max(2, 8 - wait_min)
                 delayed = wait_min >= 10
 
             eff_status = t.status
@@ -1490,6 +1619,20 @@ async def get_vision_live_operations(
             else:
                 tables_occupied += 1
 
+            srv_name, srv_phone, rep_name = _match_zone_server_and_replacement(
+                t.zone, shifts, employees_by_id, now
+            )
+
+            dual_status = "libre"
+            if delayed:
+                dual_status = "commande_en_retard"
+            elif active_ord is not None:
+                dual_status = "occupée_confirmée"
+            elif next_res is not None:
+                dual_status = "réservée_confirmée"
+            elif eff_status == "occupied":
+                dual_status = "occupée_salle"
+
             if delayed and active_ord is not None:
                 alerts.append(
                     LiveOperationalAlertItem(
@@ -1498,10 +1641,18 @@ async def get_vision_live_operations(
                         title=f"Retard livraison — Table {t.table_number}",
                         detail=(
                             f"Commande {active_ord.order_number} ({active_ord.status}) "
-                            f"en attente depuis {wait_min} min."
+                            f"en attente depuis {wait_min} min — Serveur : {srv_name or 'Équipe'}."
                         ),
+                        target_server_name=srv_name,
+                        target_server_phone=srv_phone,
                     )
                 )
+
+            qr_menu_path = (
+                f"/fr/menu/{org_slug}?table={qr.public_code}"
+                if qr is not None
+                else f"/fr/menu/{org_slug}?table={quote(t.table_number)}"
+            )
 
             tables_live.append(
                 LiveTableStatusItem(
@@ -1512,18 +1663,25 @@ async def get_vision_live_operations(
                     status=eff_status,
                     qr_linked=qr is not None,
                     qr_label=qr.label if qr else None,
+                    qr_public_code=qr.public_code if qr else None,
+                    qr_menu_path=qr_menu_path,
                     active_order_number=active_ord.order_number if active_ord else None,
                     active_order_status=active_ord.status if active_ord else None,
                     active_order_source=active_ord.source if active_ord else None,
                     order_wait_minutes=wait_min,
+                    estimated_ready_minutes=eta_min,
                     delivery_delayed=delayed,
+                    dual_verified_status=dual_status,
+                    assigned_server_name=srv_name,
+                    assigned_server_phone=srv_phone,
+                    replacement_server_name=rep_name,
                     next_reservation_name=next_res.customer_name if next_res else None,
                     next_reservation_at=next_res.reserved_for if next_res else None,
                     next_reservation_party_size=next_res.party_size if next_res else None,
                 )
             )
 
-        # Build live counter/POS order list
+        # Build live counter/POS order list with zone server & ETA
         counter_orders_live: list[LiveCounterOrderItem] = []
         delayed_orders_count = 0
         for o in active_orders:
@@ -1536,18 +1694,102 @@ async def get_vision_live_operations(
             is_delayed = wmin >= 10
             if is_delayed:
                 delayed_orders_count += 1
+            tbl = table_by_id.get(o.table_id) if o.table_id else None
+            zone_label = tbl.zone if tbl else "Comptoir"
+            srv_name, srv_phone, _ = _match_zone_server_and_replacement(
+                zone_label, shifts, employees_by_id, now
+            )
             counter_orders_live.append(
                 LiveCounterOrderItem(
                     order_id=o.id,
                     order_number=o.order_number,
-                    table_number=table_num_by_id.get(o.table_id) if o.table_id else None,
+                    table_number=tbl.table_number if tbl else None,
+                    zone=zone_label,
+                    assigned_server_name=srv_name,
+                    assigned_server_phone=srv_phone,
                     source=o.source,
                     status=o.status,
                     customer_name=o.customer_name,
                     total_amount=str(o.total_amount),
                     currency=o.currency,
                     wait_minutes=wmin,
+                    estimated_ready_minutes=0 if o.status == "ready" else max(2, 8 - wmin),
                     is_delayed=is_delayed,
+                )
+            )
+
+        # Build live Stock & AI Consumption estimates correlated with today's POS/QR orders
+        qty_by_product: dict[uuid.UUID, int] = {}
+        total_items_sold_today = 0
+        for oi in order_items_today:
+            total_items_sold_today += int(oi.quantity)
+            if oi.product_id is not None:
+                qty_by_product[oi.product_id] = qty_by_product.get(oi.product_id, 0) + int(
+                    oi.quantity
+                )
+
+        hours_elapsed = max(1.0, (now - today_start).total_seconds() / 3600.0)
+        stock_live: list[LiveStockConsumptionItem] = []
+        low_stock_count = 0
+        for item in inventory_items:
+            cur_qty = float(item.current_quantity)
+            min_lvl = float(item.min_stock_level)
+            if item.linked_product_id is not None and item.linked_product_id in qty_by_product:
+                consumed = float(qty_by_product[item.linked_product_id])
+            else:
+                consumed = _estimate_category_consumption(item, total_items_sold_today)
+
+            packs_rem = _estimate_packs_remaining(cur_qty, item.unit)
+            proj_hours: float | None = None
+            if consumed > 0 and cur_qty > 0:
+                burn_per_hour = consumed / hours_elapsed
+                if burn_per_hour > 0:
+                    proj_hours = round(cur_qty / burn_per_hour, 1)
+
+            st_status: Literal["ok", "low_stock", "critical_stock"] = "ok"
+            if cur_qty <= 0 or (min_lvl > 0 and cur_qty <= min_lvl * 0.5):
+                st_status = "critical_stock"
+                low_stock_count += 1
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="stock_low",
+                        severity="high",
+                        title=f"Stock critique — {item.name}",
+                        detail=(
+                            f"Il reste {cur_qty:g} {item.unit} (~{packs_rem:g} paquets) "
+                            f"pour un seuil min de {min_lvl:g} {item.unit}."
+                        ),
+                    )
+                )
+            elif min_lvl > 0 and cur_qty <= min_lvl:
+                st_status = "low_stock"
+                low_stock_count += 1
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="stock_low",
+                        severity="warning",
+                        title=f"Stock bas — {item.name}",
+                        detail=(
+                            f"Reste estimé : {cur_qty:g} {item.unit} (~{packs_rem:g} paquets), "
+                            f"consommé aujourd'hui : {consumed:g} {item.unit}."
+                        ),
+                    )
+                )
+
+            stock_live.append(
+                LiveStockConsumptionItem(
+                    item_id=item.id,
+                    sku=item.sku,
+                    name=item.name,
+                    category=item.category,
+                    unit=item.unit,
+                    storage_location=item.storage_location,
+                    current_quantity=cur_qty,
+                    min_stock_level=min_lvl,
+                    estimated_packs_remaining=packs_rem,
+                    estimated_consumed_today=consumed,
+                    projected_hours_left=proj_hours,
+                    stock_status=st_status,
                 )
             )
 
@@ -1565,6 +1807,7 @@ async def get_vision_live_operations(
         for s in shifts:
             emp = employees_by_id.get(s.employee_profile_id)
             emp_name = emp.full_name if emp else "Membre équipe"
+            emp_phone = emp.phone_number if emp else None
             sched_dt = datetime.combine(s.shift_date, s.start_time, tzinfo=UTC)
             att = att_by_shift.get(s.id) or att_by_emp.get(s.employee_profile_id)
 
@@ -1597,6 +1840,8 @@ async def get_vision_live_operations(
                             f"Shift {s.role_label} prévu à {s.start_time.strftime('%H:%M')} "
                             f"(+{late_min} min sans pointage)."
                         ),
+                        target_server_name=emp_name,
+                        target_server_phone=emp_phone,
                     )
                 )
 
@@ -1604,7 +1849,9 @@ async def get_vision_live_operations(
                 LiveStaffPunctualityItem(
                     shift_id=s.id,
                     employee_name=emp_name,
+                    employee_phone=emp_phone,
                     role_label=s.role_label,
+                    assigned_zone=s.notes or s.role_label,
                     scheduled_start=s.start_time.strftime("%H:%M"),
                     scheduled_end=s.end_time.strftime("%H:%M"),
                     clock_in_at=att.clock_in_at if att else None,
@@ -1615,6 +1862,7 @@ async def get_vision_live_operations(
 
         return VisionLiveOperationsResponse(
             generated_at=now,
+            organization_slug=org_slug,
             tables_total=len(tables),
             tables_available=tables_available,
             tables_occupied=tables_occupied,
@@ -1624,8 +1872,247 @@ async def get_vision_live_operations(
             active_counter_orders_count=len(counter_orders_live),
             staff_on_time_count=on_time_count,
             staff_late_count=late_count,
+            low_stock_count=low_stock_count,
+            orders_served_today=len(today_orders),
             tables_live=tables_live,
             counter_orders_live=counter_orders_live,
+            stock_consumption_live=stock_live,
             staff_punctuality_live=staff_live,
-            operational_alerts=alerts[:12],
+            operational_alerts=alerts[:14],
         )
+
+
+def _fallback_camera_calibration(
+    name: str, location_label: str, current_role: str
+) -> tuple[CameraRole, str, int, list[VisionModule]]:
+    """Deterministic scene calibration when no live frame or Gemini key is present."""
+    text_hint = f"{name} {location_label} {current_role}".lower()
+    if any(k in text_hint for k in ("caisse", "till", "tiroir", "pos")):
+        return (
+            "till",
+            "Caméra orientée vers le poste de caisse — suivi de l'attente et contrôle caisse "
+            "assisté activés sans reconnaissance faciale.",
+            4,
+            ["counter_eye", "smart_till_check"],
+        )
+    if any(k in text_hint for k in ("comptoir", "bar", "counter", "stock", "reserve", "réserve")):
+        return (
+            "counter",
+            "Caméra orientée vers le comptoir et la sortie des commandes — suivi d'attente, "
+            "corrélation commandes POS et consommation stock activés.",
+            8,
+            ["people_counting", "counter_eye"],
+        )
+    if any(k in text_hint for k in ("salle", "terrasse", "table", "dining", "room")):
+        return (
+            "dining_room",
+            "Caméra orientée vers la salle / terrasse — suivi d'occupation des tables, "
+            "corrélation réservations et alertes de service activés.",
+            24,
+            ["people_counting", "occupancy_intelligence"],
+        )
+    if any(k in text_hint for k in ("entree", "entrée", "porte", "entrance", "door")):
+        return (
+            "entrance",
+            "Caméra orientée vers l'entrée principale — comptage anonyme des entrées/sorties "
+            "et détection des pics d'affluence activés.",
+            20,
+            ["people_counting", "occupancy_intelligence"],
+        )
+    return (
+        "multi_purpose",
+        "Caméra polyvalente (salle + comptoir) — comptage clients, occupation des tables "
+        "et suivi d'attente au comptoir activés.",
+        18,
+        ["people_counting", "occupancy_intelligence", "counter_eye"],
+    )
+
+
+async def calibrate_camera_with_ai(
+    camera_id: uuid.UUID,
+    payload: CameraAiCalibrateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> CameraAiCalibrateResponse:
+    """Identify a camera's physical zone (counter, room, entrance, till) using Gemini Vision.
+
+    Privacy guarantee (Law 09-08): the optional masked JPEG snapshot is inspected in RAM only
+    and immediately discarded — never written to disk, object storage, or database.
+    """
+    assert principal.organization_id is not None
+    settings = get_settings()
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+
+        role, summary_fr, capacity, modules = _fallback_camera_calibration(
+            camera.name, camera.location_label, camera.camera_role
+        )
+        provider_used = "deterministic_local"
+
+        api_key_obj = settings.gemini_api_key or settings.assistant_gemini_api_key
+        raw_b64 = (payload.masked_frame_jpeg_b64 or "").strip()
+        if raw_b64.startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[-1]
+
+        if api_key_obj is not None and len(raw_b64) >= 120:
+            gemini_key = api_key_obj.get_secret_value()
+            model_name = settings.gemini_model or "gemini-3.5-flash-lite"
+            prompt = (
+                "Tu es un assistant de calibration de caméra pour un café/restaurant au Maroc "
+                "(sans reconnaissance faciale). Analyse cette image masquée et réponds UNIQUEMENT "
+                "en JSON valide avec exactement ces clés : "
+                '{"detected_role": "entrance"|"counter"|"dining_room"|"till"|"multi_purpose", '
+                '"scene_summary_fr": "1 phrase claire en français décrivant la zone filmée", '
+                '"estimated_seat_capacity": entier entre 2 et 120, '
+                '"recommended_modules": ["people_counting","occupancy_intelligence",'
+                '"counter_eye","smart_till_check"]}.'
+            )
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model_name}:generateContent?key={gemini_key}"
+            )
+            req_body = {
+                "contents": [
+                    {
+                        "parts": [
+                            {"text": prompt},
+                            {"inline_data": {"mime_type": "image/jpeg", "data": raw_b64}},
+                        ]
+                    }
+                ],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            }
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(url, json=req_body)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    cand_text = (
+                        data.get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [{}])[0]
+                        .get("text", "")
+                    )
+                    parsed = json.loads(cand_text)
+                    cand_role = str(parsed.get("detected_role", "")).strip()
+                    if cand_role in VALID_CAMERA_ROLES:
+                        role = cast(CameraRole, cand_role)
+                    cand_summary = str(parsed.get("scene_summary_fr", "")).strip()
+                    if cand_summary:
+                        summary_fr = cand_summary[:320]
+                    cand_cap = parsed.get("estimated_seat_capacity")
+                    if isinstance(cand_cap, int) and 2 <= cand_cap <= 200:
+                        capacity = cand_cap
+                    cand_mods = parsed.get("recommended_modules")
+                    if isinstance(cand_mods, list):
+                        clean_mods = [
+                            m for m in cand_mods if isinstance(m, str) and m in VALID_VISION_MODULES
+                        ]
+                        if clean_mods:
+                            modules = cast(list[VisionModule], clean_mods)
+                    provider_used = f"gemini:{model_name}"
+            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+                # Fall back cleanly to deterministic calibration if Gemini is unreachable
+                provider_used = "deterministic_fallback"
+
+        applied = False
+        if payload.apply_changes:
+            camera.camera_role = role
+            camera.enabled_modules = list(modules)
+            applied = True
+            await db.flush()
+            await record_audit_event(
+                db,
+                action="vision.camera_ai_calibrated",
+                resource_type="camera_device",
+                resource_id=str(camera.id),
+                organization_id=principal.organization_id,
+                branch_id=camera.branch_id,
+                actor_user_id=principal.user_id,
+                details={
+                    "detected_role": role,
+                    "recommended_modules": modules,
+                    "provider_used": provider_used,
+                },
+            )
+
+        return CameraAiCalibrateResponse(
+            camera_id=camera.id,
+            detected_role=role,
+            scene_summary_fr=summary_fr,
+            estimated_seat_capacity=capacity,
+            recommended_modules=modules,
+            provider_used=provider_used,
+            applied=applied,
+        )
+
+
+def _format_whatsapp_phone(phone: str | None) -> str | None:
+    if not phone:
+        return None
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if not digits:
+        return None
+    if digits.startswith("0") and len(digits) == 10:
+        return f"212{digits[1:]}"
+    return digits
+
+
+async def dispatch_delay_alert(
+    payload: DelayAlertDispatchRequest,
+    *,
+    principal: AuthPrincipal,
+) -> DelayAlertDispatchResponse:
+    """Notify owner in-app and generate a ready-to-send WhatsApp alert link for the waiter."""
+    assert principal.organization_id is not None
+    table_part = f"Table {payload.table_number}" if payload.table_number else "Comptoir"
+    order_part = f" (Commande {payload.order_number})" if payload.order_number else ""
+    server_part = f" — Serveur : {payload.server_name}" if payload.server_name else ""
+    note_part = f" Note : {payload.custom_note.strip()}" if payload.custom_note else ""
+
+    alert_msg = (
+        f"Alerte service CAFFÉA : {table_part}{order_part} en attente depuis "
+        f"{payload.wait_minutes} min{server_part}. Merci de prioriser la livraison.{note_part}"
+    )
+
+    wa_digits = _format_whatsapp_phone(payload.server_phone)
+    whatsapp_url = (
+        f"https://wa.me/{wa_digits}?text={quote(alert_msg)}" if wa_digits else None
+    )
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await create_notification_row(
+            db,
+            organization_id=principal.organization_id,
+            recipient_user_id=principal.user_id,
+            branch_id=None,
+            category="operations",
+            severity="warning",
+            channel="in_app",
+            title=f"Alerte retard — {table_part}",
+            body=alert_msg,
+            is_confidential=False,
+            resource_route="/vision",
+        )
+        await record_audit_event(
+            db,
+            action="vision.delay_alert_dispatched",
+            resource_type="vision_alert",
+            resource_id=payload.order_number or payload.table_number or "counter",
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={
+                "table_number": payload.table_number,
+                "order_number": payload.order_number,
+                "wait_minutes": payload.wait_minutes,
+                "server_name": payload.server_name,
+                "whatsapp_ready": bool(whatsapp_url),
+            },
+        )
+
+    return DelayAlertDispatchResponse(
+        status="dispatched",
+        alert_message_fr=alert_msg,
+        whatsapp_url=whatsapp_url,
+    )

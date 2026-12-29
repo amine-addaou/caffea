@@ -13,6 +13,8 @@ import {
   Download,
   Eye,
   KeyRound,
+  MessageCircle,
+  Package,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -23,6 +25,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Trash2,
   Users,
   Video,
@@ -36,6 +39,7 @@ import {
   DEFAULT_STREET_PRIVACY_MASK,
   EdgeConfigExportButton,
   EdgeHeartbeatBadge,
+  TableQrPrintModal,
   VisionTrafficChart,
 } from "@/components/vision/vision-edge-tools";
 import { Link } from "@/i18n/navigation";
@@ -55,9 +59,11 @@ import { WorkspaceBackdrop, WorkspacePhotoBanner } from "@/components/ui/workspa
 import {
   ApiClientError,
   acknowledgeCameraCndp,
+  calibrateCameraWithAi,
   createVisionBridgePairing,
   decideVisionReview,
   deleteVisionCamera,
+  dispatchVisionDelayAlert,
   fetchAuthMe,
   fetchBranches,
   fetchVisionBridges,
@@ -73,6 +79,7 @@ import {
   type AuthMeResponse,
   type BranchData,
   type BridgePairingData,
+  type CameraAiCalibrateData,
   type CameraDeviceData,
   type VisionAlertReviewData,
   type VisionEventData,
@@ -80,7 +87,7 @@ import {
   type VisionOverviewData,
 } from "@/lib/api";
 
-type VisionTab = "cameras" | "tables" | "counter" | "staff" | "traffic" | "reviews";
+type VisionTab = "cameras" | "tables" | "counter" | "stock" | "staff" | "traffic" | "reviews";
 type VisionModuleKey =
   | "people_counting"
   | "occupancy_intelligence"
@@ -165,8 +172,10 @@ const MODULE_LABELS_FR: Record<string, string> = {
 
 const ROLE_LABELS_FR: Record<string, string> = {
   entrance: "Entrée",
+  dining_room: "Salle & tables",
   seating: "Salle & tables",
-  counter: "Comptoir",
+  counter: "Comptoir & Stock",
+  till: "Caisse",
   till_area: "Caisse",
   multi_purpose: "Polyvalente",
 };
@@ -191,6 +200,16 @@ export function VisionWorkspace() {
     cameraName: string;
     token: string;
   } | null>(null);
+  const [tableQrModal, setTableQrModal] = React.useState<{
+    tableNumber: string;
+    zone: string;
+    menuPath: string;
+  } | null>(null);
+  const [calibratingCamId, setCalibratingCamId] = React.useState<string | null>(null);
+  const [calibrationByCam, setCalibrationByCam] = React.useState<
+    Record<string, CameraAiCalibrateData>
+  >({});
+  const [alertingKey, setAlertingKey] = React.useState<string | null>(null);
   const [issuedToken, setIssuedToken] = React.useState<{
     cameraName: string;
     token: string;
@@ -439,12 +458,70 @@ export function VisionWorkspace() {
       await updateVisionCamera(cameraId, { status: nextStatus });
       setNotice(
         nextStatus === "active"
-          ? "Caméra activée ! Cliquez sur « Lancer l'IA en direct (0 installation) » pour démarrer le suivi."
+          ? "Caméra activée ! Cliquez sur « Voir le téléphone en direct » ou « Caméra de cet appareil » pour démarrer le suivi."
           : "Caméra mise en pause."
       );
       refresh();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Unable to update camera status.");
+    }
+  };
+
+  const handleAiCalibrateCamera = async (camera: CameraDeviceData) => {
+    setError(null);
+    setNotice(null);
+    setCalibratingCamId(camera.id);
+    try {
+      const res = await calibrateCameraWithAi(camera.id, { apply_changes: true });
+      setCalibrationByCam((prev) => ({ ...prev, [camera.id]: res }));
+      setNotice(
+        `Calibration IA terminée pour « ${camera.name} » : zone détectée = ${ROLE_LABELS_FR[res.detected_role] ?? res.detected_role}.`
+      );
+      refresh();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.detail
+          : "Impossible de calibrer cette caméra par IA."
+      );
+    } finally {
+      setCalibratingCamId(null);
+    }
+  };
+
+  const handleNotifyDelay = async (params: {
+    key: string;
+    tableNumber?: string | null;
+    orderNumber?: string | null;
+    waitMinutes: number;
+    serverName?: string | null;
+    serverPhone?: string | null;
+  }) => {
+    setError(null);
+    setNotice(null);
+    setAlertingKey(params.key);
+    try {
+      const res = await dispatchVisionDelayAlert({
+        table_number: params.tableNumber ?? undefined,
+        order_number: params.orderNumber ?? undefined,
+        wait_minutes: params.waitMinutes,
+        server_name: params.serverName ?? undefined,
+        server_phone: params.serverPhone ?? undefined,
+      });
+      setNotice(
+        res.whatsapp_url
+          ? `Alerte enregistrée pour le gérant et prête à envoyer sur WhatsApp à ${params.serverName ?? "l'équipe"} !`
+          : `Alerte retard enregistrée dans votre centre de notifications (${res.alert_message_fr}).`
+      );
+      if (res.whatsapp_url && typeof window !== "undefined") {
+        window.open(res.whatsapp_url, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.detail : "Impossible d'envoyer l'alerte de retard."
+      );
+    } finally {
+      setAlertingKey(null);
     }
   };
 
@@ -639,9 +716,8 @@ export function VisionWorkspace() {
                 <span>Caméra « {issuedToken.cameraName} » prête !</span>
               </CardTitle>
               <CardDescription>
-                Aucune installation n&apos;est nécessaire : confirmez simplement la conformité CNDP,
-                cliquez sur <strong>Activer</strong>, puis sur{" "}
-                <strong>Lancer l&apos;IA en direct (0 installation)</strong>.
+                Confirmez simplement la conformité CNDP, cliquez sur <strong>Activer</strong>,
+                puis lancez le suivi en direct.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
@@ -789,6 +865,11 @@ export function VisionWorkspace() {
                     id: "counter",
                     label: `Comptoir & Commandes POS (${liveOps?.active_counter_orders_count ?? 0})`,
                     icon: Coffee,
+                  },
+                  {
+                    id: "stock",
+                    label: `Stock & Consommation IA (${liveOps?.stock_consumption_live.length ?? 0})`,
+                    icon: Package,
                   },
                   {
                     id: "staff",
@@ -1287,6 +1368,19 @@ export function VisionWorkspace() {
                             ))}
                           </div>
 
+                          {calibrationByCam[cam.id] ? (
+                            <div className="rounded-xl border border-sage/45 bg-sage/10 p-3 text-xs space-y-1">
+                              <p className="font-semibold text-sage">
+                                Assistant Calibration IA · Rôle détecté :{" "}
+                                {ROLE_LABELS_FR[calibrationByCam[cam.id]!.detected_role] ??
+                                  calibrationByCam[cam.id]!.detected_role}
+                              </p>
+                              <p className="text-foreground">
+                                {calibrationByCam[cam.id]!.scene_summary_fr}
+                              </p>
+                            </div>
+                          ) : null}
+
                           {!cam.cndp_review_acknowledged || !cam.public_signage_confirmed ? (
                             <div className="space-y-2 rounded-lg border border-brass/35 bg-brass/5 p-3">
                               <p className="text-xs font-medium text-foreground">
@@ -1370,6 +1464,20 @@ export function VisionWorkspace() {
                                 <EdgeConfigExportButton camera={cam} />
                               </>
                             )}
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              type="button"
+                              disabled={calibratingCamId === cam.id}
+                              onClick={() => void handleAiCalibrateCamera(cam)}
+                            >
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {calibratingCamId === cam.id
+                                  ? "Calibration IA..."
+                                  : "Calibrer par IA"}
+                              </span>
+                            </Button>
                             <Button
                               size="sm"
                               variant="secondary"
@@ -1485,16 +1593,41 @@ export function VisionWorkspace() {
 
                           <div className="flex flex-wrap gap-1.5 text-[11px]">
                             <Badge variant={tbl.qr_linked ? "sage" : "outline"}>
-                              {tbl.qr_linked ? "Code QR actif" : "Sans QR"}
+                              {tbl.qr_linked ? "Code QR actif" : "QR prêt à imprimer"}
+                            </Badge>
+                            <Badge variant="outline">
+                              {tbl.dual_verified_status === "occupée_confirmée"
+                                ? "Confirmée POS + Salle"
+                                : tbl.dual_verified_status === "réservée_confirmée"
+                                  ? "Réservée confirmée"
+                                  : tbl.dual_verified_status === "commande_en_retard"
+                                    ? "Retard détecté"
+                                    : "Vérifiée libre"}
                             </Badge>
                             {tbl.active_order_number ? (
                               <Badge variant="default">
                                 {tbl.active_order_number} ·{" "}
                                 {tbl.active_order_source === "qr_menu" ? "QR" : "POS"} (
-                                {tbl.order_wait_minutes ?? 0} min)
+                                {tbl.order_wait_minutes ?? 0} min
+                                {tbl.estimated_ready_minutes !== null
+                                  ? ` · Prête ~${tbl.estimated_ready_minutes} min`
+                                  : ""}
+                                )
                               </Badge>
                             ) : null}
                           </div>
+
+                          {tbl.assigned_server_name ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              Serveur zone :{" "}
+                              <strong className="text-foreground">
+                                {tbl.assigned_server_name}
+                              </strong>
+                              {tbl.replacement_server_name
+                                ? ` · Relève : ${tbl.replacement_server_name}`
+                                : ""}
+                            </p>
+                          ) : null}
 
                           {tbl.next_reservation_name && tbl.next_reservation_at ? (
                             <p className="rounded-lg bg-primary/8 px-2.5 py-1.5 text-[11px] text-foreground">
@@ -1507,6 +1640,152 @@ export function VisionWorkspace() {
                               )
                             </p>
                           ) : null}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {tbl.qr_menu_path ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                type="button"
+                                onClick={() =>
+                                  setTableQrModal({
+                                    tableNumber: tbl.table_number,
+                                    zone: tbl.zone,
+                                    menuPath: tbl.qr_menu_path ?? "",
+                                  })
+                                }
+                              >
+                                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Imprimer QR</span>
+                              </Button>
+                            ) : null}
+                            {tbl.active_order_number ? (
+                              <Button
+                                size="sm"
+                                variant={tbl.delivery_delayed ? "destructive" : "gold"}
+                                type="button"
+                                disabled={alertingKey === `tbl-${tbl.table_id}`}
+                                onClick={() =>
+                                  void handleNotifyDelay({
+                                    key: `tbl-${tbl.table_id}`,
+                                    tableNumber: tbl.table_number,
+                                    orderNumber: tbl.active_order_number,
+                                    waitMinutes: tbl.order_wait_minutes ?? 10,
+                                    serverName: tbl.assigned_server_name,
+                                    serverPhone: tbl.assigned_server_phone,
+                                  })
+                                }
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>
+                                  {alertingKey === `tbl-${tbl.table_id}`
+                                    ? "Envoi..."
+                                    : "Alerter serveur"}
+                                </span>
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {tab === "stock" ? (
+              <Card>
+                <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
+                  <div>
+                    <CardTitle>Stock &amp; Consommation Estimée IA (Comptoir + POS)</CardTitle>
+                    <CardDescription>
+                      Croisement temps réel entre votre stock enregistré, les commandes sorties au
+                      comptoir / QR aujourd&apos;hui ({liveOps?.orders_served_today ?? 0} commandes)
+                      et l&apos;estimation des paquets restants.
+                    </CardDescription>
+                  </div>
+                  <Link
+                    href="/inventory"
+                    className={buttonVariants({ variant: "gold", size: "sm" })}
+                  >
+                    <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Gérer articles, paquets &amp; photos</span>
+                  </Link>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {!liveOps || liveOps.stock_consumption_live.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
+                      <p className="text-sm text-muted-foreground">
+                        Aucun article de stock enregistré pour le moment.
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Ajoutez vos articles (nom, quantité, paquets, seuil d&apos;alerte) dans{" "}
+                        <strong>Stock &amp; Fournisseurs</strong> pour activer le suivi automatique
+                        de consommation.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {liveOps.stock_consumption_live.map((st) => (
+                        <div
+                          key={st.item_id}
+                          className={`space-y-2 rounded-2xl border p-4 text-xs ${
+                            st.stock_status === "critical_stock"
+                              ? "border-terracotta/65 bg-terracotta/10"
+                              : st.stock_status === "low_stock"
+                                ? "border-brass/60 bg-brass/10"
+                                : "border-border bg-background/85"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-sm text-foreground">{st.name}</p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {st.category}
+                                {st.storage_location ? ` · ${st.storage_location}` : ""}
+                              </p>
+                            </div>
+                            <Badge
+                              variant={
+                                st.stock_status === "critical_stock"
+                                  ? "terracotta"
+                                  : st.stock_status === "low_stock"
+                                    ? "brass"
+                                    : "sage"
+                              }
+                            >
+                              {st.stock_status === "critical_stock"
+                                ? "Critique"
+                                : st.stock_status === "low_stock"
+                                  ? "Stock bas"
+                                  : "OK"}
+                            </Badge>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/35 p-2.5">
+                            <div>
+                              <p className="text-[10px] text-muted-foreground">Stock actuel</p>
+                              <p className="font-mono font-semibold text-foreground">
+                                {st.current_quantity} {st.unit}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                ~{st.estimated_packs_remaining} paquets
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-muted-foreground">
+                                Consommé (aujourd&apos;hui)
+                              </p>
+                              <p className="font-mono font-semibold text-primary">
+                                {st.estimated_consumed_today} {st.unit}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {st.projected_hours_left !== null
+                                  ? `Autonomie ~${st.projected_hours_left}h`
+                                  : `Seuil min : ${st.min_stock_level} ${st.unit}`}
+                              </p>
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1668,13 +1947,37 @@ export function VisionWorkspace() {
                             <p className="text-muted-foreground">
                               {ord.customer_name ? `${ord.customer_name} · ` : ""}
                               {ord.total_amount} {ord.currency} · Statut : {ord.status}
+                              {ord.assigned_server_name
+                                ? ` · Serveur : ${ord.assigned_server_name}`
+                                : ""}
                             </p>
                           </div>
-                          <Badge variant={ord.is_delayed ? "terracotta" : "sage"}>
-                            {ord.is_delayed
-                              ? `Retard : ${ord.wait_minutes} min`
-                              : `En cours : ${ord.wait_minutes} min`}
-                          </Badge>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={ord.is_delayed ? "terracotta" : "sage"}>
+                              {ord.is_delayed
+                                ? `Retard : ${ord.wait_minutes} min`
+                                : `En cours : ${ord.wait_minutes} min · Prête ~${ord.estimated_ready_minutes} min`}
+                            </Badge>
+                            <Button
+                              size="sm"
+                              variant={ord.is_delayed ? "destructive" : "secondary"}
+                              type="button"
+                              disabled={alertingKey === `ord-${ord.order_id}`}
+                              onClick={() =>
+                                void handleNotifyDelay({
+                                  key: `ord-${ord.order_id}`,
+                                  tableNumber: ord.table_number,
+                                  orderNumber: ord.order_number,
+                                  waitMinutes: ord.wait_minutes,
+                                  serverName: ord.assigned_server_name,
+                                  serverPhone: ord.assigned_server_phone,
+                                })
+                              }
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Alerter</span>
+                            </Button>
+                          </div>
                         </div>
                       ))
                     )}
@@ -1838,6 +2141,14 @@ export function VisionWorkspace() {
         onClose={() => setQrModal(null)}
         cameraName={qrModal?.cameraName ?? ""}
         edgeToken={qrModal?.token ?? ""}
+      />
+      <TableQrPrintModal
+        open={Boolean(tableQrModal)}
+        onClose={() => setTableQrModal(null)}
+        cafeName={branches[0]?.name ?? "Votre Café CAFFÉA"}
+        tableNumber={tableQrModal?.tableNumber ?? ""}
+        zone={tableQrModal?.zone ?? ""}
+        menuPath={tableQrModal?.menuPath ?? ""}
       />
     </WorkspaceBackdrop>
   );

@@ -15,11 +15,15 @@ from app.schemas.phase11 import (
     BridgeDiscoveredReportRequest,
     BridgePairingCreateRequest,
     BridgePairingResponse,
+    CameraAiCalibrateRequest,
+    CameraAiCalibrateResponse,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    DelayAlertDispatchRequest,
+    DelayAlertDispatchResponse,
     EdgeCameraConfigResponse,
     EdgeHeartbeatAckResponse,
     EdgeHeartbeatRequest,
@@ -54,6 +58,29 @@ async def get_vision_live_operations(
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> VisionLiveOperationsResponse:
     return await svc.get_vision_live_operations(principal, branch_id=branch_id)
+
+
+@router.post(
+    "/cameras/{camera_id}/ai-calibrate",
+    response_model=CameraAiCalibrateResponse,
+)
+async def calibrate_camera_with_ai(
+    camera_id: uuid.UUID,
+    payload: CameraAiCalibrateRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> CameraAiCalibrateResponse:
+    return await svc.calibrate_camera_with_ai(camera_id, payload, principal=principal)
+
+
+@router.post(
+    "/alerts/notify-delay",
+    response_model=DelayAlertDispatchResponse,
+)
+async def dispatch_delay_alert(
+    payload: DelayAlertDispatchRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> DelayAlertDispatchResponse:
+    return await svc.dispatch_delay_alert(payload, principal=principal)
 
 
 @router.get("/cameras", response_model=list[CameraResponse])

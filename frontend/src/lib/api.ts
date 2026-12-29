@@ -2717,11 +2717,18 @@ export interface LiveTableStatusData {
   status: string;
   qr_linked: boolean;
   qr_label: string | null;
+  qr_public_code: string | null;
+  qr_menu_path: string | null;
   active_order_number: string | null;
   active_order_status: string | null;
   active_order_source: string | null;
   order_wait_minutes: number | null;
+  estimated_ready_minutes: number | null;
   delivery_delayed: boolean;
+  dual_verified_status: string;
+  assigned_server_name: string | null;
+  assigned_server_phone: string | null;
+  replacement_server_name: string | null;
   next_reservation_name: string | null;
   next_reservation_at: string | null;
   next_reservation_party_size: number | null;
@@ -2731,19 +2738,40 @@ export interface LiveCounterOrderData {
   order_id: string;
   order_number: string;
   table_number: string | null;
+  zone: string | null;
+  assigned_server_name: string | null;
+  assigned_server_phone: string | null;
   source: string;
   status: string;
   customer_name: string | null;
   total_amount: string;
   currency: string;
   wait_minutes: number;
+  estimated_ready_minutes: number;
   is_delayed: boolean;
+}
+
+export interface LiveStockConsumptionData {
+  item_id: string;
+  sku: string;
+  name: string;
+  category: string;
+  unit: string;
+  storage_location: string | null;
+  current_quantity: number;
+  min_stock_level: number;
+  estimated_packs_remaining: number;
+  estimated_consumed_today: number;
+  projected_hours_left: number | null;
+  stock_status: "ok" | "low_stock" | "critical_stock";
 }
 
 export interface LiveStaffPunctualityData {
   shift_id: string;
   employee_name: string;
+  employee_phone: string | null;
   role_label: string;
+  assigned_zone: string | null;
   scheduled_start: string;
   scheduled_end: string;
   clock_in_at: string | null;
@@ -2752,14 +2780,17 @@ export interface LiveStaffPunctualityData {
 }
 
 export interface LiveOperationalAlertData {
-  category: "table_delay" | "counter_pos" | "reservation" | "staff" | "occupancy";
+  category: "table_delay" | "counter_pos" | "reservation" | "staff" | "occupancy" | "stock_low";
   severity: "info" | "warning" | "high";
   title: string;
   detail: string;
+  target_server_name: string | null;
+  target_server_phone: string | null;
 }
 
 export interface VisionLiveOperationsData {
   generated_at: string;
+  organization_slug: string;
   tables_total: number;
   tables_available: number;
   tables_occupied: number;
@@ -2769,16 +2800,59 @@ export interface VisionLiveOperationsData {
   active_counter_orders_count: number;
   staff_on_time_count: number;
   staff_late_count: number;
+  low_stock_count: number;
+  orders_served_today: number;
   tables_live: LiveTableStatusData[];
   counter_orders_live: LiveCounterOrderData[];
+  stock_consumption_live: LiveStockConsumptionData[];
   staff_punctuality_live: LiveStaffPunctualityData[];
   operational_alerts: LiveOperationalAlertData[];
+}
+
+export interface CameraAiCalibrateData {
+  camera_id: string;
+  detected_role: "entrance" | "counter" | "dining_room" | "till" | "multi_purpose";
+  scene_summary_fr: string;
+  estimated_seat_capacity: number;
+  recommended_modules: Array<
+    "people_counting" | "occupancy_intelligence" | "counter_eye" | "smart_till_check"
+  >;
+  provider_used: string;
+  applied: boolean;
+}
+
+export interface DelayAlertDispatchData {
+  status: "dispatched";
+  alert_message_fr: string;
+  whatsapp_url: string | null;
 }
 
 export const fetchVisionLiveOperations = (branchId?: string, signal?: AbortSignal) => {
   const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
   return apiRequest<VisionLiveOperationsData>(`/vision/live-operations${qs}`, { signal });
 };
+
+export const calibrateCameraWithAi = (
+  cameraId: string,
+  payload: { masked_frame_jpeg_b64?: string | null; apply_changes?: boolean }
+) =>
+  apiRequest<CameraAiCalibrateData>(`/vision/cameras/${cameraId}/ai-calibrate`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const dispatchVisionDelayAlert = (payload: {
+  table_number?: string | null;
+  order_number?: string | null;
+  wait_minutes?: number;
+  server_name?: string | null;
+  server_phone?: string | null;
+  custom_note?: string | null;
+}) =>
+  apiRequest<DelayAlertDispatchData>("/vision/alerts/notify-delay", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 
 export const decideVisionReview = (
   reviewId: string,

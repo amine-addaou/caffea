@@ -1956,7 +1956,7 @@ export function CameraQrConnectModal({
         <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
-              100 % Web · 0 installation · Wi-Fi ou 4G
+              Connexion instantanée · Wi-Fi ou 4G
             </p>
             <h3 className="font-editorial text-2xl font-semibold text-foreground">
               Connecter « {cameraName} »
@@ -2015,6 +2015,155 @@ export function CameraQrConnectModal({
           </Button>
           <Button size="sm" variant="primary" type="button" onClick={onClose}>
             Terminé
+          </Button>
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="Fermer"
+        onClick={onClose}
+        className="fixed inset-0 -z-10 cursor-pointer"
+      />
+    </div>
+  );
+}
+
+export function TableQrPrintModal({
+  open,
+  onClose,
+  cafeName,
+  tableNumber,
+  zone,
+  menuPath,
+}: {
+  open: boolean;
+  onClose: () => void;
+  cafeName: string;
+  tableNumber: string;
+  zone: string;
+  menuPath: string;
+}) {
+  const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
+  const fullMenuUrl = React.useMemo(() => {
+    if (typeof window === "undefined" || !menuPath) return "";
+    return `${window.location.origin}${menuPath.startsWith("/") ? menuPath : `/${menuPath}`}`;
+  }, [menuPath]);
+
+  React.useEffect(() => {
+    if (!open || !fullMenuUrl) return;
+    let active = true;
+    void QRCode.toDataURL(fullMenuUrl, {
+      width: 300,
+      margin: 2,
+      color: { dark: "#1B0C06", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open, fullMenuUrl]);
+
+  if (!open) return null;
+
+  const handlePrint = () => {
+    if (!qrDataUrl) return;
+    const win = window.open("", "_blank", "width=520,height=720");
+    if (!win) {
+      window.print();
+      return;
+    }
+    win.document.write(`<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Chevalet QR — Table ${tableNumber}</title>
+  <style>
+    body { margin: 0; font-family: Georgia, serif; background: #faf7f2; color: #1b0c06; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+    .card { width: 340px; border: 2px solid #c2984a; border-radius: 24px; background: #ffffff; padding: 32px 26px; text-align: center; box-shadow: 0 12px 32px rgba(27,12,6,0.08); }
+    .eyebrow { font-family: sans-serif; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #9c7228; margin-bottom: 6px; }
+    h1 { font-size: 28px; margin: 0 0 4px; }
+    .zone { font-family: sans-serif; font-size: 13px; color: #6e594d; margin: 0 0 20px; }
+    .qr-wrap { display: inline-block; padding: 14px; border-radius: 18px; border: 2px solid #e6d5b8; background: #fff; }
+    .qr-wrap img { width: 220px; height: 220px; display: block; }
+    .cta { font-family: sans-serif; font-size: 14px; font-weight: 600; margin: 18px 0 6px; }
+    .sub { font-family: sans-serif; font-size: 12px; color: #6e594d; margin: 0; }
+    @media print { body { background: #fff; } .card { box-shadow: none; } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="eyebrow">${cafeName}</div>
+    <h1>Table ${tableNumber}</h1>
+    <p class="zone">${zone}</p>
+    <div class="qr-wrap"><img src="${qrDataUrl}" alt="QR Table ${tableNumber}" /></div>
+    <p class="cta">Scannez pour consulter la carte &amp; commander</p>
+    <p class="sub">Votre commande est envoyée directement à votre serveur.</p>
+  </div>
+  <script>window.onload = function () { window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm animate-hero-enter"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`QR Code Table ${tableNumber}`}
+    >
+      <div className="w-full max-w-md space-y-5 rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
+              Chevalet de table · Commande directe
+            </p>
+            <h3 className="font-editorial text-2xl font-semibold text-foreground">
+              Table {tableNumber} · {zone}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center gap-3 text-center">
+          {qrDataUrl ? (
+            <div className="rounded-2xl border-2 border-brass/50 bg-white p-3.5 shadow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrDataUrl}
+                alt={`QR Code commande Table ${tableNumber}`}
+                className="h-56 w-56 rounded-lg"
+              />
+            </div>
+          ) : (
+            <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-border bg-muted/40">
+              <QrCode className="h-10 w-10 animate-pulse text-muted-foreground" />
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Placez ce chevalet sur la <strong>Table {tableNumber}</strong> : le client scanne,
+            accède au menu avec le numéro de table pré-rempli et la commande arrive instantanément
+            au serveur de la zone <strong>{zone}</strong>.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <Button size="sm" variant="secondary" type="button" onClick={onClose}>
+            Fermer
+          </Button>
+          <Button size="sm" variant="gold" type="button" onClick={handlePrint}>
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Imprimer le chevalet QR</span>
           </Button>
         </div>
       </div>
