@@ -1364,9 +1364,7 @@ async def _persist_pos_ticket(
             if payload.status in ("pending", "preparing", "ready") and tbl.status == "available":
                 tbl.status = "occupied"
 
-    products = list(
-        (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
-    )
+    products = list((await db.execute(select(Product))).scalars().all())
     prod_by_name = {p.name.strip().lower(): p for p in products}
 
     subtotal = Decimal("0.00")
