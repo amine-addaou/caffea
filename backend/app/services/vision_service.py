@@ -15,8 +15,9 @@ import ipaddress
 import json
 import secrets
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -1452,7 +1453,7 @@ def _compute_ai_calibration_status(
     *,
     camera_detections_today: int,
     pos_orders_today: int,
-    stored_calibration: dict[str, object] | None,
+    stored_calibration: Mapping[str, object] | None,
 ) -> VisionAiCalibrationStatus:
     """Compare Camera AI detections vs POS/QR orders & compute self-calibration drift."""
     cal_map = stored_calibration if isinstance(stored_calibration, dict) else {}
@@ -2058,7 +2059,7 @@ async def reconcile_vision_ai_calibration(
             new_factor = max(0.5, min(2.0, round(pos_count / float(cam_count), 3)))
 
         prefs = dict(org.business_preferences) if isinstance(org.business_preferences, dict) else {}
-        cal_payload = {
+        cal_payload: dict[str, Any] = {
             "calibration_factor": new_factor,
             "last_reconciled_at": now.isoformat(),
             "camera_detections_snapshot": cam_count,
