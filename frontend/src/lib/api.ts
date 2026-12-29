@@ -2811,7 +2811,7 @@ export interface VisionLiveOperationsData {
 
 export interface CameraAiCalibrateData {
   camera_id: string;
-  detected_role: "entrance" | "counter" | "dining_room" | "till" | "multi_purpose";
+  detected_role: "entrance" | "seating" | "counter" | "till_area" | "multi_purpose";
   scene_summary_fr: string;
   estimated_seat_capacity: number;
   recommended_modules: Array<

@@ -1367,7 +1367,7 @@ async def ingest_bridge_camera_event(
 # ---------------------------------------------------------------------------
 
 VALID_CAMERA_ROLES: frozenset[str] = frozenset(
-    {"entrance", "counter", "dining_room", "till", "multi_purpose"}
+    {"entrance", "seating", "counter", "till_area", "multi_purpose"}
 )
 VALID_VISION_MODULES: frozenset[str] = frozenset(
     {"people_counting", "occupancy_intelligence", "counter_eye", "smart_till_check"}
@@ -1889,7 +1889,7 @@ def _fallback_camera_calibration(
     text_hint = f"{name} {location_label} {current_role}".lower()
     if any(k in text_hint for k in ("caisse", "till", "tiroir", "pos")):
         return (
-            "till",
+            "till_area",
             "Caméra orientée vers le poste de caisse — suivi de l'attente et contrôle caisse "
             "assisté activés sans reconnaissance faciale.",
             4,
@@ -1903,9 +1903,9 @@ def _fallback_camera_calibration(
             8,
             ["people_counting", "counter_eye"],
         )
-    if any(k in text_hint for k in ("salle", "terrasse", "table", "dining", "room")):
+    if any(k in text_hint for k in ("salle", "terrasse", "table", "dining", "room", "seating")):
         return (
-            "dining_room",
+            "seating",
             "Caméra orientée vers la salle / terrasse — suivi d'occupation des tables, "
             "corrélation réservations et alertes de service activés.",
             24,
@@ -1962,7 +1962,7 @@ async def calibrate_camera_with_ai(
                 "Tu es un assistant de calibration de caméra pour un café/restaurant au Maroc "
                 "(sans reconnaissance faciale). Analyse cette image masquée et réponds UNIQUEMENT "
                 "en JSON valide avec exactement ces clés : "
-                '{"detected_role": "entrance"|"counter"|"dining_room"|"till"|"multi_purpose", '
+                '{"detected_role": "entrance"|"seating"|"counter"|"till_area"|"multi_purpose", '
                 '"scene_summary_fr": "1 phrase claire en français décrivant la zone filmée", '
                 '"estimated_seat_capacity": entier entre 2 et 120, '
                 '"recommended_modules": ["people_counting","occupancy_intelligence",'
