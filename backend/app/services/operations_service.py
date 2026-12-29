@@ -10,7 +10,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1215,12 +1215,16 @@ VALID_POS_PROVIDERS: frozenset[str] = frozenset(
 )
 
 
+def _get_pos_cfg(org: Organization) -> dict[str, Any]:
+    prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
+    raw_cfg = prefs.get("pos_connector")
+    return dict(raw_cfg) if isinstance(raw_cfg, dict) else {}
+
+
 def _build_pos_status(
     org: Organization, *, secret_once: str | None = None
 ) -> PosConnectorStatusResponse:
-    prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
-    raw_cfg = prefs.get("pos_connector")
-    cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+    cfg = _get_pos_cfg(org)
 
     prov_raw = str(cfg.get("provider", "loyverse"))
     provider: PosProviderKey = (
@@ -1487,11 +1491,11 @@ async def _persist_pos_ticket(
 
 
 async def _resolve_pos_branch_id(db: AsyncSession, org: Organization) -> uuid.UUID:
-    prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
-    raw_cfg = prefs.get("pos_connector")
-    if isinstance(raw_cfg, dict) and isinstance(raw_cfg.get("branch_id"), str):
+    cfg = _get_pos_cfg(org)
+    raw_bid = cfg.get("branch_id")
+    if isinstance(raw_bid, str):
         with contextlib.suppress(ValueError):
-            return uuid.UUID(raw_cfg["branch_id"])
+            return uuid.UUID(raw_bid)
     br = (
         await db.execute(
             select(Branch)
@@ -1528,8 +1532,7 @@ async def ingest_pos_ticket_authenticated(
                 status_code=404,
             )
         branch_id = await _resolve_pos_branch_id(db, org)
-        prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
-        cfg = prefs.get("pos_connector") if isinstance(prefs.get("pos_connector"), dict) else {}
+        cfg = _get_pos_cfg(org)
         auto_deduct = bool(cfg.get("auto_deduct_stock", True))
         return await _persist_pos_ticket(
             db,
@@ -1566,8 +1569,7 @@ async def ingest_pos_webhook_ticket(
         if org is None:
             raise UnauthorizedError("Invalid organization or POS webhook secret.")
 
-        prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
-        cfg = prefs.get("pos_connector") if isinstance(prefs.get("pos_connector"), dict) else {}
+        cfg = _get_pos_cfg(org)
         stored_hash = cfg.get("webhook_secret_hash")
         provided_hash = hash_token(raw_webhook_secret.strip())
         if not isinstance(stored_hash, str) or not secrets.compare_digest(
@@ -1644,8 +1646,7 @@ async def import_pos_orders_csv(
                 status_code=404,
             )
         branch_id = await _resolve_pos_branch_id(db, org)
-        prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
-        cfg = prefs.get("pos_connector") if isinstance(prefs.get("pos_connector"), dict) else {}
+        cfg = _get_pos_cfg(org)
         auto_deduct = bool(cfg.get("auto_deduct_stock", True))
 
         for order_ref, (tbl_num, line_items) in list(grouped.items())[:100]:
