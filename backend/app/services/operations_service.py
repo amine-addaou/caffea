@@ -1302,9 +1302,8 @@ async def configure_pos_connector(
                 detail="Active organization could not be loaded.",
                 status_code=404,
             )
-        prefs = dict(org.business_preferences) if isinstance(org.business_preferences, dict) else {}
-        existing = prefs.get("pos_connector")
-        cfg = dict(existing) if isinstance(existing, dict) else {}
+        prefs: dict[str, Any] = dict(org.business_preferences)
+        cfg = _get_pos_cfg(org)
 
         secret_once: str | None = None
         if payload.rotate_secret or not cfg.get("webhook_secret_hash"):
@@ -1469,9 +1468,8 @@ async def _persist_pos_ticket(
             )
             stock_updated += 1
 
-    prefs = dict(org.business_preferences) if isinstance(org.business_preferences, dict) else {}
-    existing = prefs.get("pos_connector")
-    cfg = dict(existing) if isinstance(existing, dict) else {}
+    prefs: dict[str, Any] = dict(org.business_preferences)
+    cfg = _get_pos_cfg(org)
     cfg["last_sync_at"] = now.isoformat()
     prev_cnt = cfg.get("synced_orders_count", 0)
     cfg["synced_orders_count"] = (prev_cnt if isinstance(prev_cnt, int) else 0) + 1
@@ -1608,17 +1606,20 @@ async def import_pos_orders_csv(
     reader = csv.DictReader(io.StringIO(decoded))
     grouped: dict[str, tuple[str | None, list[PosTicketLineItem]]] = {}
     skipped = 0
-    for idx, row in enumerate(reader, start=1):
-        item_name = (row.get("item_name") or row.get("produit") or row.get("name") or "").strip()
+    for idx, raw_row in enumerate(reader, start=1):
+        row: dict[str, str] = {
+            (k or "").strip().lower(): str(v or "").strip() for k, v in raw_row.items()
+        }
+        item_name = row.get("item_name") or row.get("produit") or row.get("name") or ""
         if not item_name:
             skipped += 1
             continue
-        order_ref = (row.get("order_number") or row.get("ticket") or f"CSV-{idx}").strip()
-        tbl_num = (row.get("table_number") or row.get("table") or "").strip() or None
+        order_ref = row.get("order_number") or row.get("ticket") or f"CSV-{idx}"
+        tbl_num = row.get("table_number") or row.get("table") or None
         try:
-            qty = max(1, int(float((row.get("quantity") or row.get("qty") or "1").strip())))
+            qty = max(1, int(float(row.get("quantity") or row.get("qty") or "1")))
             price_str = (row.get("unit_price") or row.get("prix") or "25.00").replace(",", ".")
-            unit_price = max(Decimal("0.00"), Decimal(price_str.strip()))
+            unit_price = max(Decimal("0.00"), Decimal(price_str))
         except (ValueError, InvalidOperation):
             skipped += 1
             continue

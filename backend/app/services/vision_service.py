@@ -1505,8 +1505,9 @@ def _compute_ai_calibration_status(
     abs_drift = abs(drift_pct)
     accuracy = max(0, min(100, round(100.0 - min(100.0, abs_drift))))
 
+    status_val: Literal["calibrated", "drift_detected", "learning_needed"]
     if abs_drift >= 15.0:
-        status_val: Literal["calibrated", "drift_detected", "learning_needed"] = "drift_detected"
+        status_val = "drift_detected"
         rec_fr = (
             f"Écart de {drift_pct:+.1f} % détecté entre l'IA Caméra ({adjusted_cam}) et le POS "
             f"({pos_orders_today} commandes). Cliquez sur « Réajuster l'IA Caméra » pour "
@@ -1633,15 +1634,13 @@ async def get_vision_live_operations(
             else max(0, int(ev.queue_length or 0))
             for ev in vis_today_events
         )
-        stored_cal = (
-            org.business_preferences.get("vision_ai_calibration")
-            if org and isinstance(org.business_preferences, dict)
-            else None
-        )
+        raw_prefs: dict[str, Any] = org.business_preferences if org else {}
+        raw_cal = raw_prefs.get("vision_ai_calibration")
+        stored_cal: Mapping[str, object] | None = raw_cal if isinstance(raw_cal, dict) else None
         ai_calibration = _compute_ai_calibration_status(
             camera_detections_today=cam_detections_today,
             pos_orders_today=len(today_orders),
-            stored_calibration=stored_cal if isinstance(stored_cal, dict) else None,
+            stored_calibration=stored_cal,
         )
 
         today_order_ids = [o.id for o in today_orders]
@@ -2058,7 +2057,7 @@ async def reconcile_vision_ai_calibration(
         if cam_count > 0 and pos_count > 0:
             new_factor = max(0.5, min(2.0, round(pos_count / float(cam_count), 3)))
 
-        prefs = dict(org.business_preferences) if isinstance(org.business_preferences, dict) else {}
+        prefs: dict[str, Any] = dict(org.business_preferences)
         cal_payload: dict[str, Any] = {
             "calibration_factor": new_factor,
             "last_reconciled_at": now.isoformat(),
