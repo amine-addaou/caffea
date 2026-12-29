@@ -9,11 +9,18 @@ from fastapi import APIRouter, Depends, Header, Query, status
 
 from app.api.dependencies import AuthPrincipal, require_permission
 from app.schemas.phase11 import (
+    BridgeClaimPairingRequest,
+    BridgeClaimPairingResponse,
+    BridgeDesiredStateResponse,
+    BridgeDiscoveredReportRequest,
+    BridgePairingCreateRequest,
+    BridgePairingResponse,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    EdgeCameraConfigResponse,
     EdgeHeartbeatAckResponse,
     EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
@@ -22,6 +29,9 @@ from app.schemas.phase11 import (
     VisionEventResponse,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
+    WebRTCAnswerSubmitRequest,
+    WebRTCOfferCreateRequest,
+    WebRTCSignalResponse,
 )
 from app.services import vision_service as svc
 
@@ -157,3 +167,129 @@ async def decide_vision_review(
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> VisionAlertReviewResponse:
     return await svc.decide_vision_review(review_id, payload, principal=principal)
+
+
+# ---------------------------------------------------------------------------
+# Solution 1: Phone QR Web Camera & WebRTC P2P Live Signaling
+# ---------------------------------------------------------------------------
+
+
+@router.get("/edge/config", response_model=EdgeCameraConfigResponse)
+async def get_edge_camera_config(
+    x_vision_edge_token: str | None = Header(default=None, alias="X-Vision-Edge-Token"),
+) -> EdgeCameraConfigResponse:
+    return await svc.get_edge_camera_config(raw_edge_token=x_vision_edge_token)
+
+
+@router.post(
+    "/cameras/{camera_id}/webrtc/offer",
+    response_model=WebRTCSignalResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_webrtc_offer(
+    camera_id: uuid.UUID,
+    payload: WebRTCOfferCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> WebRTCSignalResponse:
+    return await svc.create_webrtc_offer(camera_id, payload, principal=principal)
+
+
+@router.get(
+    "/cameras/{camera_id}/webrtc/{session_code}",
+    response_model=WebRTCSignalResponse,
+)
+async def get_webrtc_signal_status(
+    camera_id: uuid.UUID,
+    session_code: str,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> WebRTCSignalResponse:
+    return await svc.get_webrtc_signal_status(camera_id, session_code, principal=principal)
+
+
+@router.get("/edge/webrtc/pending", response_model=WebRTCSignalResponse | None)
+async def poll_pending_webrtc_offer(
+    x_vision_edge_token: str | None = Header(default=None, alias="X-Vision-Edge-Token"),
+) -> WebRTCSignalResponse | None:
+    return await svc.poll_pending_webrtc_offer(raw_edge_token=x_vision_edge_token)
+
+
+@router.post("/edge/webrtc/{session_code}/answer", response_model=WebRTCSignalResponse)
+async def submit_webrtc_answer(
+    session_code: str,
+    payload: WebRTCAnswerSubmitRequest,
+    x_vision_edge_token: str | None = Header(default=None, alias="X-Vision-Edge-Token"),
+) -> WebRTCSignalResponse:
+    return await svc.submit_webrtc_answer(
+        session_code, payload, raw_edge_token=x_vision_edge_token
+    )
+
+
+# ---------------------------------------------------------------------------
+# Solution 2: Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF + Cloud Sync)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/bridges/pairing",
+    response_model=BridgePairingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_bridge_pairing(
+    payload: BridgePairingCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> BridgePairingResponse:
+    return await svc.create_bridge_pairing(payload, principal=principal)
+
+
+@router.get("/bridges", response_model=list[BridgePairingResponse])
+async def list_bridge_pairings(
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> list[BridgePairingResponse]:
+    return await svc.list_bridge_pairings(principal)
+
+
+@router.delete("/bridges/{bridge_id}")
+async def revoke_bridge_pairing(
+    bridge_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> dict[str, str]:
+    return await svc.revoke_bridge_pairing(bridge_id, principal=principal)
+
+
+@router.post("/bridge/pair", response_model=BridgeClaimPairingResponse)
+async def claim_bridge_pairing(
+    payload: BridgeClaimPairingRequest,
+) -> BridgeClaimPairingResponse:
+    return await svc.claim_bridge_pairing(payload)
+
+
+@router.post("/bridge/discovered")
+async def report_bridge_discovered_cameras(
+    payload: BridgeDiscoveredReportRequest,
+    x_vision_bridge_token: str | None = Header(default=None, alias="X-Vision-Bridge-Token"),
+) -> dict[str, object]:
+    return await svc.report_bridge_discovered_cameras(
+        payload, raw_bridge_token=x_vision_bridge_token
+    )
+
+
+@router.get("/bridge/desired-state", response_model=BridgeDesiredStateResponse)
+async def get_bridge_desired_state(
+    x_vision_bridge_token: str | None = Header(default=None, alias="X-Vision-Bridge-Token"),
+) -> BridgeDesiredStateResponse:
+    return await svc.get_bridge_desired_state(raw_bridge_token=x_vision_bridge_token)
+
+
+@router.post(
+    "/bridge/cameras/{camera_id}/ingest",
+    response_model=EdgeVisionIngestAckResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ingest_bridge_camera_event(
+    camera_id: uuid.UUID,
+    payload: EdgeVisionIngestRequest,
+    x_vision_bridge_token: str | None = Header(default=None, alias="X-Vision-Bridge-Token"),
+) -> EdgeVisionIngestAckResponse:
+    return await svc.ingest_bridge_camera_event(
+        camera_id, payload, raw_bridge_token=x_vision_bridge_token
+    )

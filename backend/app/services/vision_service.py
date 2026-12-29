@@ -12,12 +12,13 @@ Guarantees:
 from __future__ import annotations
 
 import ipaddress
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from fastapi import status
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import AuthPrincipal
@@ -26,13 +27,27 @@ from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_tenant_scope, db_session, tenant_scoped_session
 from app.models.operations import Order
 from app.models.tenant import Branch, Organization
-from app.models.vision import CameraDevice, VisionAlertReview, VisionEvent
+from app.models.vision import (
+    CameraDevice,
+    VisionAlertReview,
+    VisionBridgePairing,
+    VisionEvent,
+    VisionLiveSignal,
+)
 from app.schemas.phase11 import (
+    BridgeClaimPairingRequest,
+    BridgeClaimPairingResponse,
+    BridgeDesiredCameraItem,
+    BridgeDesiredStateResponse,
+    BridgeDiscoveredReportRequest,
+    BridgePairingCreateRequest,
+    BridgePairingResponse,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    EdgeCameraConfigResponse,
     EdgeHeartbeatAckResponse,
     EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
@@ -41,8 +56,11 @@ from app.schemas.phase11 import (
     VisionEventResponse,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
+    WebRTCAnswerSubmitRequest,
+    WebRTCOfferCreateRequest,
+    WebRTCSignalResponse,
 )
-from app.security.encryption import encrypt_secret
+from app.security.encryption import decrypt_secret, encrypt_secret
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
 from app.services.billing_service import enforce_camera_entitlement
@@ -169,12 +187,13 @@ async def get_vision_overview(
         enabled_modules = org.enabled_modules if isinstance(org.enabled_modules, dict) else {}
         module_enabled = bool(enabled_modules.get("smart_vision", False))
 
-        cam_stmt = select(CameraDevice)
+        cam_stmt = select(CameraDevice).where(CameraDevice.status != "disabled")
         if branch_id is not None:
             cam_stmt = cam_stmt.where(CameraDevice.branch_id == branch_id)
         elif not principal.all_branches:
             cam_stmt = cam_stmt.where(CameraDevice.branch_id.in_(principal.allowed_branch_ids))
         cameras = list((await db.execute(cam_stmt)).scalars().all())
+        visible_camera_ids = [c.id for c in cameras]
 
         total_cameras = len(cameras)
         active_cameras = sum(1 for c in cameras if c.status == "active")
@@ -182,62 +201,52 @@ async def get_vision_overview(
             1 for c in cameras if c.cndp_review_acknowledged and c.public_signage_confirmed
         )
 
-        # 24h People Counting aggregate
-        pc_stmt = select(
-            func.coalesce(func.sum(VisionEvent.people_in), 0),
-            func.coalesce(func.sum(VisionEvent.people_out), 0),
-        ).where(
-            VisionEvent.event_type == "people_count",
-            VisionEvent.captured_at >= cutoff_24h,
-        )
-        if branch_id is not None:
-            pc_stmt = pc_stmt.where(VisionEvent.branch_id == branch_id)
-        elif not principal.all_branches:
-            pc_stmt = pc_stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
-        pc_row = (await db.execute(pc_stmt)).one()
-        people_in_24h = int(pc_row[0] or 0)
-        people_out_24h = int(pc_row[1] or 0)
-
-        # Latest Occupancy Snapshot
-        occ_stmt = (
-            select(VisionEvent)
-            .where(
-                VisionEvent.event_type == "occupancy_snapshot",
+        # 24h People Counting aggregate (excluding deleted/disabled cameras)
+        if not visible_camera_ids:
+            people_in_24h = 0
+            people_out_24h = 0
+            latest_occ = None
+            avg_wait = None
+            pending_reviews = 0
+        else:
+            pc_stmt = select(
+                func.coalesce(func.sum(VisionEvent.people_in), 0),
+                func.coalesce(func.sum(VisionEvent.people_out), 0),
+            ).where(
+                VisionEvent.event_type == "people_count",
                 VisionEvent.captured_at >= cutoff_24h,
+                VisionEvent.camera_id.in_(visible_camera_ids),
             )
-            .order_by(VisionEvent.captured_at.desc())
-            .limit(1)
-        )
-        if branch_id is not None:
-            occ_stmt = occ_stmt.where(VisionEvent.branch_id == branch_id)
-        elif not principal.all_branches:
-            occ_stmt = occ_stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
-        latest_occ = (await db.execute(occ_stmt)).scalar_one_or_none()
+            pc_row = (await db.execute(pc_stmt)).one()
+            people_in_24h = int(pc_row[0] or 0)
+            people_out_24h = int(pc_row[1] or 0)
 
-        # 24h Counter Eye average wait
-        ce_stmt = select(func.avg(VisionEvent.avg_wait_seconds)).where(
-            VisionEvent.event_type == "counter_eye",
-            VisionEvent.captured_at >= cutoff_24h,
-            VisionEvent.avg_wait_seconds.is_not(None),
-        )
-        if branch_id is not None:
-            ce_stmt = ce_stmt.where(VisionEvent.branch_id == branch_id)
-        elif not principal.all_branches:
-            ce_stmt = ce_stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
-        avg_wait_raw = (await db.execute(ce_stmt)).scalar_one_or_none()
-        avg_wait = round(float(avg_wait_raw)) if avg_wait_raw is not None else None
-
-        # Pending human reviews
-        rev_stmt = select(func.count(VisionAlertReview.id)).where(
-            VisionAlertReview.status == "pending_human_review"
-        )
-        if branch_id is not None:
-            rev_stmt = rev_stmt.where(VisionAlertReview.branch_id == branch_id)
-        elif not principal.all_branches:
-            rev_stmt = rev_stmt.where(
-                VisionAlertReview.branch_id.in_(principal.allowed_branch_ids)
+            occ_stmt = (
+                select(VisionEvent)
+                .where(
+                    VisionEvent.event_type == "occupancy_snapshot",
+                    VisionEvent.captured_at >= cutoff_24h,
+                    VisionEvent.camera_id.in_(visible_camera_ids),
+                )
+                .order_by(VisionEvent.captured_at.desc())
+                .limit(1)
             )
-        pending_reviews = int((await db.execute(rev_stmt)).scalar_one() or 0)
+            latest_occ = (await db.execute(occ_stmt)).scalar_one_or_none()
+
+            ce_stmt = select(func.avg(VisionEvent.avg_wait_seconds)).where(
+                VisionEvent.event_type == "counter_eye",
+                VisionEvent.captured_at >= cutoff_24h,
+                VisionEvent.avg_wait_seconds.is_not(None),
+                VisionEvent.camera_id.in_(visible_camera_ids),
+            )
+            avg_wait_raw = (await db.execute(ce_stmt)).scalar_one_or_none()
+            avg_wait = round(float(avg_wait_raw)) if avg_wait_raw is not None else None
+
+            rev_stmt = select(func.count(VisionAlertReview.id)).where(
+                VisionAlertReview.status == "pending_human_review",
+                VisionAlertReview.camera_id.in_(visible_camera_ids),
+            )
+            pending_reviews = int((await db.execute(rev_stmt)).scalar_one() or 0)
 
         return VisionOverviewResponse(
             camera_required=False,
@@ -294,6 +303,13 @@ async def create_camera(
             )
 
         deduped_modules = list(dict.fromkeys(payload.enabled_modules))
+        now = datetime.now(UTC)
+        cndp_ok = bool(payload.cndp_signage_confirmed)
+        cndp_ref = (
+            payload.cndp_declaration_reference.strip()
+            if payload.cndp_declaration_reference
+            else None
+        )
         camera = CameraDevice(
             organization_id=principal.organization_id,
             branch_id=payload.branch_id,
@@ -309,9 +325,12 @@ async def create_camera(
             privacy_mask_zones=[m.model_dump() for m in payload.privacy_mask_zones],
             retention_days=payload.retention_days,
             facial_recognition_disabled=True,
-            cndp_review_acknowledged=False,
-            public_signage_confirmed=False,
-            status="configured",
+            cndp_review_acknowledged=cndp_ok,
+            cndp_acknowledged_at=now if cndp_ok else None,
+            cndp_acknowledged_by_user_id=principal.user_id if cndp_ok else None,
+            cndp_declaration_reference=cndp_ref,
+            public_signage_confirmed=cndp_ok,
+            status="active" if cndp_ok else "configured",
             edge_software_version=payload.edge_software_version,
         )
         db.add(camera)
@@ -418,13 +437,20 @@ async def delete_camera(
             ).scalar_one()
         )
 
+        # Immediately close any live WebRTC signals for this camera
+        await db.execute(
+            delete(VisionLiveSignal).where(VisionLiveSignal.camera_id == camera.id)
+        )
+
         if events_count == 0 and reviews_count == 0:
             await db.delete(camera)
             mode = "deleted"
         else:
-            # Preserve immutable audit history while revoking access & hiding from active UI
+            # Wipe IP/credentials, revoke token, hide camera & its old metrics from UI
             _, revoked_hash, revoked_prefix = _issue_edge_token()
             camera.status = "disabled"
+            camera.rtsp_url_encrypted = None
+            camera.rtsp_host_masked = None
             camera.ingest_token_hash = revoked_hash
             camera.ingest_token_prefix = revoked_prefix
             camera.last_heartbeat_at = None
@@ -814,7 +840,13 @@ async def list_vision_events(
     assert principal.organization_id is not None
     bounded_limit = max(1, min(limit, 200))
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        stmt = select(VisionEvent).order_by(VisionEvent.captured_at.desc()).limit(bounded_limit)
+        active_cam_ids_stmt = select(CameraDevice.id).where(CameraDevice.status != "disabled")
+        stmt = (
+            select(VisionEvent)
+            .where(VisionEvent.camera_id.in_(active_cam_ids_stmt))
+            .order_by(VisionEvent.captured_at.desc())
+            .limit(bounded_limit)
+        )
         if not principal.all_branches:
             stmt = stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
         if event_type:
@@ -833,8 +865,10 @@ async def list_vision_reviews(
 ) -> list[VisionAlertReviewResponse]:
     assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        active_cam_ids_stmt = select(CameraDevice.id).where(CameraDevice.status != "disabled")
         stmt = (
             select(VisionAlertReview)
+            .where(VisionAlertReview.camera_id.in_(active_cam_ids_stmt))
             .order_by(VisionAlertReview.created_at.desc())
             .limit(100)
         )
@@ -889,3 +923,421 @@ async def decide_vision_review(
             },
         )
         return VisionAlertReviewResponse.model_validate(review)
+
+
+# ---------------------------------------------------------------------------
+# Solution 1: Phone QR Web Camera Config & WebRTC P2P Signaling (0 cloud video)
+# ---------------------------------------------------------------------------
+
+
+async def _lookup_camera_by_edge_token(
+    db: AsyncSession, raw_edge_token: str | None
+) -> CameraDevice:
+    if not raw_edge_token or not raw_edge_token.strip():
+        raise UnauthorizedError("Missing X-Vision-Edge-Token header.")
+    token_digest = hash_token(raw_edge_token.strip())
+    await db.execute(
+        text("SELECT set_config('app.vision_ingest_token_hash', :digest, true)"),
+        {"digest": token_digest},
+    )
+    camera = (
+        await db.execute(
+            select(CameraDevice).where(CameraDevice.ingest_token_hash == token_digest)
+        )
+    ).scalar_one_or_none()
+    if camera is None or camera.status == "disabled":
+        raise UnauthorizedError("Invalid or revoked camera QR/edge token.")
+    return camera
+
+
+async def get_edge_camera_config(
+    *, raw_edge_token: str | None
+) -> EdgeCameraConfigResponse:
+    """Return single-camera config for a scanned phone/tablet web camera node."""
+    async with db_session() as db:
+        camera = await _lookup_camera_by_edge_token(db, raw_edge_token)
+        return EdgeCameraConfigResponse(
+            camera_id=camera.id,
+            name=camera.name,
+            location_label=camera.location_label,
+            status=camera.status,
+            enabled_modules=list(camera.enabled_modules),
+            zones=list(camera.zones),
+            privacy_mask_zones=list(camera.privacy_mask_zones),
+            cndp_ready=bool(
+                camera.cndp_review_acknowledged and camera.public_signage_confirmed
+            ),
+        )
+
+
+async def create_webrtc_offer(
+    camera_id: uuid.UUID,
+    payload: WebRTCOfferCreateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> WebRTCSignalResponse:
+    """Owner browser posts an encrypted WebRTC offer to view a remote phone camera live."""
+    assert principal.organization_id is not None
+    now = datetime.now(UTC)
+    session_code = f"rtc_{generate_opaque_token(12)}"
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        # Clean stale sessions for this camera
+        await db.execute(
+            delete(VisionLiveSignal).where(VisionLiveSignal.camera_id == camera.id)
+        )
+        sig = VisionLiveSignal(
+            organization_id=principal.organization_id,
+            camera_id=camera.id,
+            session_code=session_code,
+            viewer_offer_sdp=payload.offer_sdp,
+            viewer_ice_candidates=list(payload.ice_candidates),
+            camera_ice_candidates=[],
+            status="offer_ready",
+            expires_at=now + timedelta(minutes=5),
+        )
+        db.add(sig)
+        await db.flush()
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+async def get_webrtc_signal_status(
+    camera_id: uuid.UUID,
+    session_code: str,
+    *,
+    principal: AuthPrincipal,
+) -> WebRTCSignalResponse:
+    """Owner browser polls for the phone camera's WebRTC SDP answer."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await _get_camera_or_404(db, camera_id, principal)
+        sig = (
+            await db.execute(
+                select(VisionLiveSignal).where(
+                    VisionLiveSignal.camera_id == camera_id,
+                    VisionLiveSignal.session_code == session_code,
+                )
+            )
+        ).scalar_one_or_none()
+        if sig is None:
+            raise AppError(
+                code="webrtc_signal_not_found",
+                title="Live Session Not Found",
+                detail="This live viewing session has expired or been closed.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+async def poll_pending_webrtc_offer(
+    *, raw_edge_token: str | None
+) -> WebRTCSignalResponse | None:
+    """Phone camera polls for an incoming live-view offer from the café owner."""
+    now = datetime.now(UTC)
+    async with db_session() as db:
+        camera = await _lookup_camera_by_edge_token(db, raw_edge_token)
+        await apply_rls_tenant_scope(db, camera.organization_id)
+        sig = (
+            await db.execute(
+                select(VisionLiveSignal)
+                .where(
+                    VisionLiveSignal.camera_id == camera.id,
+                    VisionLiveSignal.status == "offer_ready",
+                    VisionLiveSignal.expires_at > now,
+                )
+                .order_by(VisionLiveSignal.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if sig is None:
+            return None
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+async def submit_webrtc_answer(
+    session_code: str,
+    payload: WebRTCAnswerSubmitRequest,
+    *,
+    raw_edge_token: str | None,
+) -> WebRTCSignalResponse:
+    """Phone camera submits its WebRTC SDP answer so P2P video starts directly."""
+    async with db_session() as db:
+        camera = await _lookup_camera_by_edge_token(db, raw_edge_token)
+        await apply_rls_tenant_scope(db, camera.organization_id)
+        sig = (
+            await db.execute(
+                select(VisionLiveSignal).where(
+                    VisionLiveSignal.camera_id == camera.id,
+                    VisionLiveSignal.session_code == session_code,
+                )
+            )
+        ).scalar_one_or_none()
+        if sig is None:
+            raise AppError(
+                code="webrtc_signal_not_found",
+                title="Live Session Not Found",
+                detail="No active live offer matches this session code.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        sig.camera_answer_sdp = payload.answer_sdp
+        sig.camera_ice_candidates = list(payload.ice_candidates)
+        sig.status = "answered"
+        await db.flush()
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+# ---------------------------------------------------------------------------
+# Solution 2: Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF + Cloud Sync)
+# ---------------------------------------------------------------------------
+
+
+def _generate_six_digit_pairing_code() -> str:
+    part1 = f"{secrets.randbelow(900) + 100}"
+    part2 = f"{secrets.randbelow(900) + 100}"
+    return f"{part1}-{part2}"
+
+
+async def _lookup_bridge_by_token(
+    db: AsyncSession, raw_bridge_token: str | None
+) -> VisionBridgePairing:
+    if not raw_bridge_token or not raw_bridge_token.strip():
+        raise UnauthorizedError("Missing X-Vision-Bridge-Token header.")
+    token_digest = hash_token(raw_bridge_token.strip())
+    await db.execute(
+        text("SELECT set_config('app.vision_bridge_token_hash', :digest, true)"),
+        {"digest": token_digest},
+    )
+    bridge = (
+        await db.execute(
+            select(VisionBridgePairing).where(
+                VisionBridgePairing.bridge_token_hash == token_digest,
+                VisionBridgePairing.status == "paired",
+            )
+        )
+    ).scalar_one_or_none()
+    if bridge is None:
+        raise UnauthorizedError("Invalid or revoked CAFFÉA Bridge token.")
+    return bridge
+
+
+async def create_bridge_pairing(
+    payload: BridgePairingCreateRequest, *, principal: AuthPrincipal
+) -> BridgePairingResponse:
+    """Create a 6-digit pairing code to link a Zero-Docker CAFFÉA Bridge on the café PC."""
+    assert principal.organization_id is not None
+    _assert_branch_access(principal, payload.branch_id)
+    now = datetime.now(UTC)
+    code = _generate_six_digit_pairing_code()
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        bridge = VisionBridgePairing(
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            pairing_code=code,
+            bridge_name=payload.bridge_name.strip(),
+            status="pending",
+            discovered_cameras=[],
+            expires_at=now + timedelta(minutes=30),
+        )
+        db.add(bridge)
+        await db.flush()
+        await record_audit_event(
+            db,
+            action="vision.bridge_pairing_created",
+            resource_type="vision_bridge_pairing",
+            resource_id=str(bridge.id),
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            actor_user_id=principal.user_id,
+            details={"bridge_name": bridge.bridge_name},
+        )
+        return BridgePairingResponse.model_validate(bridge)
+
+
+async def list_bridge_pairings(principal: AuthPrincipal) -> list[BridgePairingResponse]:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        stmt = (
+            select(VisionBridgePairing)
+            .where(VisionBridgePairing.status != "revoked")
+            .order_by(VisionBridgePairing.created_at.desc())
+        )
+        if not principal.all_branches:
+            stmt = stmt.where(VisionBridgePairing.branch_id.in_(principal.allowed_branch_ids))
+        rows = list((await db.execute(stmt)).scalars().all())
+        return [BridgePairingResponse.model_validate(r) for r in rows]
+
+
+async def revoke_bridge_pairing(
+    bridge_id: uuid.UUID, *, principal: AuthPrincipal
+) -> dict[str, str]:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        bridge = (
+            await db.execute(
+                select(VisionBridgePairing).where(VisionBridgePairing.id == bridge_id)
+            )
+        ).scalar_one_or_none()
+        if bridge is None:
+            raise AppError(
+                code="bridge_not_found",
+                title="Bridge Not Found",
+                detail="The requested CAFFÉA Bridge was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        _assert_branch_access(principal, bridge.branch_id)
+        bridge.status = "revoked"
+        bridge.bridge_token_hash = None
+        bridge.bridge_token_prefix = None
+        await db.flush()
+        return {"status": "revoked", "bridge_id": str(bridge_id)}
+
+
+async def claim_bridge_pairing(
+    payload: BridgeClaimPairingRequest,
+) -> BridgeClaimPairingResponse:
+    """Exchange a 6-digit pairing code once for a permanent revocable bridge token."""
+    raw_digits = "".join(ch for ch in payload.pairing_code if ch.isdigit())
+    normalized = (
+        f"{raw_digits[:3]}-{raw_digits[3:6]}"
+        if len(raw_digits) == 6
+        else payload.pairing_code.strip()
+    )
+    now = datetime.now(UTC)
+    raw_token = f"brg_{generate_opaque_token(32)}"
+    token_digest = hash_token(raw_token)
+    token_prefix = raw_token[:12]
+
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.vision_bridge_pairing_code', :code, true)"),
+            {"code": normalized},
+        )
+        bridge = (
+            await db.execute(
+                select(VisionBridgePairing).where(
+                    VisionBridgePairing.pairing_code == normalized,
+                    VisionBridgePairing.status == "pending",
+                )
+            )
+        ).scalar_one_or_none()
+        if bridge is None or bridge.expires_at < now:
+            raise UnauthorizedError("Invalid or expired 6-digit pairing code.")
+
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.status = "paired"
+        bridge.bridge_token_hash = token_digest
+        bridge.bridge_token_prefix = token_prefix
+        bridge.software_version = payload.software_version[:64]
+        bridge.last_seen_at = now
+        await db.flush()
+        return BridgeClaimPairingResponse(
+            bridge_id=bridge.id,
+            branch_id=bridge.branch_id,
+            bridge_name=bridge.bridge_name,
+            bridge_token=raw_token,
+            api_base_url="https://caffea-ma.vercel.app/api/v1",
+        )
+
+
+async def report_bridge_discovered_cameras(
+    payload: BridgeDiscoveredReportRequest, *, raw_bridge_token: str | None
+) -> dict[str, object]:
+    """Store LAN cameras auto-discovered via ONVIF so the café owner adds them in 1 click."""
+    now = datetime.now(UTC)
+    async with db_session() as db:
+        bridge = await _lookup_bridge_by_token(db, raw_bridge_token)
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.discovered_cameras = [c.model_dump() for c in payload.cameras]
+        bridge.software_version = payload.software_version[:64]
+        bridge.last_seen_at = now
+        await db.flush()
+        return {"status": "ok", "discovered_count": len(payload.cameras)}
+
+
+async def get_bridge_desired_state(
+    *, raw_bridge_token: str | None
+) -> BridgeDesiredStateResponse:
+    """Return all active branch cameras with local RTSP URLs for zero-touch remote cloud sync."""
+    now = datetime.now(UTC)
+    settings = get_settings()
+    master_secret = settings.secret_key.get_secret_value()
+    async with db_session() as db:
+        bridge = await _lookup_bridge_by_token(db, raw_bridge_token)
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.last_seen_at = now
+        rows = list(
+            (
+                await db.execute(
+                    select(CameraDevice).where(
+                        CameraDevice.branch_id == bridge.branch_id,
+                        CameraDevice.status == "active",
+                        CameraDevice.cndp_review_acknowledged.is_(True),
+                        CameraDevice.public_signage_confirmed.is_(True),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        items: list[BridgeDesiredCameraItem] = []
+        for cam in rows:
+            if not cam.rtsp_url_encrypted:
+                continue
+            try:
+                decrypted = decrypt_secret(cam.rtsp_url_encrypted, master_secret=master_secret)
+            except ValueError:
+                continue
+            items.append(
+                BridgeDesiredCameraItem(
+                    camera_id=cam.id,
+                    name=cam.name,
+                    status=cam.status,
+                    rtsp_url=decrypted,
+                    enabled_modules=list(cam.enabled_modules),
+                    zones=list(cam.zones),
+                    privacy_mask_zones=list(cam.privacy_mask_zones),
+                )
+            )
+        await db.flush()
+        return BridgeDesiredStateResponse(
+            bridge_id=bridge.id,
+            branch_id=bridge.branch_id,
+            server_time=now,
+            cameras=items,
+        )
+
+
+async def ingest_bridge_camera_event(
+    camera_id: uuid.UUID,
+    payload: EdgeVisionIngestRequest,
+    *,
+    raw_bridge_token: str | None,
+) -> EdgeVisionIngestAckResponse:
+    """Ingest anonymized telemetry from a paired Zero-Docker Bridge (no per-camera token needed)."""
+    now = datetime.now(UTC)
+    captured_at = payload.captured_at or now
+    if captured_at.tzinfo is None:
+        captured_at = captured_at.replace(tzinfo=UTC)
+
+    async with db_session() as db:
+        bridge = await _lookup_bridge_by_token(db, raw_bridge_token)
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.last_seen_at = now
+        camera = (
+            await db.execute(
+                select(CameraDevice).where(
+                    CameraDevice.id == camera_id,
+                    CameraDevice.branch_id == bridge.branch_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if camera is None or camera.status == "disabled":
+            raise ForbiddenError("Camera not found or no longer active on this branch.")
+        return await _record_vision_event_for_camera(
+            db,
+            camera,
+            payload,
+            now=now,
+            captured_at=captured_at,
+            software_version=bridge.software_version or "caffea-bridge-1.0",
+        )

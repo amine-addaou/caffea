@@ -9,14 +9,17 @@ import {
   FileCode2,
   Laptop,
   Printer,
+  QrCode,
   Radio,
   Server,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Video,
   VideoOff,
   X,
 } from "lucide-react";
+import QRCode from "qrcode";
 import {
   Area,
   AreaChart,
@@ -28,7 +31,10 @@ import {
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { createViewerPeerAndOffer } from "@/components/vision/webrtc-helpers";
 import {
+  createCameraWebRTCOffer,
+  fetchCameraWebRTCSignal,
   ingestBrowserVisionEvent,
   type BrowserVisionIngestPayload,
   type CameraDeviceData,
@@ -219,6 +225,14 @@ export function CameraZoneBlueprintSvg({
 
   const isIpCamera = Boolean(camera.rtsp_host_masked);
   const [liveOn, setLiveOn] = React.useState(false);
+  const [webrtcMode, setWebrtcMode] = React.useState<"idle" | "connecting" | "connected" | "error">(
+    "idle"
+  );
+  const [webrtcError, setWebrtcError] = React.useState<string | null>(null);
+  const webrtcPeerRef = React.useRef<RTCPeerConnection | null>(null);
+  const webrtcVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const webrtcPollRef = React.useRef<number | null>(null);
+
   const [edgePreviewOn, setEdgePreviewOn] = React.useState(false);
   const [edgePreviewError, setEdgePreviewError] = React.useState(false);
   const [edgeStreamNonce, setEdgeStreamNonce] = React.useState(0);
@@ -238,7 +252,6 @@ export function CameraZoneBlueprintSvg({
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [modelState, setModelState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
   const [videoDims, setVideoDims] = React.useState<string | null>(null);
-  const [devices, setDevices] = React.useState<Array<{ deviceId: string; label: string }>>([]);
   const [selectedDeviceId, setSelectedDeviceId] = React.useState<string>("");
   const [detections, setDetections] = React.useState<DetectedPersonBox[]>([]);
   const [camError, setCamError] = React.useState<string | null>(null);
@@ -288,13 +301,107 @@ export function CameraZoneBlueprintSvg({
     setLiveOn(false);
   }, [uploadedMediaUrl]);
 
+  const stopWebrtcLive = React.useCallback(() => {
+    if (webrtcPollRef.current !== null) {
+      window.clearInterval(webrtcPollRef.current);
+      webrtcPollRef.current = null;
+    }
+    if (webrtcPeerRef.current) {
+      webrtcPeerRef.current.close();
+      webrtcPeerRef.current = null;
+    }
+    if (webrtcVideoRef.current) {
+      webrtcVideoRef.current.srcObject = null;
+    }
+    setWebrtcMode("idle");
+    setWebrtcError(null);
+  }, []);
+
   React.useEffect(() => {
     return () => {
+      if (webrtcPollRef.current !== null) {
+        window.clearInterval(webrtcPollRef.current);
+      }
+      if (webrtcPeerRef.current) {
+        webrtcPeerRef.current.close();
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((tr) => tr.stop());
       }
     };
   }, []);
+
+  const handleToggleWebrtcLive = async () => {
+    if (webrtcMode !== "idle") {
+      stopWebrtcLive();
+      return;
+    }
+    if (liveOn) stopLiveCamera();
+    if (edgePreviewOn) setEdgePreviewOn(false);
+    setWebrtcError(null);
+    setWebrtcMode("connecting");
+
+    try {
+      const { pc, offerSdp } = await createViewerPeerAndOffer(
+        (remoteStream) => {
+          if (webrtcVideoRef.current) {
+            webrtcVideoRef.current.srcObject = remoteStream;
+            void webrtcVideoRef.current.play().catch(() => undefined);
+          }
+          setWebrtcMode("connected");
+        },
+        (state) => {
+          if (state === "connected") {
+            setWebrtcMode("connected");
+          } else if (state === "failed" || state === "disconnected") {
+            setWebrtcMode("error");
+            setWebrtcError(
+              "Connexion au téléphone interrompue. Vérifiez que la page caméra est ouverte sur votre téléphone."
+            );
+          }
+        }
+      );
+      webrtcPeerRef.current = pc;
+
+      const signal = await createCameraWebRTCOffer(camera.id, {
+        offer_sdp: offerSdp,
+        ice_candidates: [],
+      });
+
+      let attempts = 0;
+      webrtcPollRef.current = window.setInterval(() => {
+        attempts += 1;
+        if (attempts > 20) {
+          stopWebrtcLive();
+          setWebrtcMode("error");
+          setWebrtcError(
+            "Le téléphone n'a pas répondu. Scannez le QR Code sur votre téléphone et cliquez sur « Démarrer la caméra IA »."
+          );
+          return;
+        }
+        void fetchCameraWebRTCSignal(camera.id, signal.session_code)
+          .then(async (updated) => {
+            if (updated.status === "answered" && updated.camera_answer_sdp) {
+              if (webrtcPollRef.current !== null) {
+                window.clearInterval(webrtcPollRef.current);
+                webrtcPollRef.current = null;
+              }
+              if (webrtcPeerRef.current && !webrtcPeerRef.current.currentRemoteDescription) {
+                await webrtcPeerRef.current.setRemoteDescription({
+                  type: "answer",
+                  sdp: updated.camera_answer_sdp,
+                });
+              }
+            }
+          })
+          .catch(() => undefined);
+      }, 1500);
+    } catch {
+      stopWebrtcLive();
+      setWebrtcMode("error");
+      setWebrtcError("Impossible d'ouvrir le flux en direct WebRTC.");
+    }
+  };
 
   // Load real COCO-SSD AI person detector locally in the browser (zero facial recognition)
   React.useEffect(() => {
@@ -662,20 +769,9 @@ export function CameraZoneBlueprintSvg({
       }
       setLiveOn(true);
 
-      // List all cameras so user can switch if laptop has multiple lenses / virtual cameras
-      if (navigator.mediaDevices.enumerateDevices) {
-        const all = await navigator.mediaDevices.enumerateDevices();
-        const cams = all
-          .filter((d) => d.kind === "videoinput")
-          .map((d, idx) => ({
-            deviceId: d.deviceId,
-            label: d.label || `Caméra ${idx + 1}`,
-          }));
-        setDevices(cams);
-        const activeTrack = stream.getVideoTracks()[0];
-        const activeId = activeTrack?.getSettings()?.deviceId;
-        if (activeId) setSelectedDeviceId(activeId);
-      }
+      const activeTrack = stream.getVideoTracks()[0];
+      const activeId = activeTrack?.getSettings()?.deviceId;
+      if (activeId) setSelectedDeviceId(activeId);
     } catch {
       setCamError(
         "Autorisez l'accès caméra dans votre navigateur (et vérifiez qu'aucune autre application n'utilise la webcam)."
@@ -840,32 +936,18 @@ export function CameraZoneBlueprintSvg({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <div>
           <span className="font-semibold text-foreground">
-            Caméra IA en direct — Détection personnes COCO-SSD (0 installation)
+            {isIpCamera
+              ? "Caméra de surveillance (CAFFÉA Bridge · 0 Docker)"
+              : "Caméra Web 100 % sans installation (Téléphone / Tablette)"}
           </span>
           <p className="text-[11px] text-muted-foreground">
-            Affiche votre caméra en direct avec les cadres IA temps réel · 0 vidéo enregistrée · 0 reconnaissance faciale.
+            {isIpCamera
+              ? "Flux fluide 30 FPS via votre CAFFÉA Bridge · 0 vidéo envoyée au cloud."
+              : "Regardez votre téléphone en direct (Wi-Fi ou 4G) ou utilisez la caméra de cet appareil."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {liveOn && devices.length > 1 ? (
-            <select
-              aria-label="Choisir la caméra"
-              value={selectedDeviceId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setSelectedDeviceId(nextId);
-                void startStream(nextId);
-              }}
-              className="h-8 rounded-full border border-border bg-card px-3 text-[11px] text-foreground"
-            >
-              {devices.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {liveOn || edgePreviewOn ? (
+          {liveOn || edgePreviewOn || webrtcMode === "connected" ? (
             <button
               type="button"
               onClick={() => setShowZonesOverlay((v) => !v)}
@@ -881,7 +963,33 @@ export function CameraZoneBlueprintSvg({
             onChange={handleSelectTestFile}
             className="hidden"
           />
-          {isIpCamera ? (
+          {!isIpCamera ? (
+            <button
+              type="button"
+              onClick={() => void handleToggleWebrtcLive()}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+                webrtcMode !== "idle"
+                  ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+              }`}
+            >
+              {webrtcMode !== "idle" ? (
+                <>
+                  <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {webrtcMode === "connecting"
+                      ? "Connexion au téléphone..."
+                      : "Arrêter le direct téléphone"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Voir le téléphone en direct</span>
+                </>
+              )}
+            </button>
+          ) : (
             <button
               type="button"
               onClick={handleToggleEdgePreview}
@@ -894,53 +1002,52 @@ export function CameraZoneBlueprintSvg({
               {edgePreviewOn ? (
                 <>
                   <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Arrêter l&apos;affichage S21 / IP</span>
+                  <span>Arrêter l&apos;affichage</span>
                 </>
               ) : (
                 <>
                   <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Afficher la caméra S21 / IP en direct</span>
+                  <span>Voir la caméra IP en direct</span>
                 </>
               )}
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:border-brass/60 cursor-pointer"
-          >
-            <span>Tester avec une vidéo / photo</span>
-          </button>
+          )}
           <button
             type="button"
             onClick={() => void handleToggleLiveCamera()}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
               liveOn
                 ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
-                : isIpCamera
-                  ? "border-border bg-card text-foreground hover:border-brass/60"
-                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+                : "border-border bg-card text-foreground hover:border-brass/60"
             }`}
           >
             {liveOn ? (
               <>
                 <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Arrêter la webcam</span>
+                <span>Arrêter cet appareil</span>
               </>
             ) : (
               <>
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {isIpCamera
-                    ? "Caméra de cet appareil"
-                    : "Lancer l'IA en direct (0 installation)"}
-                </span>
+                <span>Caméra de cet appareil</span>
               </>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
+          >
+            <span>Tester vidéo / photo</span>
+          </button>
         </div>
       </div>
+
+      {webrtcError ? (
+        <p className="rounded-lg border border-brass/45 bg-brass/12 px-3 py-2 text-xs text-foreground">
+          {webrtcError}
+        </p>
+      ) : null}
 
       {liveOn && !canSendTelemetry ? (
         <p className="rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-[11px] text-foreground">
@@ -973,6 +1080,25 @@ export function CameraZoneBlueprintSvg({
       ) : null}
 
       <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner">
+        {/* Remote Phone WebRTC P2P Live Video (30 FPS encrypted, zero cloud storage) */}
+        <video
+          ref={webrtcVideoRef}
+          autoPlay
+          playsInline
+          muted
+          className={`absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300 ${
+            webrtcMode === "connected" ? "opacity-100" : "opacity-0 pointer-events-none"
+          }`}
+        />
+        {webrtcMode === "connected" ? (
+          <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>EN DIRECT DU TÉLÉPHONE (WebRTC chiffré · 0 vidéo stockée)</span>
+            </span>
+          </div>
+        ) : null}
+
         {edgePreviewOn ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1081,7 +1207,7 @@ export function CameraZoneBlueprintSvg({
           </defs>
 
           {/* Subtle reference grid & zones: hidden during live video unless user clicks "Afficher les zones" */}
-          {(!liveOn && !edgePreviewOn) || showZonesOverlay ? (
+          {(!liveOn && !edgePreviewOn && webrtcMode !== "connected") || showZonesOverlay ? (
             <>
               <line
                 x1="0"
@@ -1628,6 +1754,169 @@ export function VisionTrafficChart({ events }: { events: VisionEventData[] }) {
           />
         </AreaChart>
       </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function buildZeroDockerBridgeLauncher(pairingCode?: string): string {
+  const codeArg = pairingCode ? ` --code ${pairingCode}` : "";
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    "title CAFFEA Bridge — Connecteur Cameras IP (Zero Docker)",
+    "echo ========================================================",
+    "echo   CAFFEA Bridge — Connecteur Cameras de Surveillance",
+    "echo   Zero Docker · Auto-detection ONVIF · Loi 09-08",
+    "echo ========================================================",
+    "echo.",
+    "if exist \"CAFFEA-Bridge.exe\" (",
+    `  CAFFEA-Bridge.exe${codeArg}`,
+    "  pause",
+    "  exit /b 0",
+    ")",
+    "where python >nul 2>nul",
+    "if errorlevel 1 (",
+    "  echo [!] Python 3.12 n'est pas installe sur ce PC.",
+    "  echo     Telechargez-le gratuitement sur https://www.python.org/downloads/",
+    "  pause",
+    "  exit /b 1",
+    ")",
+    "echo [1/2] Verification des composants IA locaux...",
+    "python -m pip install -q httpx numpy opencv-python-headless onnxruntime",
+    "echo [2/2] Demarrage de CAFFEA Bridge (scan automatique des cameras Wi-Fi/LAN)...",
+    `python -m edge.bridge${codeArg}`,
+    "pause",
+  ].join("\r\n");
+}
+
+export function CameraQrConnectModal({
+  open,
+  onClose,
+  cameraName,
+  edgeToken,
+}: {
+  open: boolean;
+  onClose: () => void;
+  cameraName: string;
+  edgeToken: string;
+}) {
+  const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
+  const [copied, setCopied] = React.useState(false);
+
+  const cameraUrl = React.useMemo(() => {
+    if (typeof window === "undefined" || !edgeToken) return "";
+    return `${window.location.origin}/fr/cam?t=${encodeURIComponent(edgeToken)}`;
+  }, [edgeToken]);
+
+  React.useEffect(() => {
+    if (!open || !cameraUrl) return;
+    let active = true;
+    void QRCode.toDataURL(cameraUrl, {
+      width: 260,
+      margin: 2,
+      color: { dark: "#1B0C06", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open, cameraUrl]);
+
+  if (!open) return null;
+
+  const handleCopy = async () => {
+    if (!cameraUrl) return;
+    try {
+      await navigator.clipboard.writeText(cameraUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard may be unavailable
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm animate-hero-enter"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`QR Code de connexion pour ${cameraName}`}
+    >
+      <div className="w-full max-w-md rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl space-y-5">
+        <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
+              100 % Web · 0 installation · Wi-Fi ou 4G
+            </p>
+            <h3 className="font-editorial text-2xl font-semibold text-foreground">
+              Connecter « {cameraName} »
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center gap-3">
+          {qrDataUrl ? (
+            <div className="rounded-2xl border-2 border-brass/50 bg-white p-3 shadow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrDataUrl}
+                alt={`QR Code caméra ${cameraName}`}
+                className="h-56 w-56 rounded-lg"
+              />
+            </div>
+          ) : (
+            <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-border bg-muted/40">
+              <QrCode className="h-10 w-10 animate-pulse text-muted-foreground" />
+            </div>
+          )}
+
+          <div className="w-full space-y-1.5 rounded-xl border border-sage/35 bg-sage/8 p-3.5 text-xs">
+            <p className="font-semibold text-sage">3 étapes simples (10 secondes) :</p>
+            <p className="text-foreground">
+              1. Scannez ce QR Code avec votre <strong>téléphone ou tablette</strong> (aucune app à
+              installer).
+            </p>
+            <p className="text-foreground">
+              2. Appuyez sur <strong>Démarrer la caméra IA</strong> et posez le téléphone face au
+              café.
+            </p>
+            <p className="text-foreground">
+              3. Revenez ici et cliquez sur <strong>Voir le téléphone en direct</strong> !
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Button size="sm" variant="secondary" type="button" onClick={() => void handleCopy()}>
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{copied ? "Lien copié !" : "Copier le lien caméra"}</span>
+          </Button>
+          <Button size="sm" variant="primary" type="button" onClick={onClose}>
+            Terminé
+          </Button>
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="Fermer"
+        onClick={onClose}
+        className="fixed inset-0 -z-10 cursor-pointer"
+      />
     </div>
   );
 }

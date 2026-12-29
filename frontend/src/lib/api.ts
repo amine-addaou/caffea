@@ -2464,6 +2464,8 @@ export const registerVisionCamera = (payload: {
     "people_counting" | "occupancy_intelligence" | "counter_eye" | "smart_till_check"
   >;
   retention_days: number;
+  cndp_signage_confirmed?: boolean;
+  cndp_declaration_reference?: string;
 }) =>
   apiRequest<CameraWithIngestTokenData>("/vision/cameras", {
     method: "POST",
@@ -2550,6 +2552,162 @@ export const ingestBrowserVisionEvent = (
       body: JSON.stringify(payload),
     }
   );
+
+// Solution 1 — Phone QR Web Camera & WebRTC P2P Signaling (zero cloud video)
+export interface EdgeCameraConfigData {
+  camera_id: string;
+  name: string;
+  location_label: string;
+  status: string;
+  enabled_modules: string[];
+  zones: Array<Record<string, unknown>>;
+  privacy_mask_zones: Array<Record<string, unknown>>;
+  cndp_ready: boolean;
+}
+
+export interface WebRTCSignalData {
+  id: string;
+  camera_id: string;
+  session_code: string;
+  viewer_offer_sdp: string | null;
+  camera_answer_sdp: string | null;
+  viewer_ice_candidates: Array<Record<string, unknown>>;
+  camera_ice_candidates: Array<Record<string, unknown>>;
+  status: string;
+  expires_at: string;
+}
+
+export const createCameraWebRTCOffer = (
+  cameraId: string,
+  payload: { offer_sdp: string; ice_candidates?: Array<Record<string, unknown>> }
+) =>
+  apiRequest<WebRTCSignalData>(`/vision/cameras/${cameraId}/webrtc/offer`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchCameraWebRTCSignal = (
+  cameraId: string,
+  sessionCode: string,
+  signal?: AbortSignal
+) =>
+  apiRequest<WebRTCSignalData>(
+    `/vision/cameras/${cameraId}/webrtc/${encodeURIComponent(sessionCode)}`,
+    { signal }
+  );
+
+async function edgeTokenRequest<T>(
+  path: string,
+  edgeToken: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+  headers.set("X-Vision-Edge-Token", edgeToken);
+  if (options.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let problem: ApiProblemError | undefined;
+    try {
+      problem = (await response.json()) as ApiProblemError;
+    } catch {
+      problem = undefined;
+    }
+    throw new ApiClientError(response.status, problem);
+  }
+  return (await response.json()) as T;
+}
+
+export const fetchPhoneCameraConfig = (edgeToken: string) =>
+  edgeTokenRequest<EdgeCameraConfigData>("/vision/edge/config", edgeToken);
+
+export const sendPhoneCameraHeartbeat = (
+  edgeToken: string,
+  payload: {
+    edge_node_id: string;
+    edge_software_version: string;
+    frames_processed: number;
+    pending_offline_events: number;
+    zero_disk_retention_verified: boolean;
+  }
+) =>
+  edgeTokenRequest<{ status: string; camera_status: string; server_time: string }>(
+    "/vision/edge/heartbeat",
+    edgeToken,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+export const sendPhoneCameraEvent = (
+  edgeToken: string,
+  payload: BrowserVisionIngestPayload
+) =>
+  edgeTokenRequest<{ event_id: string; captured_at: string; review_alert_created: boolean }>(
+    "/vision/edge/ingest",
+    edgeToken,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+export const pollPhonePendingWebRTC = (edgeToken: string) =>
+  edgeTokenRequest<WebRTCSignalData | null>("/vision/edge/webrtc/pending", edgeToken);
+
+export const submitPhoneWebRTCAnswer = (
+  edgeToken: string,
+  sessionCode: string,
+  payload: { answer_sdp: string; ice_candidates?: Array<Record<string, unknown>> }
+) =>
+  edgeTokenRequest<WebRTCSignalData>(
+    `/vision/edge/webrtc/${encodeURIComponent(sessionCode)}/answer`,
+    edgeToken,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+// Solution 2 — Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF Auto-Discovery)
+export interface DiscoveredOnvifCameraData {
+  ip: string;
+  port: number;
+  brand: string;
+  model: string | null;
+  hardware_id: string | null;
+  suggested_rtsp_path: string;
+}
+
+export interface BridgePairingData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  pairing_code: string;
+  bridge_name: string;
+  bridge_token_prefix: string | null;
+  status: string;
+  discovered_cameras: DiscoveredOnvifCameraData[];
+  software_version: string | null;
+  last_seen_at: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export const createVisionBridgePairing = (payload: {
+  branch_id: string;
+  bridge_name?: string;
+}) =>
+  apiRequest<BridgePairingData>("/vision/bridges/pairing", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchVisionBridges = (signal?: AbortSignal) =>
+  apiRequest<BridgePairingData[]>("/vision/bridges", { signal });
+
+export const revokeVisionBridge = (bridgeId: string) =>
+  apiRequest<{ status: string; bridge_id: string }>(`/vision/bridges/${bridgeId}`, {
+    method: "DELETE",
+  });
 
 export const decideVisionReview = (
   reviewId: string,

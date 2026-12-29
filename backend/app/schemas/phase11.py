@@ -103,6 +103,8 @@ class CameraCreateRequest(BaseModel):
     privacy_mask_zones: list[PrivacyMaskZone] = Field(default_factory=list, max_length=16)
     retention_days: int = Field(default=0, ge=0, le=90)
     edge_software_version: str | None = Field(default=None, max_length=64)
+    cndp_signage_confirmed: bool = False
+    cndp_declaration_reference: str | None = Field(default=None, max_length=120)
 
 
 class CameraUpdateRequest(BaseModel):
@@ -278,3 +280,114 @@ class VisionOverviewResponse(BaseModel):
     recommended_stack: dict[str, str]
     privacy_notice: str
     validation_notice: str
+
+
+# ---------------------------------------------------------------------------
+# WebRTC P2P Live Signaling (Phone QR Camera -> Owner Browser, zero cloud video)
+# ---------------------------------------------------------------------------
+
+
+class EdgeCameraConfigResponse(BaseModel):
+    camera_id: uuid.UUID
+    name: str
+    location_label: str
+    status: str
+    enabled_modules: list[str]
+    zones: list[dict[str, object]]
+    privacy_mask_zones: list[dict[str, object]]
+    cndp_ready: bool
+
+
+class WebRTCOfferCreateRequest(BaseModel):
+    offer_sdp: str = Field(min_length=20, max_length=32768)
+    ice_candidates: list[dict[str, object]] = Field(default_factory=list, max_length=64)
+
+
+class WebRTCAnswerSubmitRequest(BaseModel):
+    answer_sdp: str = Field(min_length=20, max_length=32768)
+    ice_candidates: list[dict[str, object]] = Field(default_factory=list, max_length=64)
+
+
+class WebRTCSignalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    camera_id: uuid.UUID
+    session_code: str
+    viewer_offer_sdp: str | None
+    camera_answer_sdp: str | None
+    viewer_ice_candidates: list[dict[str, object]]
+    camera_ice_candidates: list[dict[str, object]]
+    status: str
+    expires_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF Auto-Discovery + Cloud Sync)
+# ---------------------------------------------------------------------------
+
+
+class BridgePairingCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    bridge_name: str = Field(default="PC Caisse / Boîtier Café", min_length=2, max_length=120)
+
+
+class BridgePairingResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    pairing_code: str
+    bridge_name: str
+    bridge_token_prefix: str | None
+    status: str
+    discovered_cameras: list[dict[str, object]]
+    software_version: str | None
+    last_seen_at: datetime | None
+    expires_at: datetime
+    created_at: datetime
+
+
+class BridgeClaimPairingRequest(BaseModel):
+    pairing_code: str = Field(min_length=6, max_length=12)
+    software_version: str = Field(default="caffea-bridge-1.0.0", max_length=64)
+
+
+class BridgeClaimPairingResponse(BaseModel):
+    bridge_id: uuid.UUID
+    branch_id: uuid.UUID
+    bridge_name: str
+    bridge_token: str
+    api_base_url: str
+
+
+class DiscoveredOnvifCamera(BaseModel):
+    ip: str = Field(min_length=7, max_length=64)
+    port: int = Field(default=554, ge=1, le=65535)
+    brand: str = Field(default="ONVIF", max_length=64)
+    model: str | None = Field(default=None, max_length=120)
+    hardware_id: str | None = Field(default=None, max_length=120)
+    suggested_rtsp_path: str = Field(default="/Streaming/Channels/101", max_length=160)
+
+
+class BridgeDiscoveredReportRequest(BaseModel):
+    cameras: list[DiscoveredOnvifCamera] = Field(default_factory=list, max_length=32)
+    software_version: str = Field(default="caffea-bridge-1.0.0", max_length=64)
+
+
+class BridgeDesiredCameraItem(BaseModel):
+    camera_id: uuid.UUID
+    name: str
+    status: str
+    rtsp_url: str | None
+    enabled_modules: list[str]
+    zones: list[dict[str, object]]
+    privacy_mask_zones: list[dict[str, object]]
+
+
+class BridgeDesiredStateResponse(BaseModel):
+    bridge_id: uuid.UUID
+    branch_id: uuid.UUID
+    server_time: datetime
+    cameras: list[BridgeDesiredCameraItem]
