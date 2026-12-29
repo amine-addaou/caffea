@@ -269,7 +269,12 @@ export function PhoneCameraNode() {
         .detect(canvasRef.current!)
         .then((preds) => {
           if (cancelled) return;
-          const persons = preds.filter((p) => p.class === "person" && p.score >= 0.45);
+          // Strict quality filter: confidence >= 0.52 and minimum silhouette area >= 2% of frame
+          const persons = preds.filter((p) => {
+            if (p.class !== "person" || p.score < 0.52) return false;
+            const [, , bw, bh] = p.bbox;
+            return (bw * bh) / (W * H) >= 0.02;
+          });
           const nowMs = Date.now();
           const c = counterRef.current;
           c.framesProcessed += 1;
@@ -305,11 +310,11 @@ export function PhoneCameraNode() {
               c.pendingSince = nowMs;
             }
             const elapsedSec = (nowMs - c.pendingSince) / 1000;
-            if (stable > c.committed && elapsedSec >= 1.5) {
+            if (stable > c.committed && elapsedSec >= 2.0) {
               c.entriesTotal += stable - c.committed;
               c.committed = stable;
               c.pendingTarget = null;
-            } else if (stable < c.committed && elapsedSec >= 5.0) {
+            } else if (stable < c.committed && elapsedSec >= 6.0) {
               c.exitsTotal += c.committed - stable;
               c.committed = stable;
               c.pendingTarget = null;

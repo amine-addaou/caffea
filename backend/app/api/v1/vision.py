@@ -27,6 +27,7 @@ from app.schemas.phase11 import (
     EdgeVisionIngestRequest,
     VisionAlertReviewResponse,
     VisionEventResponse,
+    VisionLiveOperationsResponse,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
     WebRTCAnswerSubmitRequest,
@@ -45,6 +46,14 @@ async def get_vision_overview(
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> VisionOverviewResponse:
     return await svc.get_vision_overview(principal, branch_id=branch_id, since=since)
+
+
+@router.get("/live-operations", response_model=VisionLiveOperationsResponse)
+async def get_vision_live_operations(
+    branch_id: uuid.UUID | None = Query(default=None),
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> VisionLiveOperationsResponse:
+    return await svc.get_vision_live_operations(principal, branch_id=branch_id)
 
 
 @router.get("/cameras", response_model=list[CameraResponse])

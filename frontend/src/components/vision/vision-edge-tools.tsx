@@ -213,6 +213,20 @@ export function CameraZoneBlueprintSvg({
   const detectingRef = React.useRef<boolean>(false);
   const pendingInRef = React.useRef<number>(0);
   const pendingOutRef = React.useRef<number>(0);
+  const onTelemetrySentRef = React.useRef(onTelemetrySent);
+  React.useEffect(() => {
+    onTelemetrySentRef.current = onTelemetrySent;
+  }, [onTelemetrySent]);
+
+  // Persistent counter state in ref so dashboard refreshes NEVER reset committedOcc
+  const trackerStateRef = React.useRef({
+    occWindow: [] as number[],
+    committedOcc: 0,
+    pendingTarget: null as number | null,
+    pendingSinceMs: 0,
+    counterSinceMs: null as number | null,
+    tillActive: false,
+  });
   const latestMetricsRef = React.useRef<{
     occupancy: number;
     capacity: number;
@@ -481,13 +495,8 @@ export function CameraZoneBlueprintSvg({
       [0.58, 0.94],
     ]) as number[][]);
 
-    // Airtight occupancy-invariant counter for live browser / WebRTC stream
-    const occWindow: number[] = [];
-    let committedOcc = 0;
-    let pendingTarget: number | null = null;
-    let pendingSinceMs = 0;
-    let counterSinceMs: number | null = null;
-    let tillActive = false;
+    // Use persistent ref-backed counter so refreshes never reset occupancy or double-count
+    const st = trackerStateRef.current;
 
     const analyzeInterval = window.setInterval(() => {
       const video = isWebrtcLive ? webrtcVideoRef.current : videoRef.current;
@@ -546,11 +555,14 @@ export function CameraZoneBlueprintSvg({
         .detect(canvasRef.current!)
         .then((preds) => {
           const allowedObjects = new Set(["person", "cup", "bottle", "wine glass", "bowl"]);
-          const filtered = preds.filter(
-            (p) =>
-              allowedObjects.has(p.class) &&
-              p.score >= (p.class === "person" ? 0.42 : 0.48)
-          );
+          const filtered = preds.filter((p) => {
+            if (!allowedObjects.has(p.class)) return false;
+            const minScore = p.class === "person" ? 0.52 : 0.52;
+            if (p.score < minScore) return false;
+            const [, , bw, bh] = p.bbox;
+            const areaRatio = (bw * bh) / (W * H);
+            return p.class === "person" ? areaRatio >= 0.02 : areaRatio >= 0.004;
+          });
           let seatingCount = 0;
           let pickupCount = 0;
           let tillCount = 0;
@@ -615,52 +627,52 @@ export function CameraZoneBlueprintSvg({
 
           // Smooth & debounce entries/exits so entries - exits == occupancy >= 0 ALWAYS
           const nowMs = Date.now();
-          occWindow.push(personTotal);
-          if (occWindow.length > 5) occWindow.shift();
-          const sorted = [...occWindow].sort((a, b) => a - b);
+          st.occWindow.push(personTotal);
+          if (st.occWindow.length > 5) st.occWindow.shift();
+          const sorted = [...st.occWindow].sort((a, b) => a - b);
           const stableCount = sorted[Math.floor(sorted.length / 2)] ?? 0;
 
           let addedEntry = 0;
-          if (stableCount === committedOcc) {
-            pendingTarget = null;
-            pendingSinceMs = 0;
+          if (stableCount === st.committedOcc) {
+            st.pendingTarget = null;
+            st.pendingSinceMs = 0;
           } else {
-            if (pendingTarget !== stableCount) {
-              pendingTarget = stableCount;
-              pendingSinceMs = nowMs;
+            if (st.pendingTarget !== stableCount) {
+              st.pendingTarget = stableCount;
+              st.pendingSinceMs = nowMs;
             }
-            const elapsedSec = (nowMs - pendingSinceMs) / 1000;
-            if (stableCount > committedOcc && elapsedSec >= 1.5) {
-              addedEntry = stableCount - committedOcc;
+            const elapsedSec = (nowMs - st.pendingSinceMs) / 1000;
+            if (stableCount > st.committedOcc && elapsedSec >= 2.0) {
+              addedEntry = stableCount - st.committedOcc;
               pendingInRef.current += addedEntry;
-              committedOcc = stableCount;
-              pendingTarget = null;
-            } else if (stableCount < committedOcc && elapsedSec >= 5.0) {
-              pendingOutRef.current += committedOcc - stableCount;
-              committedOcc = stableCount;
-              pendingTarget = null;
+              st.committedOcc = stableCount;
+              st.pendingTarget = null;
+            } else if (stableCount < st.committedOcc && elapsedSec >= 6.0) {
+              pendingOutRef.current += st.committedOcc - stableCount;
+              st.committedOcc = stableCount;
+              st.pendingTarget = null;
             }
           }
 
           let estWaitSec = 0;
           if (pickupCount > 0) {
-            if (counterSinceMs === null) counterSinceMs = nowMs;
-            estWaitSec = Math.round((nowMs - counterSinceMs) / 1000);
+            if (st.counterSinceMs === null) st.counterSinceMs = nowMs;
+            estWaitSec = Math.round((nowMs - st.counterSinceMs) / 1000);
           } else {
-            counterSinceMs = null;
+            st.counterSinceMs = null;
           }
 
-          if (tillCount > 0 && !tillActive) {
-            tillActive = true;
+          if (tillCount > 0 && !st.tillActive) {
+            st.tillActive = true;
             latestMetricsRef.current.tillInteractions += 1;
           } else if (tillCount === 0) {
-            tillActive = false;
+            st.tillActive = false;
           }
 
           const avgConf = personTotal > 0 ? Number((scoreSum / personTotal).toFixed(2)) : 0.85;
 
           latestMetricsRef.current = {
-            occupancy: Math.min(seatingCapacity, committedOcc),
+            occupancy: Math.min(seatingCapacity, st.committedOcc),
             capacity: seatingCapacity,
             queue: pickupCount,
             waitSec: estWaitSec,
@@ -671,8 +683,8 @@ export function CameraZoneBlueprintSvg({
           setDetections(boxes);
           setLiveStats((s) => ({
             ...s,
-            personsNow: committedOcc,
-            occupancy: Math.min(seatingCapacity, Math.max(seatingCount, committedOcc)),
+            personsNow: st.committedOcc,
+            occupancy: Math.min(seatingCapacity, Math.max(seatingCount, st.committedOcc)),
             capacity: seatingCapacity,
             queue: pickupCount,
             entries: s.entries + addedEntry,
@@ -685,6 +697,12 @@ export function CameraZoneBlueprintSvg({
     }, 650);
 
     const emitInterval = window.setInterval(() => {
+      // During remote phone WebRTC live view, the phone is the SOLE telemetry source
+      // (zero double-counting!) — the PC simply refreshes the dashboard KPIs every 8s.
+      if (isWebrtcLive) {
+        onTelemetrySentRef.current?.();
+        return;
+      }
       if (!canSendTelemetry || !modelRef.current) return;
       const m = latestMetricsRef.current;
       const inDelta = pendingInRef.current;
@@ -774,7 +792,7 @@ export function CameraZoneBlueprintSvg({
               second: "2-digit",
             }),
           }));
-          onTelemetrySent?.();
+          onTelemetrySentRef.current?.();
         })
         .catch(() => undefined);
     }, 8000);
@@ -792,7 +810,6 @@ export function CameraZoneBlueprintSvg({
     camera.enabled_modules,
     zones,
     masks,
-    onTelemetrySent,
   ]);
 
   const handleSelectTestFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1017,14 +1034,10 @@ export function CameraZoneBlueprintSvg({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <div>
           <span className="font-semibold text-foreground">
-            {isIpCamera
-              ? "Caméra de surveillance (CAFFÉA Bridge · 0 Docker)"
-              : "Caméra Web 100 % sans installation (Téléphone / Tablette)"}
+            {isIpCamera ? "Caméra de surveillance en direct" : "Flux caméra en direct"}
           </span>
           <p className="text-[11px] text-muted-foreground">
-            {isIpCamera
-              ? "Flux fluide 30 FPS via votre CAFFÉA Bridge · 0 vidéo envoyée au cloud."
-              : "Regardez votre téléphone en direct (Wi-Fi ou 4G) ou utilisez la caméra de cet appareil."}
+            Analyse temps réel en salle, comptoir et caisse · Zéro vidéo enregistrée.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1188,9 +1201,7 @@ export function CameraZoneBlueprintSvg({
               </span>
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
-              {liveStats.lastSync
-                ? `Synchronisé à ${liveStats.lastSync} · 0 vidéo stockée`
-                : "WebRTC chiffré · Sync auto 8s"}
+              Direct chiffré · Zéro vidéo enregistrée
             </span>
           </div>
         ) : null}

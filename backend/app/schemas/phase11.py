@@ -391,3 +391,74 @@ class BridgeDesiredStateResponse(BaseModel):
     branch_id: uuid.UUID
     server_time: datetime
     cameras: list[BridgeDesiredCameraItem]
+
+
+# ---------------------------------------------------------------------------
+# Unified Live Cafe Operations Correlation (Vision + POS + Tables/QR + Shifts)
+# ---------------------------------------------------------------------------
+
+
+class LiveTableStatusItem(BaseModel):
+    table_id: uuid.UUID
+    table_number: str
+    zone: str
+    capacity: int
+    status: str
+    qr_linked: bool
+    qr_label: str | None = None
+    active_order_number: str | None = None
+    active_order_status: str | None = None
+    active_order_source: str | None = None
+    order_wait_minutes: int | None = None
+    delivery_delayed: bool = False
+    next_reservation_name: str | None = None
+    next_reservation_at: datetime | None = None
+    next_reservation_party_size: int | None = None
+
+
+class LiveCounterOrderItem(BaseModel):
+    order_id: uuid.UUID
+    order_number: str
+    table_number: str | None = None
+    source: str
+    status: str
+    customer_name: str | None = None
+    total_amount: str
+    currency: str
+    wait_minutes: int
+    is_delayed: bool = False
+
+
+class LiveStaffPunctualityItem(BaseModel):
+    shift_id: uuid.UUID
+    employee_name: str
+    role_label: str
+    scheduled_start: str
+    scheduled_end: str
+    clock_in_at: datetime | None = None
+    punctuality_status: Literal["on_time", "late", "not_clocked_in", "upcoming"]
+    late_minutes: int = 0
+
+
+class LiveOperationalAlertItem(BaseModel):
+    category: Literal["table_delay", "counter_pos", "reservation", "staff", "occupancy"]
+    severity: Literal["info", "warning", "high"]
+    title: str
+    detail: str
+
+
+class VisionLiveOperationsResponse(BaseModel):
+    generated_at: datetime
+    tables_total: int
+    tables_available: int
+    tables_occupied: int
+    tables_reserved: int
+    tables_with_qr: int
+    delayed_orders_count: int
+    active_counter_orders_count: int
+    staff_on_time_count: int
+    staff_late_count: int
+    tables_live: list[LiveTableStatusItem]
+    counter_orders_live: list[LiveCounterOrderItem]
+    staff_punctuality_live: list[LiveStaffPunctualityItem]
+    operational_alerts: list[LiveOperationalAlertItem]

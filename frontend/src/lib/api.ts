@@ -2709,6 +2709,77 @@ export const revokeVisionBridge = (bridgeId: string) =>
     method: "DELETE",
   });
 
+export interface LiveTableStatusData {
+  table_id: string;
+  table_number: string;
+  zone: string;
+  capacity: number;
+  status: string;
+  qr_linked: boolean;
+  qr_label: string | null;
+  active_order_number: string | null;
+  active_order_status: string | null;
+  active_order_source: string | null;
+  order_wait_minutes: number | null;
+  delivery_delayed: boolean;
+  next_reservation_name: string | null;
+  next_reservation_at: string | null;
+  next_reservation_party_size: number | null;
+}
+
+export interface LiveCounterOrderData {
+  order_id: string;
+  order_number: string;
+  table_number: string | null;
+  source: string;
+  status: string;
+  customer_name: string | null;
+  total_amount: string;
+  currency: string;
+  wait_minutes: number;
+  is_delayed: boolean;
+}
+
+export interface LiveStaffPunctualityData {
+  shift_id: string;
+  employee_name: string;
+  role_label: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  clock_in_at: string | null;
+  punctuality_status: "on_time" | "late" | "not_clocked_in" | "upcoming";
+  late_minutes: number;
+}
+
+export interface LiveOperationalAlertData {
+  category: "table_delay" | "counter_pos" | "reservation" | "staff" | "occupancy";
+  severity: "info" | "warning" | "high";
+  title: string;
+  detail: string;
+}
+
+export interface VisionLiveOperationsData {
+  generated_at: string;
+  tables_total: number;
+  tables_available: number;
+  tables_occupied: number;
+  tables_reserved: number;
+  tables_with_qr: number;
+  delayed_orders_count: number;
+  active_counter_orders_count: number;
+  staff_on_time_count: number;
+  staff_late_count: number;
+  tables_live: LiveTableStatusData[];
+  counter_orders_live: LiveCounterOrderData[];
+  staff_punctuality_live: LiveStaffPunctualityData[];
+  operational_alerts: LiveOperationalAlertData[];
+}
+
+export const fetchVisionLiveOperations = (branchId?: string, signal?: AbortSignal) => {
+  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+  return apiRequest<VisionLiveOperationsData>(`/vision/live-operations${qs}`, { signal });
+};
+
 export const decideVisionReview = (
   reviewId: string,
   payload: {

@@ -25,7 +25,8 @@ from app.api.dependencies import AuthPrincipal
 from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_tenant_scope, db_session, tenant_scoped_session
-from app.models.operations import Order
+from app.models.employees import EmployeeProfile
+from app.models.operations import CafeTable, Order, QRCode, Reservation
 from app.models.tenant import Branch, Organization
 from app.models.vision import (
     CameraDevice,
@@ -34,6 +35,7 @@ from app.models.vision import (
     VisionEvent,
     VisionLiveSignal,
 )
+from app.models.workforce_equipment import AttendanceRecord, WorkforceShift
 from app.schemas.phase11 import (
     BridgeClaimPairingRequest,
     BridgeClaimPairingResponse,
@@ -52,8 +54,13 @@ from app.schemas.phase11 import (
     EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
+    LiveCounterOrderItem,
+    LiveOperationalAlertItem,
+    LiveStaffPunctualityItem,
+    LiveTableStatusItem,
     VisionAlertReviewResponse,
     VisionEventResponse,
+    VisionLiveOperationsResponse,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
     WebRTCAnswerSubmitRequest,
@@ -1340,4 +1347,284 @@ async def ingest_bridge_camera_event(
             now=now,
             captured_at=captured_at,
             software_version=bridge.software_version or "caffea-bridge-1.0",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Unified Live Cafe Operations Correlation (Vision + POS + Tables/QR + Shifts)
+# ---------------------------------------------------------------------------
+
+
+async def get_vision_live_operations(
+    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
+) -> VisionLiveOperationsResponse:
+    """Cross-correlate Vision telemetry with live POS orders, QR tables, reservations & shifts."""
+    assert principal.organization_id is not None
+    if branch_id is not None:
+        _assert_branch_access(principal, branch_id)
+
+    now = datetime.now(UTC)
+    today = now.date()
+    res_horizon = now + timedelta(hours=6)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        # 1. Tables + linked QR codes
+        tbl_stmt = (
+            select(CafeTable)
+            .where(CafeTable.is_active.is_(True))
+            .order_by(CafeTable.table_number.asc())
+        )
+        qr_stmt = select(QRCode).where(QRCode.is_active.is_(True))
+        ord_stmt = (
+            select(Order)
+            .where(Order.status.in_(["pending", "preparing", "ready"]))
+            .order_by(Order.created_at.asc())
+        )
+        res_stmt = (
+            select(Reservation)
+            .where(
+                Reservation.status.in_(["pending", "confirmed", "seated"]),
+                Reservation.reserved_for >= now - timedelta(hours=1),
+                Reservation.reserved_for <= res_horizon,
+            )
+            .order_by(Reservation.reserved_for.asc())
+        )
+        shift_stmt = (
+            select(WorkforceShift)
+            .where(WorkforceShift.shift_date == today)
+            .order_by(WorkforceShift.start_time.asc())
+        )
+        att_stmt = select(AttendanceRecord).where(
+            AttendanceRecord.clock_in_at >= now - timedelta(hours=18)
+        )
+
+        if branch_id is not None:
+            tbl_stmt = tbl_stmt.where(CafeTable.branch_id == branch_id)
+            qr_stmt = qr_stmt.where(QRCode.branch_id == branch_id)
+            ord_stmt = ord_stmt.where(Order.branch_id == branch_id)
+            res_stmt = res_stmt.where(Reservation.branch_id == branch_id)
+            shift_stmt = shift_stmt.where(WorkforceShift.branch_id == branch_id)
+            att_stmt = att_stmt.where(AttendanceRecord.branch_id == branch_id)
+        elif not principal.all_branches:
+            ids = principal.allowed_branch_ids
+            tbl_stmt = tbl_stmt.where(CafeTable.branch_id.in_(ids))
+            qr_stmt = qr_stmt.where(QRCode.branch_id.in_(ids))
+            ord_stmt = ord_stmt.where(Order.branch_id.in_(ids))
+            res_stmt = res_stmt.where(Reservation.branch_id.in_(ids))
+            shift_stmt = shift_stmt.where(WorkforceShift.branch_id.in_(ids))
+            att_stmt = att_stmt.where(AttendanceRecord.branch_id.in_(ids))
+
+        tables = list((await db.execute(tbl_stmt)).scalars().all())
+        qr_codes = list((await db.execute(qr_stmt)).scalars().all())
+        active_orders = list((await db.execute(ord_stmt)).scalars().all())
+        reservations = list((await db.execute(res_stmt)).scalars().all())
+        shifts = list((await db.execute(shift_stmt)).scalars().all())
+        attendances = list((await db.execute(att_stmt)).scalars().all())
+
+        emp_ids = {s.employee_profile_id for s in shifts}
+        employees_by_id: dict[uuid.UUID, EmployeeProfile] = {}
+        if emp_ids:
+            emp_rows = list(
+                (
+                    await db.execute(
+                        select(EmployeeProfile).where(EmployeeProfile.id.in_(emp_ids))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            employees_by_id = {e.id: e for e in emp_rows}
+
+        qr_by_table: dict[uuid.UUID, QRCode] = {
+            q.table_id: q for q in qr_codes if q.table_id is not None
+        }
+        table_num_by_id: dict[uuid.UUID, str] = {t.id: t.table_number for t in tables}
+
+        order_by_table: dict[uuid.UUID, Order] = {}
+        for o in active_orders:
+            if o.table_id is not None and o.table_id not in order_by_table:
+                order_by_table[o.table_id] = o
+
+        res_by_table: dict[uuid.UUID, Reservation] = {}
+        for r in reservations:
+            if r.table_id is not None and r.table_id not in res_by_table:
+                res_by_table[r.table_id] = r
+
+        alerts: list[LiveOperationalAlertItem] = []
+
+        # Build live table cards
+        tables_live: list[LiveTableStatusItem] = []
+        tables_available = 0
+        tables_occupied = 0
+        tables_reserved = 0
+        tables_with_qr = 0
+
+        for t in tables:
+            qr = qr_by_table.get(t.id)
+            if qr is not None:
+                tables_with_qr += 1
+            active_ord = order_by_table.get(t.id)
+            next_res = res_by_table.get(t.id)
+            wait_min: int | None = None
+            delayed = False
+            if active_ord is not None:
+                created = (
+                    active_ord.created_at
+                    if active_ord.created_at.tzinfo is not None
+                    else active_ord.created_at.replace(tzinfo=UTC)
+                )
+                wait_min = max(0, int((now - created).total_seconds() // 60))
+                delayed = wait_min >= 10
+
+            eff_status = t.status
+            if active_ord is not None and eff_status == "available":
+                eff_status = "occupied"
+            elif next_res is not None and eff_status == "available":
+                eff_status = "reserved"
+
+            if eff_status == "available":
+                tables_available += 1
+            elif eff_status == "reserved":
+                tables_reserved += 1
+            else:
+                tables_occupied += 1
+
+            if delayed and active_ord is not None:
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="table_delay",
+                        severity="warning",
+                        title=f"Retard livraison — Table {t.table_number}",
+                        detail=(
+                            f"Commande {active_ord.order_number} ({active_ord.status}) "
+                            f"en attente depuis {wait_min} min."
+                        ),
+                    )
+                )
+
+            tables_live.append(
+                LiveTableStatusItem(
+                    table_id=t.id,
+                    table_number=t.table_number,
+                    zone=t.zone,
+                    capacity=t.capacity,
+                    status=eff_status,
+                    qr_linked=qr is not None,
+                    qr_label=qr.label if qr else None,
+                    active_order_number=active_ord.order_number if active_ord else None,
+                    active_order_status=active_ord.status if active_ord else None,
+                    active_order_source=active_ord.source if active_ord else None,
+                    order_wait_minutes=wait_min,
+                    delivery_delayed=delayed,
+                    next_reservation_name=next_res.customer_name if next_res else None,
+                    next_reservation_at=next_res.reserved_for if next_res else None,
+                    next_reservation_party_size=next_res.party_size if next_res else None,
+                )
+            )
+
+        # Build live counter/POS order list
+        counter_orders_live: list[LiveCounterOrderItem] = []
+        delayed_orders_count = 0
+        for o in active_orders:
+            created = (
+                o.created_at
+                if o.created_at.tzinfo is not None
+                else o.created_at.replace(tzinfo=UTC)
+            )
+            wmin = max(0, int((now - created).total_seconds() // 60))
+            is_delayed = wmin >= 10
+            if is_delayed:
+                delayed_orders_count += 1
+            counter_orders_live.append(
+                LiveCounterOrderItem(
+                    order_id=o.id,
+                    order_number=o.order_number,
+                    table_number=table_num_by_id.get(o.table_id) if o.table_id else None,
+                    source=o.source,
+                    status=o.status,
+                    customer_name=o.customer_name,
+                    total_amount=str(o.total_amount),
+                    currency=o.currency,
+                    wait_minutes=wmin,
+                    is_delayed=is_delayed,
+                )
+            )
+
+        # Build staff punctuality (100% factual HR shift vs attendance, zero facial recognition)
+        att_by_shift: dict[uuid.UUID, AttendanceRecord] = {
+            a.shift_id: a for a in attendances if a.shift_id is not None
+        }
+        att_by_emp: dict[uuid.UUID, AttendanceRecord] = {
+            a.employee_profile_id: a for a in attendances
+        }
+
+        staff_live: list[LiveStaffPunctualityItem] = []
+        on_time_count = 0
+        late_count = 0
+        for s in shifts:
+            emp = employees_by_id.get(s.employee_profile_id)
+            emp_name = emp.full_name if emp else "Membre équipe"
+            sched_dt = datetime.combine(s.shift_date, s.start_time, tzinfo=UTC)
+            att = att_by_shift.get(s.id) or att_by_emp.get(s.employee_profile_id)
+
+            late_min = 0
+            p_status: str = "upcoming"
+            if att is not None:
+                cin = (
+                    att.clock_in_at
+                    if att.clock_in_at.tzinfo is not None
+                    else att.clock_in_at.replace(tzinfo=UTC)
+                )
+                diff_min = int((cin - sched_dt).total_seconds() // 60)
+                if diff_min > 5:
+                    p_status = "late"
+                    late_min = diff_min
+                    late_count += 1
+                else:
+                    p_status = "on_time"
+                    on_time_count += 1
+            elif now > sched_dt + timedelta(minutes=5):
+                p_status = "not_clocked_in"
+                late_min = int((now - sched_dt).total_seconds() // 60)
+                late_count += 1
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="staff",
+                        severity="warning",
+                        title=f"Pointage en attente — {emp_name}",
+                        detail=(
+                            f"Shift {s.role_label} prévu à {s.start_time.strftime('%H:%M')} "
+                            f"(+{late_min} min sans pointage)."
+                        ),
+                    )
+                )
+
+            staff_live.append(
+                LiveStaffPunctualityItem(
+                    shift_id=s.id,
+                    employee_name=emp_name,
+                    role_label=s.role_label,
+                    scheduled_start=s.start_time.strftime("%H:%M"),
+                    scheduled_end=s.end_time.strftime("%H:%M"),
+                    clock_in_at=att.clock_in_at if att else None,
+                    punctuality_status=p_status,  # type: ignore[arg-type]
+                    late_minutes=late_min,
+                )
+            )
+
+        return VisionLiveOperationsResponse(
+            generated_at=now,
+            tables_total=len(tables),
+            tables_available=tables_available,
+            tables_occupied=tables_occupied,
+            tables_reserved=tables_reserved,
+            tables_with_qr=tables_with_qr,
+            delayed_orders_count=delayed_orders_count,
+            active_counter_orders_count=len(counter_orders_live),
+            staff_on_time_count=on_time_count,
+            staff_late_count=late_count,
+            tables_live=tables_live,
+            counter_orders_live=counter_orders_live,
+            staff_punctuality_live=staff_live,
+            operational_alerts=alerts[:12],
         )

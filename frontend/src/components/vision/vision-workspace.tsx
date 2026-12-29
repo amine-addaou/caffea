@@ -3,15 +3,19 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import {
-  Activity,
+  AlertTriangle,
   ArrowLeft,
+  CalendarClock,
   Camera,
   CheckCircle2,
+  Clock,
+  Coffee,
   Download,
   Eye,
   KeyRound,
   PauseCircle,
   PlayCircle,
+  Plus,
   Printer,
   QrCode,
   Radio,
@@ -59,6 +63,7 @@ import {
   fetchVisionBridges,
   fetchVisionCameras,
   fetchVisionEvents,
+  fetchVisionLiveOperations,
   fetchVisionOverview,
   fetchVisionReviews,
   registerVisionCamera,
@@ -71,10 +76,11 @@ import {
   type CameraDeviceData,
   type VisionAlertReviewData,
   type VisionEventData,
+  type VisionLiveOperationsData,
   type VisionOverviewData,
 } from "@/lib/api";
 
-type VisionTab = "cameras" | "traffic" | "counter" | "reviews";
+type VisionTab = "cameras" | "tables" | "counter" | "staff" | "traffic" | "reviews";
 type VisionModuleKey =
   | "people_counting"
   | "occupancy_intelligence"
@@ -172,10 +178,12 @@ export function VisionWorkspace() {
   const [authMe, setAuthMe] = React.useState<AuthMeResponse | null>(null);
   const [branches, setBranches] = React.useState<BranchData[]>([]);
   const [overview, setOverview] = React.useState<VisionOverviewData | null>(null);
+  const [liveOps, setLiveOps] = React.useState<VisionLiveOperationsData | null>(null);
   const [cameras, setCameras] = React.useState<CameraDeviceData[]>([]);
   const [bridges, setBridges] = React.useState<BridgePairingData[]>([]);
   const [events, setEvents] = React.useState<VisionEventData[]>([]);
   const [reviews, setReviews] = React.useState<VisionAlertReviewData[]>([]);
+  const [showAddForm, setShowAddForm] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -256,9 +264,10 @@ export function VisionWorkspace() {
           setLoading(false);
           return;
         }
-        const [branchList, ov, camList, bridgeList, evList, revList] = await Promise.all([
+        const [branchList, ov, opsData, camList, bridgeList, evList, revList] = await Promise.all([
           fetchBranches(controller.signal),
           fetchVisionOverview(undefined, controller.signal, statsSince),
+          fetchVisionLiveOperations(undefined, controller.signal).catch(() => null),
           fetchVisionCameras(controller.signal),
           fetchVisionBridges(controller.signal).catch(() => [] as BridgePairingData[]),
           fetchVisionEvents({ limit: 80, since: statsSince }, controller.signal),
@@ -267,10 +276,14 @@ export function VisionWorkspace() {
         if (!active) return;
         setBranches(branchList);
         setOverview(ov);
+        setLiveOps(opsData);
         setCameras(camList);
         setBridges(bridgeList);
         setEvents(evList);
         setReviews(revList);
+        if (camList.length === 0) {
+          setShowAddForm(true);
+        }
         const firstBranch = branchList[0];
         if (firstBranch) {
           setCamBranchId((prev) => prev || firstBranch.id);
@@ -347,6 +360,7 @@ export function VisionWorkspace() {
       setCamLocation("");
       setCamRtsp("");
       setCamIp("");
+      setShowAddForm(false);
       refresh();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer la caméra.");
@@ -559,33 +573,47 @@ export function VisionWorkspace() {
               <span>{t("eyebrow")}</span>
             </>
           }
-          title={t("title")}
-          subtitle="Connectez vos caméras existantes en 3 clics simples : comptage clients, occupation des tables et temps d'attente au comptoir — sans jamais stocker de vidéos ni reconnaître de visages."
+          title="Pilotage Salle & Caméras"
+          subtitle="Supervisez votre salle, vos tables QR, vos réservations, vos commandes comptoir et la ponctualité de votre équipe en un seul coup d'œil."
           badges={
             <>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                <span>Zéro reconnaissance faciale · Loi 09-08</span>
+                <span>Conforme Loi 09-08 · Zéro reconnaissance faciale</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
-                <span>100 % optionnel · Fonctionne avec vos caméras IP</span>
+                <span>Synchronisé avec POS, Tables QR, Réservations &amp; Équipe</span>
               </span>
             </>
           }
           actions={
-            <Button
-              size="md"
-              variant="gold"
-              type="button"
-              className="btn-sheen"
-              onClick={() => {
-                setPrintCndpRef(cameras[0]?.cndp_declaration_reference ?? null);
-                setCndpModalOpen(true);
-              }}
-            >
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>Imprimer l&apos;affiche légale</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="md"
+                variant="gold"
+                type="button"
+                className="btn-sheen"
+                onClick={() => {
+                  setTab("cameras");
+                  setShowAddForm((v) => !v);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>{showAddForm ? "Fermer l'ajout" : "Ajouter une caméra"}</span>
+              </Button>
+              <Button
+                size="md"
+                variant="secondary"
+                type="button"
+                onClick={() => {
+                  setPrintCndpRef(cameras[0]?.cndp_declaration_reference ?? null);
+                  setCndpModalOpen(true);
+                }}
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>Affiche légale</span>
+              </Button>
+            </div>
           }
         />
 
@@ -726,14 +754,49 @@ export function VisionWorkspace() {
               </Card>
             </section>
 
+            {/* Live Cross-System Operational Alerts (Tables, POS Delays, Reservations, Staff) */}
+            {liveOps && liveOps.operational_alerts.length > 0 ? (
+              <section className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {liveOps.operational_alerts.slice(0, 4).map((al, idx) => (
+                  <div
+                    key={`${al.category}-${idx}`}
+                    className="flex items-start gap-3 rounded-xl border border-brass/45 bg-brass/10 px-4 py-3 text-xs"
+                  >
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="font-semibold text-foreground">{al.title}</p>
+                      <p className="text-muted-foreground">{al.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : null}
+
             {/* Tabs */}
             <div className="flex flex-wrap gap-2 border-b border-border pb-3">
               {(
                 [
-                  { id: "cameras", label: t("tabs.cameras"), icon: Camera },
-                  { id: "traffic", label: t("tabs.traffic"), icon: Users },
-                  { id: "counter", label: t("tabs.counter"), icon: Activity },
-                  { id: "reviews", label: t("tabs.reviews"), icon: Eye },
+                  { id: "cameras", label: "Caméras & Direct", icon: Camera },
+                  {
+                    id: "tables",
+                    label: `Tables, QR & Réservations (${liveOps?.tables_total ?? 0})`,
+                    icon: CalendarClock,
+                  },
+                  {
+                    id: "counter",
+                    label: `Comptoir & Commandes POS (${liveOps?.active_counter_orders_count ?? 0})`,
+                    icon: Coffee,
+                  },
+                  {
+                    id: "staff",
+                    label: `Équipe & Ponctualité (${liveOps?.staff_punctuality_live.length ?? 0})`,
+                    icon: Clock,
+                  },
+                  { id: "traffic", label: "Courbe Affluence", icon: Users },
+                  { id: "reviews", label: "Contrôle Caisse", icon: Eye },
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
@@ -753,17 +816,18 @@ export function VisionWorkspace() {
 
             {tab === "cameras" ? (
               <section className="space-y-6">
+                {showAddForm ? (
                 <Card>
                   <CardHeader>
-                    <CardTitle>Ajouter une caméra en 2 étapes simples</CardTitle>
+                    <CardTitle>Connecter une nouvelle caméra</CardTitle>
                     <CardDescription>
-                      Choisissez votre matériel ci-dessous : téléphone/tablette (0 installation, QR
-                      Code) ou caméras de surveillance existantes (0 Docker).
+                      Choisissez simplement le type d&apos;appareil que vous souhaitez utiliser dans
+                      votre établissement.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
                     <form onSubmit={handleRegisterCamera} className="space-y-5">
-                      {/* 2 Clear Visual Mode Cards */}
+                      {/* 2 Clean Luxury Mode Cards (Zero tech jargon!) */}
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <button
                           type="button"
@@ -784,13 +848,13 @@ export function VisionWorkspace() {
                           <div className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-semibold text-foreground">
-                                Téléphone / Tablette
+                                Smartphone ou Tablette
                               </span>
-                              <Badge variant="sage">Recommandé · 0 installation</Badge>
+                              <Badge variant="sage">Recommandé</Badge>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              Scannez simplement 1 QR Code avec votre téléphone (Wi-Fi ou 4G). Zéro
-                              logiciel, zéro IP.
+                              Scannez un simple QR Code pour transformer un téléphone ou une
+                              tablette en capteur de salle intelligent.
                             </p>
                           </div>
                         </button>
@@ -815,8 +879,8 @@ export function VisionWorkspace() {
                               <Badge variant="brass">Hikvision · Dahua · NVR</Badge>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              Connectez vos caméras plafond avec CAFFÉA Bridge (code à 6 chiffres,
-                              détection auto, 0 Docker).
+                              Reliez les caméras déjà installées au plafond ou au comptoir via un
+                              code d&apos;appairage sécurisé.
                             </p>
                           </div>
                         </button>
@@ -864,11 +928,11 @@ export function VisionWorkspace() {
                           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
                             <div>
                               <p className="text-xs font-semibold text-foreground">
-                                Relier le PC du café — CAFFÉA Bridge (0 Docker · Auto-détection)
+                                Connecteur caméras du café · Détection automatique
                               </p>
                               <p className="text-[11px] text-muted-foreground">
-                                Générez un code à 6 chiffres et entrez-le une fois dans le lanceur
-                                CAFFÉA Bridge : vos caméras Hikvision/Dahua apparaissent toutes
+                                Générez un code à 6 chiffres et entrez-le une seule fois dans le
+                                connecteur de votre PC de caisse : vos caméras apparaissent toutes
                                 seules.
                               </p>
                             </div>
@@ -1151,6 +1215,7 @@ export function VisionWorkspace() {
                     </form>
                   </CardContent>
                 </Card>
+                ) : null}
 
                 {/* Stacked Full-Width Camera List: Active Cameras First, One Below Another */}
                 <Card>
@@ -1335,6 +1400,184 @@ export function VisionWorkspace() {
               </section>
             ) : null}
 
+            {tab === "tables" ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Tables, Codes QR, Réservations &amp; Délais de Service</CardTitle>
+                  <CardDescription>
+                    Vue synchronisée en temps réel entre votre plan de salle, vos codes QR de
+                    commande, vos réservations et les temps de livraison POS.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl border border-border bg-background/80 p-3">
+                      <p className="text-[11px] text-muted-foreground">Tables libres</p>
+                      <p className="font-mono text-xl font-semibold text-sage">
+                        {liveOps?.tables_available ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border bg-background/80 p-3">
+                      <p className="text-[11px] text-muted-foreground">Tables occupées</p>
+                      <p className="font-mono text-xl font-semibold text-foreground">
+                        {liveOps?.tables_occupied ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border bg-background/80 p-3">
+                      <p className="text-[11px] text-muted-foreground">Tables réservées</p>
+                      <p className="font-mono text-xl font-semibold text-primary">
+                        {liveOps?.tables_reserved ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border bg-background/80 p-3">
+                      <p className="text-[11px] text-muted-foreground">Tables avec QR actif</p>
+                      <p className="font-mono text-xl font-semibold text-foreground">
+                        {liveOps?.tables_with_qr ?? 0} / {liveOps?.tables_total ?? 0}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!liveOps || liveOps.tables_live.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                      Aucune table configurée dans cet établissement. Ajoutez vos tables et codes QR
+                      dans l&apos;onglet Opérations.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {liveOps.tables_live.map((tbl) => (
+                        <div
+                          key={tbl.table_id}
+                          className={`space-y-2.5 rounded-2xl border p-4 ${
+                            tbl.delivery_delayed
+                              ? "border-terracotta/60 bg-terracotta/8"
+                              : tbl.status === "occupied"
+                                ? "border-brass/50 bg-background/95"
+                                : "border-border bg-background/80"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-foreground">
+                                Table {tbl.table_number}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {tbl.zone} · {tbl.capacity} places
+                              </p>
+                            </div>
+                            <Badge
+                              variant={
+                                tbl.delivery_delayed
+                                  ? "terracotta"
+                                  : tbl.status === "available"
+                                    ? "sage"
+                                    : "brass"
+                              }
+                            >
+                              {tbl.delivery_delayed
+                                ? `Retard +${tbl.order_wait_minutes ?? 0} min`
+                                : tbl.status === "available"
+                                  ? "Libre"
+                                  : tbl.status === "reserved"
+                                    ? "Réservée"
+                                    : "Occupée"}
+                            </Badge>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5 text-[11px]">
+                            <Badge variant={tbl.qr_linked ? "sage" : "outline"}>
+                              {tbl.qr_linked ? "Code QR actif" : "Sans QR"}
+                            </Badge>
+                            {tbl.active_order_number ? (
+                              <Badge variant="default">
+                                {tbl.active_order_number} ·{" "}
+                                {tbl.active_order_source === "qr_menu" ? "QR" : "POS"} (
+                                {tbl.order_wait_minutes ?? 0} min)
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          {tbl.next_reservation_name && tbl.next_reservation_at ? (
+                            <p className="rounded-lg bg-primary/8 px-2.5 py-1.5 text-[11px] text-foreground">
+                              Réservation : <strong>{tbl.next_reservation_name}</strong> (
+                              {tbl.next_reservation_party_size ?? 2} pers. à{" "}
+                              {new Date(tbl.next_reservation_at).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                              )
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {tab === "staff" ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Équipe du Jour &amp; Ponctualité</CardTitle>
+                  <CardDescription>
+                    Suivi des horaires prévus et des pointages réels de votre équipe (100 % basé sur
+                    les plannings &amp; pointages, sans reconnaissance faciale).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {!liveOps || liveOps.staff_punctuality_live.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                      Aucun shift planifié aujourd&apos;hui. Planifiez vos shifts dans
+                      l&apos;espace Équipe &amp; Planning pour suivre la ponctualité ici en direct.
+                    </p>
+                  ) : (
+                    liveOps.staff_punctuality_live.map((st) => (
+                      <div
+                        key={st.shift_id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/85 px-4 py-3 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-foreground">{st.employee_name}</p>
+                          <p className="text-muted-foreground">
+                            {st.role_label} · Shift prévu : {st.scheduled_start} –{" "}
+                            {st.scheduled_end}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {st.clock_in_at ? (
+                            <span className="font-mono text-muted-foreground">
+                              Pointé à{" "}
+                              {new Date(st.clock_in_at).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          ) : null}
+                          <Badge
+                            variant={
+                              st.punctuality_status === "on_time"
+                                ? "sage"
+                                : st.punctuality_status === "upcoming"
+                                  ? "outline"
+                                  : "terracotta"
+                            }
+                          >
+                            {st.punctuality_status === "on_time"
+                              ? "À l'heure"
+                              : st.punctuality_status === "late"
+                                ? `Retard +${st.late_minutes} min`
+                                : st.punctuality_status === "not_clocked_in"
+                                  ? `Non pointé (+${st.late_minutes} min)`
+                                  : "À venir"}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            ) : null}
+
             {tab === "traffic" ? (
               <Card>
                 <CardHeader>
@@ -1388,45 +1631,94 @@ export function VisionWorkspace() {
             ) : null}
 
             {tab === "counter" ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Suivi du Comptoir — Préparation &amp; Temps d&apos;attente</CardTitle>
-                  <CardDescription>
-                    Mesure automatiquement le temps d&apos;attente au comptoir pour accélérer le
-                    service aux heures de pointe.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {counterEvents.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Aucune mesure comptoir reçue pour le moment. Activez l&apos;option « Attente au
-                      comptoir » sur une caméra pour démarrer.
-                    </p>
-                  ) : (
-                    counterEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/85 px-4 py-3 text-xs"
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="sage">{ev.counter_stage ?? "Comptoir"}</Badge>
-                            <span className="font-semibold text-foreground">
-                              {ev.zone_name ?? ev.zone_id ?? "Comptoir"}
-                            </span>
+              <div className="space-y-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Commandes POS &amp; QR actives au Comptoir</CardTitle>
+                    <CardDescription>
+                      Vérifiez en direct les commandes à sortir au comptoir et repérez
+                      immédiatement tout retard de préparation ou de livraison.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2.5">
+                    {!liveOps || liveOps.counter_orders_live.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        Aucune commande en attente ou en préparation actuellement dans le POS.
+                      </p>
+                    ) : (
+                      liveOps.counter_orders_live.map((ord) => (
+                        <div
+                          key={ord.order_id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs ${
+                            ord.is_delayed
+                              ? "border-terracotta/55 bg-terracotta/8"
+                              : "border-border/70 bg-background/85"
+                          }`}
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant={ord.is_delayed ? "terracotta" : "brass"}>
+                                {ord.order_number}
+                              </Badge>
+                              <span className="font-semibold text-foreground">
+                                {ord.table_number ? `Table ${ord.table_number}` : "Comptoir"} ·{" "}
+                                {ord.source === "qr_menu" ? "Commande QR" : "Caisse POS"}
+                              </span>
+                            </div>
+                            <p className="text-muted-foreground">
+                              {ord.customer_name ? `${ord.customer_name} · ` : ""}
+                              {ord.total_amount} {ord.currency} · Statut : {ord.status}
+                            </p>
                           </div>
-                          <p className="text-muted-foreground">
-                            {new Date(ev.captured_at).toLocaleTimeString()}
-                          </p>
+                          <Badge variant={ord.is_delayed ? "terracotta" : "sage"}>
+                            {ord.is_delayed
+                              ? `Retard : ${ord.wait_minutes} min`
+                              : `En cours : ${ord.wait_minutes} min`}
+                          </Badge>
                         </div>
-                        <div className="font-mono text-sm font-semibold text-foreground">
-                          File : {ev.queue_length ?? 0} · Attente moy. : {ev.avg_wait_seconds ?? 0}s
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Mesures Caméra — File &amp; Temps d&apos;attente Comptoir</CardTitle>
+                    <CardDescription>
+                      Flux anonymisé détecté au comptoir pour anticiper les heures de pointe.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2.5">
+                    {counterEvents.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        Aucune mesure comptoir reçue pour le moment.
+                      </p>
+                    ) : (
+                      counterEvents.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/85 px-4 py-3 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <Badge variant="sage">{ev.counter_stage ?? "Comptoir"}</Badge>
+                              <span className="font-semibold text-foreground">
+                                {ev.zone_name ?? ev.zone_id ?? "Comptoir"}
+                              </span>
+                            </div>
+                            <p className="text-muted-foreground">
+                              {new Date(ev.captured_at).toLocaleTimeString()}
+                            </p>
+                          </div>
+                          <div className="font-mono text-sm font-semibold text-foreground">
+                            File : {ev.queue_length ?? 0} · Attente moy. : {ev.avg_wait_seconds ?? 0}s
+                          </div>
                         </div>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
             ) : null}
 
             {tab === "reviews" ? (
