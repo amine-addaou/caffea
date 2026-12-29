@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import re
@@ -1489,10 +1490,8 @@ async def _resolve_pos_branch_id(db: AsyncSession, org: Organization) -> uuid.UU
     prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
     raw_cfg = prefs.get("pos_connector")
     if isinstance(raw_cfg, dict) and isinstance(raw_cfg.get("branch_id"), str):
-        try:
+        with contextlib.suppress(ValueError):
             return uuid.UUID(raw_cfg["branch_id"])
-        except ValueError:
-            pass
     br = (
         await db.execute(
             select(Branch)

@@ -1457,7 +1457,7 @@ def _compute_ai_calibration_status(
     """Compare Camera AI detections vs POS/QR orders & compute self-calibration drift."""
     cal_map = stored_calibration if isinstance(stored_calibration, dict) else {}
     raw_factor = cal_map.get("calibration_factor", 1.0)
-    cal_factor = float(raw_factor) if isinstance(raw_factor, (int, float)) else 1.0
+    cal_factor = float(raw_factor) if isinstance(raw_factor, int | float) else 1.0
     cal_factor = max(0.5, min(2.0, round(cal_factor, 3)))
 
     last_rec_raw = cal_map.get("last_reconciled_at")
