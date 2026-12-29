@@ -979,7 +979,7 @@ async def create_webrtc_offer(
     """Owner browser posts an encrypted WebRTC offer to view a remote phone camera live."""
     assert principal.organization_id is not None
     now = datetime.now(UTC)
-    session_code = f"rtc_{generate_opaque_token(12)}"
+    session_code = f"rtc_{generate_opaque_token(16)}"
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         camera = await _get_camera_or_404(db, camera_id, principal)
         # Clean stale sessions for this camera
