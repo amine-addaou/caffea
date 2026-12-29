@@ -72,6 +72,7 @@ import {
   fetchVisionLiveOperations,
   fetchVisionOverview,
   fetchVisionReviews,
+  reconcileVisionAiCalibration,
   registerVisionCamera,
   revokeVisionBridge,
   rotateCameraEdgeToken,
@@ -210,6 +211,7 @@ export function VisionWorkspace() {
     Record<string, CameraAiCalibrateData>
   >({});
   const [alertingKey, setAlertingKey] = React.useState<string | null>(null);
+  const [reconcilingAi, setReconcilingAi] = React.useState(false);
   const [issuedToken, setIssuedToken] = React.useState<{
     cameraName: string;
     token: string;
@@ -555,6 +557,27 @@ export function VisionWorkspace() {
       refresh();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Unable to rotate edge token.");
+    }
+  };
+
+  const handleReconcileAi = async () => {
+    setError(null);
+    setNotice(null);
+    setReconcilingAi(true);
+    try {
+      const res = await reconcileVisionAiCalibration();
+      setNotice(
+        `Auto-calibration IA Caméra terminée (facteur x${res.calibration_factor}, précision ${res.camera_vs_pos_accuracy_pct} %).`
+      );
+      refresh();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.detail
+          : "Impossible de recalibrer l'IA Caméra avec le POS."
+      );
+    } finally {
+      setReconcilingAi(false);
     }
   };
 
@@ -1704,15 +1727,74 @@ export function VisionWorkspace() {
                       et l&apos;estimation des paquets restants.
                     </CardDescription>
                   </div>
-                  <Link
-                    href="/inventory"
-                    className={buttonVariants({ variant: "gold", size: "sm" })}
-                  >
-                    <Package className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Gérer articles, paquets &amp; photos</span>
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href="/operations?tab=pos"
+                      className={buttonVariants({ variant: "secondary", size: "sm" })}
+                    >
+                      <Coffee className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Connecter mon POS</span>
+                    </Link>
+                    <Link
+                      href="/inventory"
+                      className={buttonVariants({ variant: "gold", size: "sm" })}
+                    >
+                      <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Gérer articles, paquets &amp; photos</span>
+                    </Link>
+                  </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {liveOps?.ai_calibration ? (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs ${
+                        liveOps.ai_calibration.calibration_status === "drift_detected"
+                          ? "border-terracotta/55 bg-terracotta/10"
+                          : "border-sage/45 bg-sage/10"
+                      }`}
+                    >
+                      <div className="space-y-1 max-w-2xl">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            variant={
+                              liveOps.ai_calibration.calibration_status === "drift_detected"
+                                ? "terracotta"
+                                : "sage"
+                            }
+                          >
+                            Précision IA Caméra vs POS :{" "}
+                            {liveOps.ai_calibration.camera_vs_pos_accuracy_pct} %
+                          </Badge>
+                          <Badge variant="outline">
+                            Caméra : {liveOps.ai_calibration.camera_detections_today} · POS/QR :{" "}
+                            {liveOps.ai_calibration.pos_orders_today} · Facteur x
+                            {liveOps.ai_calibration.calibration_factor}
+                          </Badge>
+                        </div>
+                        <p className="text-foreground">
+                          {liveOps.ai_calibration.recommendation_fr}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={
+                          liveOps.ai_calibration.calibration_status === "drift_detected"
+                            ? "primary"
+                            : "secondary"
+                        }
+                        type="button"
+                        disabled={reconcilingAi}
+                        onClick={() => void handleReconcileAi()}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {reconcilingAi
+                            ? "Ajustement IA..."
+                            : "Réajuster & Calibrer l'IA Caméra"}
+                        </span>
+                      </Button>
+                    </div>
+                  ) : null}
                   {!liveOps || liveOps.stock_consumption_live.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
                       <p className="text-sm text-muted-foreground">

@@ -9,14 +9,16 @@ import secrets
 import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import cast
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import AuthPrincipal
-from app.core.errors import AppError, ForbiddenError
+from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_context, db_session, tenant_scoped_session
+from app.models.inventory import InventoryItem, StockMovement
 from app.models.operations import (
     CafeTable,
     Order,
@@ -37,6 +39,13 @@ from app.schemas.phase4 import (
     OrderItemResponse,
     OrderResponse,
     OrderStatusUpdateRequest,
+    PosConnectorConfigureRequest,
+    PosConnectorStatusResponse,
+    PosCsvImportResponse,
+    PosProviderKey,
+    PosTicketIngestRequest,
+    PosTicketIngestResponse,
+    PosTicketLineItem,
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
@@ -1185,3 +1194,483 @@ async def create_public_reservation(
             party_size=res.party_size,
             reserved_for=res.reserved_for,
         )
+
+
+# ---------------------------------------------------------------------------
+# Universal POS Connector (Webhook + CSV/Z-Caisse + Auto Stock Deduction)
+# ---------------------------------------------------------------------------
+
+VALID_POS_PROVIDERS: frozenset[str] = frozenset(
+    {
+        "loyverse",
+        "square",
+        "sumup",
+        "lightspeed",
+        "zelty",
+        "odoo_pos",
+        "caisse_maroc",
+        "generic_webhook",
+    }
+)
+
+
+def _build_pos_status(
+    org: Organization, *, secret_once: str | None = None
+) -> PosConnectorStatusResponse:
+    prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
+    raw_cfg = prefs.get("pos_connector")
+    cfg = raw_cfg if isinstance(raw_cfg, dict) else {}
+
+    prov_raw = str(cfg.get("provider", "loyverse"))
+    provider: PosProviderKey = (
+        cast(PosProviderKey, prov_raw) if prov_raw in VALID_POS_PROVIDERS else "loyverse"
+    )
+    branch_raw = cfg.get("branch_id")
+    branch_uuid: uuid.UUID | None = None
+    if isinstance(branch_raw, str):
+        try:
+            branch_uuid = uuid.UUID(branch_raw)
+        except ValueError:
+            branch_uuid = None
+
+    last_sync_raw = cfg.get("last_sync_at")
+    last_sync: datetime | None = None
+    if isinstance(last_sync_raw, str):
+        try:
+            last_sync = datetime.fromisoformat(last_sync_raw)
+        except ValueError:
+            last_sync = None
+
+    prefix = cfg.get("webhook_secret_prefix")
+    synced_raw = cfg.get("synced_orders_count", 0)
+    synced_cnt = int(synced_raw) if isinstance(synced_raw, int) else 0
+
+    return PosConnectorStatusResponse(
+        connected=bool(cfg.get("webhook_secret_hash")),
+        provider=provider,
+        branch_id=branch_uuid,
+        organization_slug=org.slug,
+        webhook_url=(
+            f"https://caffea-ma.vercel.app/api/v1/operations/pos-connector/webhook/{org.slug}"
+        ),
+        webhook_secret_prefix=str(prefix) if isinstance(prefix, str) else None,
+        webhook_secret_once=secret_once,
+        auto_deduct_stock=bool(cfg.get("auto_deduct_stock", True)),
+        last_sync_at=last_sync,
+        synced_orders_count=synced_cnt,
+    )
+
+
+async def get_pos_connector_status(principal: AuthPrincipal) -> PosConnectorStatusResponse:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="org_not_found",
+                title="Organization Not Found",
+                detail="Active organization could not be loaded.",
+                status_code=404,
+            )
+        return _build_pos_status(org)
+
+
+async def configure_pos_connector(
+    payload: PosConnectorConfigureRequest, *, principal: AuthPrincipal
+) -> PosConnectorStatusResponse:
+    assert principal.organization_id is not None
+    _ensure_branch_scope(principal, payload.branch_id)
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="org_not_found",
+                title="Organization Not Found",
+                detail="Active organization could not be loaded.",
+                status_code=404,
+            )
+        prefs = dict(org.business_preferences) if isinstance(org.business_preferences, dict) else {}
+        existing = prefs.get("pos_connector")
+        cfg = dict(existing) if isinstance(existing, dict) else {}
+
+        secret_once: str | None = None
+        if payload.rotate_secret or not cfg.get("webhook_secret_hash"):
+            raw_secret = f"pos_{generate_opaque_token(24)}"
+            cfg["webhook_secret_hash"] = hash_token(raw_secret)
+            cfg["webhook_secret_prefix"] = raw_secret[:12]
+            secret_once = raw_secret
+
+        cfg["provider"] = payload.provider
+        cfg["branch_id"] = str(payload.branch_id)
+        cfg["auto_deduct_stock"] = payload.auto_deduct_stock
+        prefs["pos_connector"] = cfg
+        org.business_preferences = prefs
+        await db.flush()
+
+        await record_audit_event(
+            db,
+            action="operations.pos_connector_configured",
+            resource_type="organization",
+            resource_id=str(org.id),
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            actor_user_id=principal.user_id,
+            details={
+                "provider": payload.provider,
+                "auto_deduct_stock": payload.auto_deduct_stock,
+                "secret_rotated": bool(secret_once),
+            },
+        )
+        return _build_pos_status(org, secret_once=secret_once)
+
+
+async def _persist_pos_ticket(
+    db: AsyncSession,
+    *,
+    org: Organization,
+    branch_id: uuid.UUID,
+    payload: PosTicketIngestRequest,
+    auto_deduct_stock: bool,
+    actor_user_id: uuid.UUID | None,
+) -> PosTicketIngestResponse:
+    now = datetime.now(UTC)
+    table_id: uuid.UUID | None = None
+    if payload.table_number:
+        tbl = (
+            await db.execute(
+                select(CafeTable)
+                .where(
+                    CafeTable.branch_id == branch_id,
+                    CafeTable.table_number == payload.table_number.strip(),
+                    CafeTable.is_active.is_(True),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if tbl is not None:
+            table_id = tbl.id
+            if payload.status in ("pending", "preparing", "ready") and tbl.status == "available":
+                tbl.status = "occupied"
+
+    products = list(
+        (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
+    )
+    prod_by_name = {p.name.strip().lower(): p for p in products}
+
+    subtotal = Decimal("0.00")
+    order_items: list[OrderItem] = []
+    matched_product_qty: dict[uuid.UUID, int] = {}
+
+    for line in payload.items:
+        line_total = (line.unit_price * Decimal(line.quantity)).quantize(
+            TWO_DP, rounding=ROUND_HALF_UP
+        )
+        subtotal += line_total
+        matched_prod = prod_by_name.get(line.name.strip().lower())
+        if matched_prod is not None:
+            matched_product_qty[matched_prod.id] = (
+                matched_product_qty.get(matched_prod.id, 0) + line.quantity
+            )
+        order_items.append(
+            OrderItem(
+                organization_id=org.id,
+                product_id=matched_prod.id if matched_prod else None,
+                product_name_snapshot=line.name.strip()[:160],
+                unit_price=line.unit_price.quantize(TWO_DP, rounding=ROUND_HALF_UP),
+                quantity=line.quantity,
+                selected_options=[],
+                line_total=line_total,
+            )
+        )
+
+    tax_rate = org.tax_rate_percent / Decimal("100")
+    tax_amount = (subtotal * tax_rate).quantize(TWO_DP, rounding=ROUND_HALF_UP)
+    total_amount = (subtotal + tax_amount).quantize(TWO_DP, rounding=ROUND_HALF_UP)
+
+    order_num = (
+        payload.external_order_id.strip()[:40]
+        if payload.external_order_id and payload.external_order_id.strip()
+        else f"POS-{now.strftime('%H%M')}-{secrets.token_hex(2).upper()}"
+    )
+
+    order = Order(
+        organization_id=org.id,
+        branch_id=branch_id,
+        table_id=table_id,
+        order_number=order_num,
+        order_mode="dine_in" if table_id else "takeaway",
+        source="pos",
+        status=payload.status,
+        payment_method="cash",
+        payment_status="paid" if payload.status in ("served", "completed") else "unpaid",
+        customer_name=payload.customer_name,
+        subtotal_amount=subtotal,
+        tax_amount=tax_amount,
+        total_amount=total_amount,
+        currency=payload.currency.upper(),
+        tracking_token_hash=hash_token(generate_opaque_token(24)),
+        items=order_items,
+    )
+    db.add(order)
+    await db.flush()
+
+    stock_updated = 0
+    if auto_deduct_stock and matched_product_qty:
+        inv_rows = list(
+            (
+                await db.execute(
+                    select(InventoryItem).where(
+                        InventoryItem.branch_id == branch_id,
+                        InventoryItem.is_active.is_(True),
+                        InventoryItem.linked_product_id.in_(list(matched_product_qty.keys())),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for inv in inv_rows:
+            if inv.linked_product_id is None:
+                continue
+            qty_sold = Decimal(matched_product_qty.get(inv.linked_product_id, 0))
+            if qty_sold <= 0:
+                continue
+            before = inv.current_quantity
+            after = max(Decimal("0.000"), before - qty_sold)
+            inv.current_quantity = after
+            db.add(
+                StockMovement(
+                    organization_id=org.id,
+                    branch_id=branch_id,
+                    inventory_item_id=inv.id,
+                    movement_type="sale_consumption",
+                    quantity_delta=-qty_sold,
+                    quantity_before=before,
+                    quantity_after=after,
+                    unit_cost_snapshot=inv.unit_cost,
+                    reason=f"Synchro POS {order.order_number}",
+                    reference_type="pos_order",
+                    reference_id=order.id,
+                    recorded_by_user_id=actor_user_id,
+                )
+            )
+            stock_updated += 1
+
+    prefs = dict(org.business_preferences) if isinstance(org.business_preferences, dict) else {}
+    existing = prefs.get("pos_connector")
+    cfg = dict(existing) if isinstance(existing, dict) else {}
+    cfg["last_sync_at"] = now.isoformat()
+    prev_cnt = cfg.get("synced_orders_count", 0)
+    cfg["synced_orders_count"] = (prev_cnt if isinstance(prev_cnt, int) else 0) + 1
+    prefs["pos_connector"] = cfg
+    org.business_preferences = prefs
+    await db.flush()
+
+    return PosTicketIngestResponse(
+        order_id=order.id,
+        order_number=order.order_number,
+        status=order.status,
+        items_count=len(order_items),
+        stock_items_updated=stock_updated,
+        total_amount=order.total_amount,
+        currency=order.currency,
+    )
+
+
+async def _resolve_pos_branch_id(db: AsyncSession, org: Organization) -> uuid.UUID:
+    prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
+    raw_cfg = prefs.get("pos_connector")
+    if isinstance(raw_cfg, dict) and isinstance(raw_cfg.get("branch_id"), str):
+        try:
+            return uuid.UUID(raw_cfg["branch_id"])
+        except ValueError:
+            pass
+    br = (
+        await db.execute(
+            select(Branch)
+            .where(Branch.is_active.is_(True))
+            .order_by(Branch.is_primary.desc(), Branch.created_at.asc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if br is None:
+        raise AppError(
+            code="no_active_branch",
+            title="No Active Branch",
+            detail="Create an active branch before syncing POS orders.",
+            status_code=400,
+        )
+    return br.id
+
+
+async def ingest_pos_ticket_authenticated(
+    payload: PosTicketIngestRequest, *, principal: AuthPrincipal
+) -> PosTicketIngestResponse:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="org_not_found",
+                title="Organization Not Found",
+                detail="Active organization could not be loaded.",
+                status_code=404,
+            )
+        branch_id = await _resolve_pos_branch_id(db, org)
+        prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
+        cfg = prefs.get("pos_connector") if isinstance(prefs.get("pos_connector"), dict) else {}
+        auto_deduct = bool(cfg.get("auto_deduct_stock", True))
+        return await _persist_pos_ticket(
+            db,
+            org=org,
+            branch_id=branch_id,
+            payload=payload,
+            auto_deduct_stock=auto_deduct,
+            actor_user_id=principal.user_id,
+        )
+
+
+async def ingest_pos_webhook_ticket(
+    org_slug: str,
+    payload: PosTicketIngestRequest,
+    *,
+    raw_webhook_secret: str | None,
+) -> PosTicketIngestResponse:
+    if not raw_webhook_secret or not raw_webhook_secret.strip():
+        raise UnauthorizedError("Missing X-POS-Webhook-Secret header.")
+
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.public_org_slug', :slug, true)"),
+            {"slug": org_slug.strip().lower()},
+        )
+        org = (
+            await db.execute(
+                select(Organization).where(
+                    Organization.slug == org_slug.strip().lower(),
+                    Organization.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise UnauthorizedError("Invalid organization or POS webhook secret.")
+
+        prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
+        cfg = prefs.get("pos_connector") if isinstance(prefs.get("pos_connector"), dict) else {}
+        stored_hash = cfg.get("webhook_secret_hash")
+        provided_hash = hash_token(raw_webhook_secret.strip())
+        if not isinstance(stored_hash, str) or not secrets.compare_digest(
+            stored_hash, provided_hash
+        ):
+            raise UnauthorizedError("Invalid POS webhook secret.")
+
+        await apply_rls_context(db, organization_id=org.id)
+        branch_id = await _resolve_pos_branch_id(db, org)
+        auto_deduct = bool(cfg.get("auto_deduct_stock", True))
+        return await _persist_pos_ticket(
+            db,
+            org=org,
+            branch_id=branch_id,
+            payload=payload,
+            auto_deduct_stock=auto_deduct,
+            actor_user_id=None,
+        )
+
+
+async def import_pos_orders_csv(
+    csv_bytes: bytes, *, principal: AuthPrincipal
+) -> PosCsvImportResponse:
+    """Import POS/Z-Caisse CSV (order_number,table_number,item_name,quantity,unit_price)."""
+    assert principal.organization_id is not None
+    try:
+        decoded = csv_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise AppError(
+            code="invalid_csv_encoding",
+            title="Invalid CSV Encoding",
+            detail="Please upload a UTF-8 CSV file exported from your POS software.",
+            status_code=400,
+        ) from exc
+
+    reader = csv.DictReader(io.StringIO(decoded))
+    grouped: dict[str, tuple[str | None, list[PosTicketLineItem]]] = {}
+    skipped = 0
+    for idx, row in enumerate(reader, start=1):
+        item_name = (row.get("item_name") or row.get("produit") or row.get("name") or "").strip()
+        if not item_name:
+            skipped += 1
+            continue
+        order_ref = (row.get("order_number") or row.get("ticket") or f"CSV-{idx}").strip()
+        tbl_num = (row.get("table_number") or row.get("table") or "").strip() or None
+        try:
+            qty = max(1, int(float((row.get("quantity") or row.get("qty") or "1").strip())))
+            price_str = (row.get("unit_price") or row.get("prix") or "25.00").replace(",", ".")
+            unit_price = max(Decimal("0.00"), Decimal(price_str.strip()))
+        except (ValueError, InvalidOperation):
+            skipped += 1
+            continue
+        if order_ref not in grouped:
+            grouped[order_ref] = (tbl_num, [])
+        grouped[order_ref][1].append(
+            PosTicketLineItem(name=item_name, quantity=qty, unit_price=unit_price)
+        )
+
+    orders_imported = 0
+    items_imported = 0
+    stock_updated_total = 0
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="org_not_found",
+                title="Organization Not Found",
+                detail="Active organization could not be loaded.",
+                status_code=404,
+            )
+        branch_id = await _resolve_pos_branch_id(db, org)
+        prefs = org.business_preferences if isinstance(org.business_preferences, dict) else {}
+        cfg = prefs.get("pos_connector") if isinstance(prefs.get("pos_connector"), dict) else {}
+        auto_deduct = bool(cfg.get("auto_deduct_stock", True))
+
+        for order_ref, (tbl_num, line_items) in list(grouped.items())[:100]:
+            res = await _persist_pos_ticket(
+                db,
+                org=org,
+                branch_id=branch_id,
+                payload=PosTicketIngestRequest(
+                    external_order_id=order_ref,
+                    table_number=tbl_num,
+                    status="completed",
+                    currency=org.currency,
+                    items=line_items,
+                ),
+                auto_deduct_stock=auto_deduct,
+                actor_user_id=principal.user_id,
+            )
+            orders_imported += 1
+            items_imported += res.items_count
+            stock_updated_total += res.stock_items_updated
+
+    return PosCsvImportResponse(
+        orders_imported=orders_imported,
+        items_imported=items_imported,
+        stock_items_updated=stock_updated_total,
+        skipped_rows=skipped,
+    )

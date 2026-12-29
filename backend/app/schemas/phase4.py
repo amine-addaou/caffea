@@ -358,3 +358,71 @@ class PublicReservationConfirmedResponse(BaseModel):
     status: str
     party_size: int
     reserved_for: datetime
+
+
+# ---------------------------------------------------------------------------
+# Universal POS Connector (Webhook + CSV/Z-Caisse Import + Auto Stock Sync)
+# ---------------------------------------------------------------------------
+
+PosProviderKey = Literal[
+    "loyverse",
+    "square",
+    "sumup",
+    "lightspeed",
+    "zelty",
+    "odoo_pos",
+    "caisse_maroc",
+    "generic_webhook",
+]
+
+
+class PosConnectorConfigureRequest(BaseModel):
+    provider: PosProviderKey = "loyverse"
+    branch_id: uuid.UUID
+    auto_deduct_stock: bool = True
+    rotate_secret: bool = False
+
+
+class PosConnectorStatusResponse(BaseModel):
+    connected: bool
+    provider: PosProviderKey
+    branch_id: uuid.UUID | None = None
+    organization_slug: str
+    webhook_url: str
+    webhook_secret_prefix: str | None = None
+    webhook_secret_once: str | None = None
+    auto_deduct_stock: bool = True
+    last_sync_at: datetime | None = None
+    synced_orders_count: int = 0
+
+
+class PosTicketLineItem(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    quantity: int = Field(default=1, ge=1, le=200)
+    unit_price: Decimal = Field(default=Decimal("25.00"), ge=Decimal("0"))
+
+
+class PosTicketIngestRequest(BaseModel):
+    external_order_id: str | None = Field(default=None, max_length=64)
+    table_number: str | None = Field(default=None, max_length=32)
+    customer_name: str | None = Field(default=None, max_length=120)
+    status: Literal["pending", "preparing", "ready", "served", "completed"] = "preparing"
+    currency: str = Field(default="MAD", min_length=3, max_length=3)
+    items: list[PosTicketLineItem] = Field(min_length=1, max_length=60)
+
+
+class PosTicketIngestResponse(BaseModel):
+    order_id: uuid.UUID
+    order_number: str
+    status: str
+    items_count: int
+    stock_items_updated: int
+    total_amount: Decimal
+    currency: str
+
+
+class PosCsvImportResponse(BaseModel):
+    orders_imported: int
+    items_imported: int
+    stock_items_updated: int
+    skipped_rows: int

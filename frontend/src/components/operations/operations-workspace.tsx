@@ -5,15 +5,22 @@ import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowLeft,
   CalendarClock,
+  Camera,
+  Check,
   CheckCircle2,
   ClipboardList,
   Coffee,
+  Copy,
   ExternalLink,
+  PlugZap,
   Plus,
+  Printer,
   QrCode,
+  Sparkles,
   Upload,
   UtensilsCrossed,
 } from "lucide-react";
+import { TableQrPrintModal } from "@/components/vision/vision-edge-tools";
 import { Link } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -30,6 +37,7 @@ import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
+  configurePosConnector,
   createCategory,
   createProduct,
   createQrCode,
@@ -40,11 +48,14 @@ import {
   fetchCategories,
   fetchCurrentOrganization,
   fetchOrders,
+  fetchPosConnectorStatus,
   fetchProducts,
   fetchQrCodes,
   fetchReservations,
   fetchTables,
+  importPosOrdersCsv,
   importProductsCsv,
+  sendTestPosTicket,
   toggleProductAvailability,
   toggleQrCodeActive,
   updateOrderStatus,
@@ -56,6 +67,8 @@ import {
   type CsvImportReport,
   type OrderData,
   type OrganizationData,
+  type PosConnectorStatusData,
+  type PosProviderKey,
   type ProductData,
   type QRCodeData,
   type ReservationData,
@@ -64,7 +77,18 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type OpsTab = "catalogue" | "orders" | "tablesQr" | "reservations";
+type OpsTab = "catalogue" | "orders" | "tablesQr" | "reservations" | "pos";
+
+const POS_PROVIDERS: ReadonlyArray<{ key: PosProviderKey; label: string; hint: string }> = [
+  { key: "loyverse", label: "Loyverse POS", hint: "Webhook natif & export CSV" },
+  { key: "square", label: "Square POS", hint: "Webhook temps réel" },
+  { key: "sumup", label: "SumUp Caisse", hint: "Webhook / Zapier / CSV" },
+  { key: "lightspeed", label: "Lightspeed", hint: "Webhook REST" },
+  { key: "zelty", label: "Zelty / Tiller", hint: "Webhook temps réel" },
+  { key: "odoo_pos", label: "Odoo POS", hint: "Webhook JSON / CSV" },
+  { key: "caisse_maroc", label: "Caisse Maroc (Ciel/EBP/Sage)", hint: "Import Z-Caisse CSV 1-clic" },
+  { key: "generic_webhook", label: "Autre logiciel POS", hint: "Webhook JSON universel" },
+];
 
 const TABLE_STATUSES: TableStatus[] = [
   "available",
@@ -99,7 +123,8 @@ export function OperationsWorkspace() {
       param === "catalogue" ||
       param === "orders" ||
       param === "tablesQr" ||
-      param === "reservations"
+      param === "reservations" ||
+      param === "pos"
     ) {
       void Promise.resolve().then(() => setTab(param));
     }
@@ -114,6 +139,16 @@ export function OperationsWorkspace() {
   const [qrCodes, setQrCodes] = React.useState<QRCodeData[]>([]);
   const [orders, setOrders] = React.useState<OrderData[]>([]);
   const [reservations, setReservations] = React.useState<ReservationData[]>([]);
+  const [posStatus, setPosStatus] = React.useState<PosConnectorStatusData | null>(null);
+  const [posProvider, setPosProvider] = React.useState<PosProviderKey>("loyverse");
+  const [posAutoDeduct, setPosAutoDeduct] = React.useState(true);
+  const [posSecretOnce, setPosSecretOnce] = React.useState<string | null>(null);
+  const [copiedPosField, setCopiedPosField] = React.useState<string | null>(null);
+  const [tableQrPrint, setTableQrPrint] = React.useState<{
+    tableNumber: string;
+    zone: string;
+    menuPath: string;
+  } | null>(null);
 
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
@@ -152,7 +187,7 @@ export function OperationsWorkspace() {
         if (!me.active_organization_id) return;
 
         const perms = new Set(me.permissions);
-        const [orgData, brList, catList, prodList, tblList, qrList, ordList, resList] =
+        const [orgData, brList, catList, prodList, tblList, qrList, ordList, resList, posRes] =
           await Promise.all([
             fetchCurrentOrganization(controller.signal),
             perms.has("branches.read") ? fetchBranches(controller.signal) : Promise.resolve([]),
@@ -164,6 +199,9 @@ export function OperationsWorkspace() {
             perms.has("reservations.manage")
               ? fetchReservations(controller.signal)
               : Promise.resolve([]),
+            perms.has("orders.manage")
+              ? fetchPosConnectorStatus(controller.signal).catch(() => null)
+              : Promise.resolve(null),
           ]);
         if (!active) return;
         setOrg(orgData);
@@ -174,6 +212,11 @@ export function OperationsWorkspace() {
         setQrCodes(qrList);
         setOrders(ordList);
         setReservations(resList);
+        if (posRes) {
+          setPosStatus(posRes);
+          setPosProvider(posRes.provider);
+          setPosAutoDeduct(posRes.auto_deduct_stock);
+        }
       } catch {
         if (active) setAuthMe(null);
       }
@@ -305,6 +348,23 @@ export function OperationsWorkspace() {
                   {t("tabs.reservations")} ({reservations.length})
                 </span>
               </Button>
+              <Button
+                size="sm"
+                variant={tab === "pos" ? "primary" : "ghost"}
+                onClick={() => setTab("pos")}
+              >
+                <PlugZap className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  Connecteur POS {posStatus?.connected ? "· Actif" : ""}
+                </span>
+              </Button>
+              <Link
+                href="/vision"
+                className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+              >
+                <Camera className="h-4 w-4" aria-hidden="true" />
+                <span>Caméras &amp; Salle en direct</span>
+              </Link>
             </div>
 
             {/* TAB 1: CATALOGUE & CSV */}
@@ -711,24 +771,47 @@ export function OperationsWorkspace() {
                             {tb.status}
                           </Badge>
                         </div>
-                        <div className="flex flex-wrap gap-1">
-                          {TABLE_STATUSES.map((st) => (
-                            <button
-                              key={st}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap gap-1">
+                            {TABLE_STATUSES.map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() =>
+                                  void runAction(() => updateTableStatus(tb.id, st).then(() => {}))
+                                }
+                                className={cn(
+                                  "rounded-full px-2.5 py-0.5 text-[11px] font-medium cursor-pointer",
+                                  tb.status === st
+                                    ? "bg-primary text-primary-foreground"
+                                    : "border border-border text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+                          {org ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
                               type="button"
-                              onClick={() =>
-                                void runAction(() => updateTableStatus(tb.id, st).then(() => {}))
-                              }
-                              className={cn(
-                                "rounded-full px-2.5 py-0.5 text-[11px] font-medium cursor-pointer",
-                                tb.status === st
-                                  ? "bg-primary text-primary-foreground"
-                                  : "border border-border text-muted-foreground hover:text-foreground"
-                              )}
+                              onClick={() => {
+                                const linkedQr = qrCodes.find((q) => q.table_id === tb.id);
+                                const path = linkedQr
+                                  ? `/${locale}/menu/${org.slug}?table=${encodeURIComponent(linkedQr.public_code)}`
+                                  : `/${locale}/menu/${org.slug}?table=${encodeURIComponent(tb.table_number)}`;
+                                setTableQrPrint({
+                                  tableNumber: tb.table_number,
+                                  zone: tb.zone,
+                                  menuPath: path,
+                                });
+                              }}
                             >
-                              {st}
-                            </button>
-                          ))}
+                              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Imprimer QR</span>
+                            </Button>
+                          ) : null}
                         </div>
                       </Card>
                     ))}
@@ -887,9 +970,294 @@ export function OperationsWorkspace() {
                 </div>
               </div>
             ) : null}
+            {/* TAB 5: UNIVERSAL POS CONNECTOR */}
+            {tab === "pos" ? (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <Card className="lg:col-span-7">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <PlugZap className="h-5 w-5 text-primary" aria-hidden="true" />
+                      <span>Connecteur POS Universel (Temps réel + Z-Caisse CSV)</span>
+                    </CardTitle>
+                    <CardDescription>
+                      Reliez votre logiciel de caisse actuel à CAFFÉA en 2 minutes : chaque ticket
+                      encaissé met automatiquement à jour vos commandes, déduit votre stock et
+                      calibre vos caméras IA.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-5">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      {POS_PROVIDERS.map((p) => (
+                        <button
+                          key={p.key}
+                          type="button"
+                          onClick={() => setPosProvider(p.key)}
+                          className={cn(
+                            "rounded-xl border p-3 text-start text-xs transition-all cursor-pointer",
+                            posProvider === p.key
+                              ? "border-primary bg-primary/10 font-semibold text-foreground ring-1 ring-primary/40"
+                              : "border-border bg-background text-muted-foreground hover:border-brass/60"
+                          )}
+                        >
+                          <p className="font-semibold text-foreground">{p.label}</p>
+                          <p className="mt-0.5 text-[10px] text-muted-foreground">{p.hint}</p>
+                        </button>
+                      ))}
+                    </div>
+
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sage/35 bg-sage/8 p-3 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={posAutoDeduct}
+                        onChange={(e) => setPosAutoDeduct(e.target.checked)}
+                        className="mt-0.5 rounded border-border"
+                      />
+                      <span>
+                        <strong className="text-foreground">
+                          Déduction automatique du stock &amp; calibration IA Caméra
+                        </strong>{" "}
+                        — chaque ticket POS reçu met à jour vos quantités dans Stock et vérifie la
+                        précision des caméras comptoir.
+                      </span>
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Button
+                        variant="gold"
+                        type="button"
+                        onClick={() => {
+                          if (!primaryBranchId) return;
+                          void runAction(async () => {
+                            const res = await configurePosConnector({
+                              provider: posProvider,
+                              branch_id: primaryBranchId,
+                              auto_deduct_stock: posAutoDeduct,
+                              rotate_secret: !posStatus?.connected,
+                            });
+                            setPosStatus(res);
+                            if (res.webhook_secret_once) {
+                              setPosSecretOnce(res.webhook_secret_once);
+                            }
+                          }, "Connecteur POS configuré avec succès !");
+                        }}
+                      >
+                        <PlugZap className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {posStatus?.connected
+                            ? "Enregistrer la configuration POS"
+                            : "Activer le Connecteur POS"}
+                        </span>
+                      </Button>
+
+                      {posStatus?.connected ? (
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          onClick={() => {
+                            if (!primaryBranchId) return;
+                            void runAction(async () => {
+                              const res = await configurePosConnector({
+                                provider: posProvider,
+                                branch_id: primaryBranchId,
+                                auto_deduct_stock: posAutoDeduct,
+                                rotate_secret: true,
+                              });
+                              setPosStatus(res);
+                              if (res.webhook_secret_once) {
+                                setPosSecretOnce(res.webhook_secret_once);
+                              }
+                            }, "Nouvelle clé Webhook POS générée.");
+                          }}
+                        >
+                          Régénérer la clé secrète
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    {posStatus ? (
+                      <div className="space-y-3 rounded-2xl border border-border bg-muted/25 p-4 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground">
+                            URL Webhook Temps Réel (à coller dans votre POS / Zapier / Make)
+                          </span>
+                          <Badge variant={posStatus.connected ? "sage" : "brass"}>
+                            {posStatus.connected
+                              ? `Actif · ${posStatus.synced_orders_count} tickets synchronisés`
+                              : "Non activé"}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px]">
+                            {posStatus.webhook_url}
+                          </code>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(posStatus.webhook_url);
+                              setCopiedPosField("url");
+                              window.setTimeout(() => setCopiedPosField(null), 2000);
+                            }}
+                          >
+                            {copiedPosField === "url" ? (
+                              <Check className="h-3.5 w-3.5 text-sage" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </div>
+
+                        {posSecretOnce ? (
+                          <div className="space-y-1.5 rounded-xl border border-sage/50 bg-sage/10 p-3">
+                            <p className="font-semibold text-sage">
+                              Clé secrète POS (Header <code>X-POS-Webhook-Secret</code> — affichée
+                              une seule fois) :
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
+                                {posSecretOnce}
+                              </code>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(posSecretOnce);
+                                  setCopiedPosField("secret");
+                                  window.setTimeout(() => setCopiedPosField(null), 2000);
+                                }}
+                              >
+                                {copiedPosField === "secret" ? (
+                                  <Check className="h-3.5 w-3.5 text-sage" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : posStatus.webhook_secret_prefix ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            Clé active :{" "}
+                            <code className="font-mono">{posStatus.webhook_secret_prefix}…</code>
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+
+                <div className="lg:col-span-5 space-y-5">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        Import Rapide Z-Caisse / CSV (Toutes caisses)
+                      </CardTitle>
+                      <CardDescription>
+                        Votre logiciel de caisse n&apos;a pas de webhook ? Exportez simplement vos
+                        ventes en CSV (<code>order_number,table_number,item_name,quantity,unit_price</code>)
+                        et importez-les ici en 1 clic.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-brass/55 bg-background/80 p-5 text-center text-xs hover:bg-muted/30">
+                        <Upload className="h-5 w-5 text-primary" aria-hidden="true" />
+                        <span className="font-medium text-foreground">
+                          Choisir un fichier CSV de caisse (.csv)
+                        </span>
+                        <input
+                          type="file"
+                          accept=".csv,text/csv"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            void runAction(async () => {
+                              const r = await importPosOrdersCsv(f);
+                              setMsg(
+                                `Import POS réussi : ${r.orders_imported} tickets (${r.items_imported} articles), ${r.stock_items_updated} stocks mis à jour !`
+                              );
+                            });
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+                        <span>Tester la liaison POS → Stock → Caméras</span>
+                      </CardTitle>
+                      <CardDescription>
+                        Envoyez un ticket test réaliste pour vérifier immédiatement la
+                        synchronisation dans Commandes, Stock et Caméras IA.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <Button
+                        variant="primary"
+                        type="button"
+                        className="w-full"
+                        onClick={() =>
+                          void runAction(async () => {
+                            const firstTbl = tables[0]?.table_number ?? null;
+                            const firstProd = products[0];
+                            const res = await sendTestPosTicket({
+                              table_number: firstTbl,
+                              customer_name: "Client Comptoir (Test POS)",
+                              status: "preparing",
+                              currency: org?.currency ?? "MAD",
+                              items: [
+                                {
+                                  name: firstProd?.name ?? "Espresso Spécialité",
+                                  quantity: 2,
+                                  unit_price: firstProd ? String(firstProd.price) : "22.00",
+                                },
+                              ],
+                            });
+                            setMsg(
+                              `Ticket POS ${res.order_number} synchronisé (${res.total_amount} ${res.currency}) ! Stock mis à jour : ${res.stock_items_updated}.`
+                            );
+                          })
+                        }
+                      >
+                        <PlugZap className="h-4 w-4" aria-hidden="true" />
+                        <span>Envoyer un ticket POS test en direct</span>
+                      </Button>
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Link
+                          href="/inventory"
+                          className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+                        >
+                          Voir le Stock
+                        </Link>
+                        <Link
+                          href="/vision"
+                          className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+                        >
+                          Voir Calibration IA Caméras
+                        </Link>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+            ) : null}
           </>
         )}
       </main>
+      <TableQrPrintModal
+        open={Boolean(tableQrPrint)}
+        onClose={() => setTableQrPrint(null)}
+        cafeName={org?.name ?? "Votre Café CAFFÉA"}
+        tableNumber={tableQrPrint?.tableNumber ?? ""}
+        zone={tableQrPrint?.zone ?? ""}
+        menuPath={tableQrPrint?.menuPath ?? ""}
+      />
     </div>
   );
 }

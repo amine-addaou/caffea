@@ -30,6 +30,7 @@ from app.schemas.phase11 import (
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
     VisionAlertReviewResponse,
+    VisionAiCalibrationStatus,
     VisionEventResponse,
     VisionLiveOperationsResponse,
     VisionOverviewResponse,
@@ -81,6 +82,17 @@ async def dispatch_delay_alert(
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> DelayAlertDispatchResponse:
     return await svc.dispatch_delay_alert(payload, principal=principal)
+
+
+@router.post(
+    "/ai-calibration/reconcile",
+    response_model=VisionAiCalibrationStatus,
+)
+async def reconcile_vision_ai_calibration(
+    branch_id: uuid.UUID | None = Query(default=None),
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> VisionAiCalibrationStatus:
+    return await svc.reconcile_vision_ai_calibration(principal, branch_id=branch_id)
 
 
 @router.get("/cameras", response_model=list[CameraResponse])

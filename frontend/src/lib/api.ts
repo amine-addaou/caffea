@@ -2788,6 +2788,17 @@ export interface LiveOperationalAlertData {
   target_server_phone: string | null;
 }
 
+export interface VisionAiCalibrationStatusData {
+  camera_detections_today: number;
+  pos_orders_today: number;
+  camera_vs_pos_accuracy_pct: number;
+  drift_pct: number;
+  calibration_factor: number;
+  calibration_status: "calibrated" | "drift_detected" | "learning_needed";
+  last_reconciled_at: string | null;
+  recommendation_fr: string;
+}
+
 export interface VisionLiveOperationsData {
   generated_at: string;
   organization_slug: string;
@@ -2802,6 +2813,7 @@ export interface VisionLiveOperationsData {
   staff_late_count: number;
   low_stock_count: number;
   orders_served_today: number;
+  ai_calibration: VisionAiCalibrationStatusData;
   tables_live: LiveTableStatusData[];
   counter_orders_live: LiveCounterOrderData[];
   stock_consumption_live: LiveStockConsumptionData[];
@@ -2853,6 +2865,90 @@ export const dispatchVisionDelayAlert = (payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export const reconcileVisionAiCalibration = (branchId?: string) => {
+  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+  return apiRequest<VisionAiCalibrationStatusData>(`/vision/ai-calibration/reconcile${qs}`, {
+    method: "POST",
+  });
+};
+
+// Universal POS Connector API
+export type PosProviderKey =
+  | "loyverse"
+  | "square"
+  | "sumup"
+  | "lightspeed"
+  | "zelty"
+  | "odoo_pos"
+  | "caisse_maroc"
+  | "generic_webhook";
+
+export interface PosConnectorStatusData {
+  connected: boolean;
+  provider: PosProviderKey;
+  branch_id: string | null;
+  organization_slug: string;
+  webhook_url: string;
+  webhook_secret_prefix: string | null;
+  webhook_secret_once: string | null;
+  auto_deduct_stock: boolean;
+  last_sync_at: string | null;
+  synced_orders_count: number;
+}
+
+export interface PosTicketIngestData {
+  order_id: string;
+  order_number: string;
+  status: string;
+  items_count: number;
+  stock_items_updated: number;
+  total_amount: string;
+  currency: string;
+}
+
+export interface PosCsvImportData {
+  orders_imported: number;
+  items_imported: number;
+  stock_items_updated: number;
+  skipped_rows: number;
+}
+
+export const fetchPosConnectorStatus = (signal?: AbortSignal) =>
+  apiRequest<PosConnectorStatusData>("/operations/pos-connector", { signal });
+
+export const configurePosConnector = (payload: {
+  provider: PosProviderKey;
+  branch_id: string;
+  auto_deduct_stock?: boolean;
+  rotate_secret?: boolean;
+}) =>
+  apiRequest<PosConnectorStatusData>("/operations/pos-connector/configure", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const sendTestPosTicket = (payload: {
+  external_order_id?: string | null;
+  table_number?: string | null;
+  customer_name?: string | null;
+  status?: "pending" | "preparing" | "ready" | "served" | "completed";
+  currency?: string;
+  items: Array<{ name: string; quantity: number; unit_price: string }>;
+}) =>
+  apiRequest<PosTicketIngestData>("/operations/pos-connector/test-ticket", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const importPosOrdersCsv = (file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return apiRequest<PosCsvImportData>("/operations/pos-connector/import-csv", {
+    method: "POST",
+    body: form,
+  });
+};
 
 export const decideVisionReview = (
   reviewId: string,

@@ -479,6 +479,17 @@ class LiveOperationalAlertItem(BaseModel):
     target_server_phone: str | None = None
 
 
+class VisionAiCalibrationStatus(BaseModel):
+    camera_detections_today: int
+    pos_orders_today: int
+    camera_vs_pos_accuracy_pct: int
+    drift_pct: float
+    calibration_factor: float
+    calibration_status: Literal["calibrated", "drift_detected", "learning_needed"]
+    last_reconciled_at: datetime | None = None
+    recommendation_fr: str
+
+
 class VisionLiveOperationsResponse(BaseModel):
     generated_at: datetime
     organization_slug: str
@@ -493,6 +504,7 @@ class VisionLiveOperationsResponse(BaseModel):
     staff_late_count: int
     low_stock_count: int
     orders_served_today: int
+    ai_calibration: VisionAiCalibrationStatus
     tables_live: list[LiveTableStatusItem]
     counter_orders_live: list[LiveCounterOrderItem]
     stock_consumption_live: list[LiveStockConsumptionItem]
