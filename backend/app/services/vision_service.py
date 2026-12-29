@@ -15,6 +15,7 @@ import ipaddress
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import status
@@ -1568,7 +1569,7 @@ async def get_vision_live_operations(
             att = att_by_shift.get(s.id) or att_by_emp.get(s.employee_profile_id)
 
             late_min = 0
-            p_status: str = "upcoming"
+            p_status: Literal["on_time", "late", "not_clocked_in", "upcoming"] = "upcoming"
             if att is not None:
                 cin = (
                     att.clock_in_at
@@ -1607,7 +1608,7 @@ async def get_vision_live_operations(
                     scheduled_start=s.start_time.strftime("%H:%M"),
                     scheduled_end=s.end_time.strftime("%H:%M"),
                     clock_in_at=att.clock_in_at if att else None,
-                    punctuality_status=p_status,  # type: ignore[arg-type]
+                    punctuality_status=p_status,
                     late_minutes=late_min,
                 )
             )
