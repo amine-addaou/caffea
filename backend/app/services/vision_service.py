@@ -1502,7 +1502,7 @@ def _compute_ai_calibration_status(
     diff = adjusted_cam - pos_orders_today
     drift_pct = round((diff / max(1, pos_orders_today)) * 100.0, 1)
     abs_drift = abs(drift_pct)
-    accuracy = max(0, min(100, int(round(100.0 - min(100.0, abs_drift)))))
+    accuracy = max(0, min(100, round(100.0 - min(100.0, abs_drift))))
 
     if abs_drift >= 15.0:
         status_val: Literal["calibrated", "drift_detected", "learning_needed"] = "drift_detected"
