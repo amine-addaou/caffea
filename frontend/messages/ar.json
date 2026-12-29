@@ -208,10 +208,22 @@
     },
     "securityShortcut": "إدارة ملفي الشخصي، فروعي والحماية الثنائية",
     "kpis": {
-      "revenue": { "label": "المبيعات (7 أيام)", "badge": "مباشر" },
-      "orders": { "label": "الطلبات (7 أيام)", "badge": "مباشر" },
-      "basket": { "label": "متوسط السلة", "badge": "مباشر" },
-      "margin": { "label": "الهامش المقدر", "badge": "تقديري" }
+      "revenue": {
+        "label": "المبيعات (7 أيام)",
+        "badge": "مباشر"
+      },
+      "orders": {
+        "label": "الطلبات (7 أيام)",
+        "badge": "مباشر"
+      },
+      "basket": {
+        "label": "متوسط السلة",
+        "badge": "مباشر"
+      },
+      "margin": {
+        "label": "الهامش المقدر",
+        "badge": "تقديري"
+      }
     },
     "chart": {
       "title": "تطور مبيعاتك",
@@ -512,7 +524,29 @@
       "submitOrder": "إرسال الطلب",
       "trackingTitle": "متابعة حالة الطلب",
       "bookTable": "حجز طاولة"
-    }
+    },
+    "tabPos": "ربط الكاشير POS",
+    "tabPosActive": "نشط",
+    "liveCamerasLink": "الكاميرات والقاعة مباشرة",
+    "printQr": "طباعة QR",
+    "posTitle": "موصل POS الشامل (فوري + استيراد CSV)",
+    "posSubtitle": "اربط برنامج الكاشير الحالي بمنصة CAFFÉA في دقيقتين: كل فاتورة تحدث الطلبات، تخصم المخزون وتعاير الكاميرات تلقائياً.",
+    "posAutoDeduct": "خصم تلقائي للمخزون ومعايرة كاميرا الذكاء الاصطناعي",
+    "posSave": "حفظ إعدادات POS",
+    "posActivate": "تفعيل موصل POS",
+    "posRotate": "توليد مفتاح سري جديد",
+    "posWebhookLabel": "رابط Webhook الفوري (لإضافته في POS / Zapier / Make)",
+    "posCsvTitle": "استيراد سريع لملف CSV (جميع الكاشيرات)",
+    "posCsvBtn": "اختر ملف CSV من الكاشير (.csv)",
+    "posTestTitle": "اختبار الربط POS ← المخزون ← الكاميرات",
+    "posTestBtn": "إرسال تذكرة POS تجريبية مباشرة",
+    "posViewStock": "عرض المخزون",
+    "posViewVision": "عرض معايرة الكاميرات",
+    "addCategory": "إضافة تصنيف",
+    "addProduct": "إضافة منتج",
+    "createTable": "إنشاء طاولة",
+    "generateQr": "إنشاء رمز QR",
+    "newReservation": "حجز جديد / قائمة انتظار"
   },
   "inventory": {
     "eyebrow": "المخزون والموردون والمشتريات",
@@ -559,7 +593,24 @@
       "acceptInvite": "تفعيل دعوة المورد",
       "confirmPo": "تأكيد الطلب",
       "submitInvoice": "إرسال فاتورة"
-    }
+    },
+    "syncBadge": "المخزون ↔ POS ↔ كاميرا الذكاء الاصطناعي",
+    "coherence": "تطابق",
+    "ordersToday": "طلبات POS/QR اليوم",
+    "camPassages": "حركات الكاميرا",
+    "reconcileAi": "ضبط ومعايرة ذكاء الكاميرا",
+    "reconcilingAi": "جاري الضبط...",
+    "posConnector": "موصل POS",
+    "camerasAi": "كاميرات الذكاء الاصطناعي",
+    "branchInventory": "مخزون الفروع",
+    "addItemTitle": "إضافة مادة للمخزون",
+    "addItemBtn": "إضافة المادة",
+    "storagePlaceholder": "المنطقة / المكان (مثلاً: الكاونتر، المخزن)",
+    "packsPlaceholder": "عدد العبوات / إعادة الطلب",
+    "linkedProductLabel": "المنتج المرتبط بالقائمة (خصم تلقائي من POS)",
+    "noLinkedProduct": "بدون منتج مرتبط (تقدير ذكي)",
+    "unusualChanges": "تغييرات غير معتادة (7 أيام)",
+    "dashboardLink": "لوحة التحكم"
   },
   "workforceEquipment": {
     "eyebrow": "الفرق وصيانة المعدات",
@@ -574,7 +625,12 @@
     "clockIn": "تسجيل الدخول",
     "clockOut": "تسجيل الخروج",
     "acknowledge": "تأكيد الاستلام",
-    "maintenanceDue": "صيانة مستحقة"
+    "maintenanceDue": "صيانة مستحقة",
+    "shiftZoneLabel": "المنطقة المكلف بها (مثلاً: القاعة الرئيسية، التراس، الكاونتر)",
+    "shiftReplacementLabel": "البديل المبرمج (اختياري)",
+    "noReplacement": "بدون بديل معين",
+    "liveCamerasLink": "عرض الانضباط والمناطق مباشرة",
+    "dashboardLink": "لوحة التحكم"
   },
   "analytics": {
     "eyebrow": "التقارير والأرباح",
@@ -642,7 +698,59 @@
     "activateCamera": "تفعيل المتابعة",
     "pauseCamera": "إيقاف مؤقت",
     "rotateToken": "تجديد مفتاح الكاميرا",
-    "submitReview": "حفظ قرار المراجعة"
+    "submitReview": "حفظ قرار المراجعة",
+    "backDashboard": "لوحة التحكم",
+    "resetZero": "تصفير العداد",
+    "view24h": "عرض 24 ساعة",
+    "cndpPoster": "ملصق CNDP (FR/AR)",
+    "heroTitle": "قيادة القاعة والكاميرات",
+    "heroSubtitle": "راقب قاعة المقهى، طاولات QR، الحجوزات، طلبات الكاونتر، المخزون وانضباط الفريق في شاشة واحدة.",
+    "badgeLaw": "متوافق مع القانون 09-08 · بدون تعرف على الوجوه",
+    "badgeSync": "متزامن مع POS، طاولات QR، المخزون والفريق",
+    "addCamera": "إضافة كاميرا",
+    "closeAdd": "إغلاق النموذج",
+    "legalPoster": "الملصق القانوني",
+    "kpiActiveCameras": "الكاميرات النشطة",
+    "kpiClients24h": "الزبناء المحصون (24س)",
+    "kpiOccupancy": "الإشغال والانتظار",
+    "kpiTillReviews": "مراجعات الصندوق",
+    "anonymous": "مجهول الهوية",
+    "waiting": "قيد الانتظار",
+    "humanReview": "مراجعة بشرية",
+    "tabCameras": "الكاميرات والمباشر",
+    "tabTables": "الطاولات، QR والحجوزات",
+    "tabCounter": "الكاونتر وطلبات POS",
+    "tabStock": "المخزون والاستهلاك الذكي",
+    "tabStaff": "الفريق والانضباط",
+    "tabTraffic": "منحنى الإقبال",
+    "tabReviews": "مراقبة الصندوق",
+    "calibrateAi": "معايرة بالذكاء الاصطناعي",
+    "calibratingAi": "جاري المعايرة...",
+    "reconcileAi": "ضبط ومعايرة ذكاء الكاميرا",
+    "reconcilingAi": "جاري الضبط...",
+    "connectPos": "ربط نظام الكاشير POS",
+    "manageInventory": "إدارة المواد، العبوات والصور",
+    "printQr": "طباعة QR",
+    "alertServer": "تنبيه النادل",
+    "sending": "جاري الإرسال...",
+    "stockCardTitle": "المخزون والاستهلاك المقدر بالذكاء الاصطناعي (الكاونتر + POS)",
+    "stockCurrent": "المخزون الحالي",
+    "stockConsumedToday": "المستهلك اليوم",
+    "packsApprox": "عبوات",
+    "autonomyApprox": "المدة المتبقية",
+    "minThreshold": "الحد الأدنى",
+    "tablesTitle": "الطاولات، رموز QR، الحجوزات وتأخر الخدمة",
+    "tablesFree": "طاولات شاغرة",
+    "tablesOccupied": "طاولات مشغولة",
+    "tablesReserved": "طاولات محجوزة",
+    "tablesWithQr": "طاولات برمز QR نشط",
+    "serverZone": "نادل المنطقة",
+    "backupServer": "البديل",
+    "staffTitle": "فريق اليوم والانضباط",
+    "counterTitle": "طلبات POS و QR النشطة بالكاونتر",
+    "deleteCam": "حذف",
+    "phoneQrBtn": "رمز QR للهاتف",
+    "aiAccuracyBadge": "دقة كاميرا الذكاء الاصطناعي مقابل POS"
   },
   "billing": {
     "eyebrow": "الاشتراك والفواتير",
@@ -664,10 +772,22 @@
     "currencyLabel": "عملة المحاكاة",
     "profileLabel": "النموذج المختار",
     "profiles": {
-      "neighborhood": { "name": "مقهى يومي سريع", "hint": "حركة يومية عالية · فرع واحد" },
-      "specialty": { "name": "مقهى قهوة مختصة", "hint": "باريستا وحلويات · فرع واحد" },
-      "bistro": { "name": "مقهى ومطعم وتراس", "hint": "مطبخ، قاعة وحجوزات" },
-      "chain": { "name": "سلسلة فروع متعددة", "hint": "3 فروع وإدارة مركزية" }
+      "neighborhood": {
+        "name": "مقهى يومي سريع",
+        "hint": "حركة يومية عالية · فرع واحد"
+      },
+      "specialty": {
+        "name": "مقهى قهوة مختصة",
+        "hint": "باريستا وحلويات · فرع واحد"
+      },
+      "bistro": {
+        "name": "مقهى ومطعم وتراس",
+        "hint": "مطبخ، قاعة وحجوزات"
+      },
+      "chain": {
+        "name": "سلسلة فروع متعددة",
+        "hint": "3 فروع وإدارة مركزية"
+      }
     },
     "tabsAria": "أقسام إعدادات المحاكي",
     "tabs": {

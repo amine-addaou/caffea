@@ -1135,6 +1135,8 @@ export const createInventoryItem = (payload: {
   reorder_quantity?: string;
   unit_cost: string;
   expiration_date?: string | null;
+  storage_location?: string | null;
+  linked_product_id?: string | null;
   preferred_supplier_id?: string | null;
 }) =>
   apiRequest<InventoryItemData>("/inventory/items", {

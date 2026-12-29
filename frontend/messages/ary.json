@@ -208,10 +208,22 @@
     },
     "securityShortcut": "عدّل البروفيل ديالي، الفروع والحماية الثنائية",
     "kpis": {
-      "revenue": { "label": "المدخول (7 أيام)", "badge": "مباشر" },
-      "orders": { "label": "الطلبيات (7 أيام)", "badge": "مباشر" },
-      "basket": { "label": "معدل الطلبية", "badge": "مباشر" },
-      "margin": { "label": "الربح المقدر", "badge": "تقديري" }
+      "revenue": {
+        "label": "المدخول (7 أيام)",
+        "badge": "مباشر"
+      },
+      "orders": {
+        "label": "الطلبيات (7 أيام)",
+        "badge": "مباشر"
+      },
+      "basket": {
+        "label": "معدل الطلبية",
+        "badge": "مباشر"
+      },
+      "margin": {
+        "label": "الربح المقدر",
+        "badge": "تقديري"
+      }
     },
     "chart": {
       "title": "تطور المبيعات ديالك",
@@ -512,7 +524,29 @@
       "submitOrder": "صيفط الطلبية",
       "trackingTitle": "تتبع الطلبية مباشر",
       "bookTable": "احجز طابلة"
-    }
+    },
+    "tabPos": "ربط الكيس POS",
+    "tabPosActive": "خدام",
+    "liveCamerasLink": "الكاميرات والصالة مباشر",
+    "printQr": "طبع QR",
+    "posTitle": "ربط الكيس POS (مباشر + ملف CSV)",
+    "posSubtitle": "ربط لوجيسيال الكيس ديالك مع CAFFÉA فجوج دقايق: كل تيكي كيتسجل فالكوموند، كينقص من السطوك وكيضبط الكاميرات.",
+    "posAutoDeduct": "نقصان أوتوماتيكي من السطوك وضبط كاميرا IA",
+    "posSave": "حفظ إعدادات POS",
+    "posActivate": "فعّل ربط POS",
+    "posRotate": "بدّل الساروت السري",
+    "posWebhookLabel": "رابط Webhook المباشر (لصقو فـ POS / Zapier / Make)",
+    "posCsvTitle": "جيب ملف CSV ديال الكيس (جميع الكيسات)",
+    "posCsvBtn": "ختار ملف CSV ديال الكيس (.csv)",
+    "posTestTitle": "جرّب الربط POS ← السطوك ← الكاميرات",
+    "posTestBtn": "صيفط تيكي POS تجريبي دابا",
+    "posViewStock": "شوف السطوك",
+    "posViewVision": "شوف ضبط كاميرات IA",
+    "addCategory": "زيد صنف",
+    "addProduct": "زيد منتج",
+    "createTable": "زيد طابلة",
+    "generateQr": "صاوب كود QR",
+    "newReservation": "حجز جديد / لائحة الانتظار"
   },
   "inventory": {
     "eyebrow": "السطوك، الفورنيسورات والتقدية",
@@ -559,7 +593,24 @@
       "acceptInvite": "فعّل دعوة الفورنيسور",
       "confirmPo": "أكّد الطلبية",
       "submitInvoice": "صيفط الفاكتورة"
-    }
+    },
+    "syncBadge": "السطوك ↔ POS ↔ كاميرا IA",
+    "coherence": "تطابق",
+    "ordersToday": "كوموندات POS/QR اليوم",
+    "camPassages": "مرور الكاميرا",
+    "reconcileAi": "عدّل وعاير ذكاء الكاميرا",
+    "reconcilingAi": "كيعدّل...",
+    "posConnector": "ربط POS",
+    "camerasAi": "كاميرات IA",
+    "branchInventory": "سطوك المحلات",
+    "addItemTitle": "زيد سلعة للسطوك",
+    "addItemBtn": "زيد للسطوك",
+    "storagePlaceholder": "البلاصة (مثلاً: الكونتوار، السطوك)",
+    "packsPlaceholder": "عدد الباكيات / إعادة الطلب",
+    "linkedProductLabel": "المنتج المربوط فالمونو (نقصان أوتوماتيكي)",
+    "noLinkedProduct": "بلا منتج مربوط (تقدير IA)",
+    "unusualChanges": "تغييرات غير عادية (7 أيام)",
+    "dashboardLink": "لوحة التحكم"
   },
   "workforceEquipment": {
     "eyebrow": "تنظيم الخدامة وصيانة الماكينات",
@@ -574,7 +625,12 @@
     "clockIn": "تسجيل الدخول",
     "clockOut": "تسجيل الخروج",
     "acknowledge": "تأكيد تسليم النوبة",
-    "maintenanceDue": "وقت الصيانة"
+    "maintenanceDue": "وقت الصيانة",
+    "shiftZoneLabel": "البلاصة لي مكلف بيها (مثلاً: الصالة، الطيراس، الكونتوار)",
+    "shiftReplacementLabel": "شكون كيعوضو (اختياري)",
+    "noReplacement": "بلا معوض",
+    "liveCamerasLink": "شوف الانضباط والبلايص مباشر",
+    "dashboardLink": "لوحة التحكم"
   },
   "analytics": {
     "eyebrow": "التقارير والأرباح",
@@ -642,7 +698,59 @@
     "activateCamera": "فعّل المتابعة",
     "pauseCamera": "وقّف مؤقتاً",
     "rotateToken": "بدّل كود الكاميرا",
-    "submitReview": "سجّل قرار المراجعة"
+    "submitReview": "سجّل قرار المراجعة",
+    "backDashboard": "لوحة التحكم",
+    "resetZero": "رجّع للزيرو",
+    "view24h": "شوف 24 ساعة",
+    "cndpPoster": "ورقة CNDP (FR/AR)",
+    "heroTitle": "تسيير الصالة والكاميرات",
+    "heroSubtitle": "تبع الصالة، طوابل QR، الحجوزات، كوموندات الكونتوار، السطوك والخدامة ديالك فبلاصة وحدة.",
+    "badgeLaw": "قانون 09-08 · بلا تعرف على الوجوه",
+    "badgeSync": "مربوط مع POS، طوابل QR، السطوك والخدامة",
+    "addCamera": "زيد كاميرا",
+    "closeAdd": "سد الإضافة",
+    "legalPoster": "الورقة القانونية",
+    "kpiActiveCameras": "الكاميرات لي خدامة",
+    "kpiClients24h": "الكليان (24 ساعة)",
+    "kpiOccupancy": "العمارة والانتظار",
+    "kpiTillReviews": "مراقبة الصندوق",
+    "anonymous": "مجهول",
+    "waiting": "كيتسنى",
+    "humanReview": "مراجعة بشرية",
+    "tabCameras": "الكاميرات واللايف",
+    "tabTables": "الطوابل، QR والحجوزات",
+    "tabCounter": "الكونتوار وكوموندات POS",
+    "tabStock": "السطوك والاستهلاك الذكي",
+    "tabStaff": "الخدامة والانضباط",
+    "tabTraffic": "منحنى الرواج",
+    "tabReviews": "مراقبة الصندوق",
+    "calibrateAi": "ضبط بالذكاء الاصطناعي",
+    "calibratingAi": "كيضبط...",
+    "reconcileAi": "عدّل وعاير ذكاء الكاميرا",
+    "reconcilingAi": "كيعدّل...",
+    "connectPos": "ربط الكيس POS ديالي",
+    "manageInventory": "تسيير السطوك، الباكيات والتصاور",
+    "printQr": "طبع QR",
+    "alertServer": "نبّه السرباي",
+    "sending": "كيتصيفط...",
+    "stockCardTitle": "السطوك والاستهلاك المقدر بالذكاء الاصطناعي (الكونتوار + POS)",
+    "stockCurrent": "السطوك الحالي",
+    "stockConsumedToday": "المستهلك اليوم",
+    "packsApprox": "باكيات",
+    "autonomyApprox": "شحال غيكفي",
+    "minThreshold": "الحد الأدنى",
+    "tablesTitle": "الطوابل، كودات QR، الحجوزات والتعطال",
+    "tablesFree": "طوابل خاوية",
+    "tablesOccupied": "طوابل عامرة",
+    "tablesReserved": "طوابل محجوزة",
+    "tablesWithQr": "طوابل فيهم QR",
+    "serverZone": "السرباي ديال البلاصة",
+    "backupServer": "البديل",
+    "staffTitle": "الخدامة ديال اليوم والوقت",
+    "counterTitle": "كوموندات POS و QR لي خدامين فالكونتوار",
+    "deleteCam": "مسح",
+    "phoneQrBtn": "كود QR للتليفون",
+    "aiAccuracyBadge": "دقة كاميرا IA مع POS"
   },
   "billing": {
     "eyebrow": "الاشتراك والفاكتورات",
@@ -664,10 +772,22 @@
     "currencyLabel": "العملة ديال الحساب",
     "profileLabel": "النوع المختار",
     "profiles": {
-      "neighborhood": { "name": "قهوة الحي / إكسبريس", "hint": "رواج يومي قوي · محل واحد" },
-      "specialty": { "name": "كوفي شوب سبيسياليتي", "hint": "باريستا وحلوى · محل واحد" },
-      "bistro": { "name": "قهوة ومطعم وطيراس", "hint": "كوزينة، صالة وحجوزات" },
-      "chain": { "name": "سلسلة مقاهي", "hint": "3 محلات وتسيير مجموع" }
+      "neighborhood": {
+        "name": "قهوة الحي / إكسبريس",
+        "hint": "رواج يومي قوي · محل واحد"
+      },
+      "specialty": {
+        "name": "كوفي شوب سبيسياليتي",
+        "hint": "باريستا وحلوى · محل واحد"
+      },
+      "bistro": {
+        "name": "قهوة ومطعم وطيراس",
+        "hint": "كوزينة، صالة وحجوزات"
+      },
+      "chain": {
+        "name": "سلسلة مقاهي",
+        "hint": "3 محلات وتسيير مجموع"
+      }
     },
     "tabsAria": "أقسام الحساب",
     "tabs": {

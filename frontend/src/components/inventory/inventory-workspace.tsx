@@ -49,6 +49,7 @@ import {
   fetchDeliveries,
   fetchInventoryAlerts,
   fetchInventoryItems,
+  fetchProducts,
   fetchPurchaseOrders,
   fetchStockMovements,
   fetchSupplierCatalogue,
@@ -67,6 +68,7 @@ import {
   type DeliveryData,
   type InventoryAlertsData,
   type InventoryItemData,
+  type ProductData,
   type PurchaseOrderData,
   type StockMovementData,
   type SupplierCatalogueItemData,
@@ -94,6 +96,7 @@ export function InventoryWorkspace() {
   const [purchaseOrders, setPurchaseOrders] = React.useState<PurchaseOrderData[]>([]);
   const [deliveries, setDeliveries] = React.useState<DeliveryData[]>([]);
   const [invoices, setInvoices] = React.useState<SupplierInvoiceData[]>([]);
+  const [menuProducts, setMenuProducts] = React.useState<ProductData[]>([]);
   const [visionOps, setVisionOps] = React.useState<VisionLiveOperationsData | null>(null);
   const [reconcilingAi, setReconcilingAi] = React.useState(false);
 
@@ -112,6 +115,9 @@ export function InventoryWorkspace() {
   const [invQty, setInvQty] = React.useState("10.000");
   const [invMin, setInvMin] = React.useState("4.000");
   const [invCost, setInvCost] = React.useState("160.00");
+  const [invReorderPacks, setInvReorderPacks] = React.useState("5.000");
+  const [invStorageLocation, setInvStorageLocation] = React.useState("");
+  const [invLinkedProductId, setInvLinkedProductId] = React.useState("");
   const [invExpiry, setInvExpiry] = React.useState("");
 
   // Form: Stock Movement (waste / adjustment)
@@ -166,18 +172,29 @@ export function InventoryWorkspace() {
           setLoading(false);
           return;
         }
-        const [brList, itList, movList, alertData, supList, poList, delList, invList, visOpsData] =
-          await Promise.all([
-            fetchBranches(controller.signal),
-            fetchInventoryItems(undefined, controller.signal),
-            fetchStockMovements(40, controller.signal),
-            fetchInventoryAlerts(controller.signal),
-            fetchSuppliers(controller.signal),
-            fetchPurchaseOrders(controller.signal),
-            fetchDeliveries(controller.signal),
-            fetchSupplierInvoices(controller.signal),
-            fetchVisionLiveOperations(undefined, controller.signal).catch(() => null),
-          ]);
+        const [
+          brList,
+          itList,
+          movList,
+          alertData,
+          supList,
+          poList,
+          delList,
+          invList,
+          visOpsData,
+          prodList,
+        ] = await Promise.all([
+          fetchBranches(controller.signal),
+          fetchInventoryItems(undefined, controller.signal),
+          fetchStockMovements(40, controller.signal),
+          fetchInventoryAlerts(controller.signal),
+          fetchSuppliers(controller.signal),
+          fetchPurchaseOrders(controller.signal),
+          fetchDeliveries(controller.signal),
+          fetchSupplierInvoices(controller.signal),
+          fetchVisionLiveOperations(undefined, controller.signal).catch(() => null),
+          fetchProducts(controller.signal).catch(() => [] as ProductData[]),
+        ]);
         if (!active) return;
         setBranches(brList);
         setItems(itList);
@@ -188,6 +205,7 @@ export function InventoryWorkspace() {
         setDeliveries(delList);
         setInvoices(invList);
         setVisionOps(visOpsData);
+        setMenuProducts(prodList);
 
         const firstBranch = brList[0];
         const secondBranch = brList[1];
@@ -264,11 +282,16 @@ export function InventoryWorkspace() {
         unit: invUnit,
         initial_quantity: invQty,
         min_stock_level: invMin,
+        reorder_quantity: invReorderPacks || "0.000",
         unit_cost: invCost,
+        storage_location: invStorageLocation.trim() || null,
+        linked_product_id: invLinkedProductId || null,
         expiration_date: invExpiry || null,
       });
       setInvSku("");
       setInvName("");
+      setInvStorageLocation("");
+      setInvLinkedProductId("");
       setInvExpiry("");
       setBanner("Inventory item created with initial stock ledger entry.");
       refresh();
@@ -504,7 +527,7 @@ export function InventoryWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              Dashboard
+              {t("dashboardLink")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -565,7 +588,7 @@ export function InventoryWorkspace() {
               <CardContent className="flex items-center justify-between pt-5">
                 <div>
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Unusual Changes (7d)
+                    {t("unusualChanges")}
                   </p>
                   <p className="font-serif text-3xl font-semibold">
                     {alerts.unusual_change_count}
@@ -629,12 +652,14 @@ export function InventoryWorkspace() {
                                 : "sage"
                             }
                           >
-                            Stock ↔ POS ↔ IA Caméra :{" "}
-                            {visionOps.ai_calibration.camera_vs_pos_accuracy_pct} % de cohérence
+                            {t("syncBadge")} :{" "}
+                            {visionOps.ai_calibration.camera_vs_pos_accuracy_pct} %{" "}
+                            {t("coherence")}
                           </Badge>
                           <Badge variant="outline">
-                            Commandes POS/QR du jour : {visionOps.orders_served_today} · Passages
-                            caméra : {visionOps.ai_calibration.camera_detections_today}
+                            {t("ordersToday")} : {visionOps.orders_served_today} ·{" "}
+                            {t("camPassages")} :{" "}
+                            {visionOps.ai_calibration.camera_detections_today}
                           </Badge>
                         </div>
                         <p className="text-foreground">
@@ -673,9 +698,7 @@ export function InventoryWorkspace() {
                         >
                           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>
-                            {reconcilingAi
-                              ? "Ajustement IA..."
-                              : "Réajuster & Calibrer l'IA Caméra"}
+                            {reconcilingAi ? t("reconcilingAi") : t("reconcileAi")}
                           </span>
                         </Button>
                         <Link
@@ -683,14 +706,14 @@ export function InventoryWorkspace() {
                           className={buttonVariants({ variant: "secondary", size: "sm" })}
                         >
                           <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Connecteur POS</span>
+                          <span>{t("posConnector")}</span>
                         </Link>
                         <Link
                           href="/vision"
                           className={buttonVariants({ variant: "secondary", size: "sm" })}
                         >
                           <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Caméras IA</span>
+                          <span>{t("camerasAi")}</span>
                         </Link>
                       </div>
                     </CardContent>
@@ -700,7 +723,9 @@ export function InventoryWorkspace() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Branch Inventory ({items.length})</CardTitle>
+                    <CardTitle>
+                      {t("branchInventory")} ({items.length})
+                    </CardTitle>
                     <CardDescription>
                       Live tenant-isolated ingredient and supply levels across your branches.
                     </CardDescription>
@@ -832,13 +857,38 @@ export function InventoryWorkspace() {
                           />
                         </div>
                         <Input
-                          type="date"
-                          aria-label="Expiration date"
-                          value={invExpiry}
-                          onChange={(e) => setInvExpiry(e.target.value)}
+                          placeholder={t("storagePlaceholder")}
+                          value={invStorageLocation}
+                          onChange={(e) => setInvStorageLocation(e.target.value)}
                         />
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            placeholder={t("packsPlaceholder")}
+                            value={invReorderPacks}
+                            onChange={(e) => setInvReorderPacks(e.target.value)}
+                          />
+                          <Input
+                            type="date"
+                            aria-label="Expiration date"
+                            value={invExpiry}
+                            onChange={(e) => setInvExpiry(e.target.value)}
+                          />
+                        </div>
+                        <select
+                          aria-label={t("linkedProductLabel")}
+                          value={invLinkedProductId}
+                          onChange={(e) => setInvLinkedProductId(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                        >
+                          <option value="">{t("noLinkedProduct")}</option>
+                          {menuProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.price} {p.currency})
+                            </option>
+                          ))}
+                        </select>
                         <Button type="submit" className="w-full">
-                          Add Inventory Item
+                          {t("addItemBtn")}
                         </Button>
                       </form>
                     </CardContent>

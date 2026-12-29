@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   BellRing,
   CalendarClock,
+  Camera,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -99,6 +100,8 @@ export function WorkforceEquipmentWorkspace({
   const [startTime, setStartTime] = React.useState("08:00");
   const [endTime, setEndTime] = React.useState("16:00");
   const [roleLabel, setRoleLabel] = React.useState("Barista");
+  const [shiftZone, setShiftZone] = React.useState("Salle Principale");
+  const [shiftReplacementEmpId, setShiftReplacementEmpId] = React.useState("");
 
   const [taskTitle, setTaskTitle] = React.useState("");
   const [taskCategory, setTaskCategory] = React.useState("opening");
@@ -220,6 +223,13 @@ export function WorkforceEquipmentWorkspace({
     setError(null);
     setBanner(null);
     try {
+      const repName = shiftReplacementEmpId
+        ? employees.find((em) => em.id === shiftReplacementEmpId)?.full_name
+        : null;
+      const notesParts = [
+        shiftZone.trim() ? `Zone: ${shiftZone.trim()}` : "",
+        repName ? `Relève: ${repName}` : "",
+      ].filter(Boolean);
       await createWorkforceShift({
         branch_id: branchId,
         employee_profile_id: empId,
@@ -227,7 +237,9 @@ export function WorkforceEquipmentWorkspace({
         start_time: `${startTime}:00`,
         end_time: `${endTime}:00`,
         role_label: roleLabel.trim(),
+        notes: notesParts.length > 0 ? notesParts.join(" · ") : undefined,
       });
+      setShiftReplacementEmpId("");
       setBanner("Shift added to branch schedule.");
       refresh();
     } catch (err) {
@@ -471,7 +483,7 @@ export function WorkforceEquipmentWorkspace({
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2 border-b border-border pb-3">
+          <div className="flex flex-wrap gap-2 border-b border-border pb-3">
           {(
             [
               ["shifts", CalendarClock],
@@ -495,6 +507,13 @@ export function WorkforceEquipmentWorkspace({
               <span>{t(`tabs.${key}`)}</span>
             </button>
           ))}
+          <Link
+            href="/vision"
+            className={buttonVariants({ variant: "secondary", size: "sm" })}
+          >
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            <span>{t("liveCamerasLink")}</span>
+          </Link>
         </div>
 
         {loading ? (
@@ -522,6 +541,7 @@ export function WorkforceEquipmentWorkspace({
                             <p className="font-mono text-xs text-muted-foreground">
                               {s.shift_date} · {s.start_time.slice(0, 5)}–{s.end_time.slice(0, 5)}{" "}
                               · {branchName(s.branch_id)}
+                              {s.notes ? ` · ${s.notes}` : ""}
                             </p>
                           </div>
                           <Badge variant="outline">{s.status}</Badge>
@@ -646,6 +666,26 @@ export function WorkforceEquipmentWorkspace({
                           onChange={(e) => setRoleLabel(e.target.value)}
                           required
                         />
+                        <Input
+                          placeholder={t("shiftZoneLabel")}
+                          value={shiftZone}
+                          onChange={(e) => setShiftZone(e.target.value)}
+                        />
+                        <select
+                          aria-label={t("shiftReplacementLabel")}
+                          value={shiftReplacementEmpId}
+                          onChange={(e) => setShiftReplacementEmpId(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                        >
+                          <option value="">{t("noReplacement")}</option>
+                          {employees
+                            .filter((em) => em.id !== empId)
+                            .map((em) => (
+                              <option key={em.id} value={em.id}>
+                                {em.full_name} ({em.job_title})
+                              </option>
+                            ))}
+                        </select>
                         <Button type="submit" className="w-full">
                           Schedule Shift
                         </Button>

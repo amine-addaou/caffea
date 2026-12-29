@@ -355,7 +355,7 @@ export function OperationsWorkspace() {
               >
                 <PlugZap className="h-4 w-4" aria-hidden="true" />
                 <span>
-                  Connecteur POS {posStatus?.connected ? "· Actif" : ""}
+                  {t("tabPos")} {posStatus?.connected ? `· ${t("tabPosActive")}` : ""}
                 </span>
               </Button>
               <Link
@@ -363,7 +363,7 @@ export function OperationsWorkspace() {
                 className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
               >
                 <Camera className="h-4 w-4" aria-hidden="true" />
-                <span>Caméras &amp; Salle en direct</span>
+                <span>{t("liveCamerasLink")}</span>
               </Link>
             </div>
 
@@ -373,7 +373,7 @@ export function OperationsWorkspace() {
                 <div className="lg:col-span-5 space-y-4">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Add Category</CardTitle>
+                      <CardTitle>{t("addCategory")}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form
@@ -402,7 +402,7 @@ export function OperationsWorkspace() {
 
                   <Card>
                     <CardHeader>
-                      <CardTitle>Add Product</CardTitle>
+                      <CardTitle>{t("addProduct")}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form
@@ -809,7 +809,7 @@ export function OperationsWorkspace() {
                               }}
                             >
                               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Imprimer QR</span>
+                              <span>{t("printQr")}</span>
                             </Button>
                           ) : null}
                         </div>
@@ -977,13 +977,9 @@ export function OperationsWorkspace() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <PlugZap className="h-5 w-5 text-primary" aria-hidden="true" />
-                      <span>Connecteur POS Universel (Temps réel + Z-Caisse CSV)</span>
+                      <span>{t("posTitle")}</span>
                     </CardTitle>
-                    <CardDescription>
-                      Reliez votre logiciel de caisse actuel à CAFFÉA en 2 minutes : chaque ticket
-                      encaissé met automatiquement à jour vos commandes, déduit votre stock et
-                      calibre vos caméras IA.
-                    </CardDescription>
+                    <CardDescription>{t("posSubtitle")}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -1013,9 +1009,7 @@ export function OperationsWorkspace() {
                         className="mt-0.5 rounded border-border"
                       />
                       <span>
-                        <strong className="text-foreground">
-                          Déduction automatique du stock &amp; calibration IA Caméra
-                        </strong>{" "}
+                        <strong className="text-foreground">{t("posAutoDeduct")}</strong>{" "}
                         — chaque ticket POS reçu met à jour vos quantités dans Stock et vérifie la
                         précision des caméras comptoir.
                       </span>
@@ -1043,9 +1037,7 @@ export function OperationsWorkspace() {
                       >
                         <PlugZap className="h-4 w-4" aria-hidden="true" />
                         <span>
-                          {posStatus?.connected
-                            ? "Enregistrer la configuration POS"
-                            : "Activer le Connecteur POS"}
+                          {posStatus?.connected ? t("posSave") : t("posActivate")}
                         </span>
                       </Button>
 
@@ -1069,7 +1061,7 @@ export function OperationsWorkspace() {
                             }, "Nouvelle clé Webhook POS générée.");
                           }}
                         >
-                          Régénérer la clé secrète
+                          {t("posRotate")}
                         </Button>
                       ) : null}
                     </div>
@@ -1078,7 +1070,7 @@ export function OperationsWorkspace() {
                       <div className="space-y-3 rounded-2xl border border-border bg-muted/25 p-4 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-foreground">
-                            URL Webhook Temps Réel (à coller dans votre POS / Zapier / Make)
+                            {t("posWebhookLabel")}
                           </span>
                           <Badge variant={posStatus.connected ? "sage" : "brass"}>
                             {posStatus.connected
@@ -1150,9 +1142,7 @@ export function OperationsWorkspace() {
                 <div className="lg:col-span-5 space-y-5">
                   <Card>
                     <CardHeader>
-                      <CardTitle className="text-base">
-                        Import Rapide Z-Caisse / CSV (Toutes caisses)
-                      </CardTitle>
+                      <CardTitle className="text-base">{t("posCsvTitle")}</CardTitle>
                       <CardDescription>
                         Votre logiciel de caisse n&apos;a pas de webhook ? Exportez simplement vos
                         ventes en CSV (<code>order_number,table_number,item_name,quantity,unit_price</code>)
@@ -1162,9 +1152,7 @@ export function OperationsWorkspace() {
                     <CardContent className="space-y-3">
                       <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-brass/55 bg-background/80 p-5 text-center text-xs hover:bg-muted/30">
                         <Upload className="h-5 w-5 text-primary" aria-hidden="true" />
-                        <span className="font-medium text-foreground">
-                          Choisir un fichier CSV de caisse (.csv)
-                        </span>
+                        <span className="font-medium text-foreground">{t("posCsvBtn")}</span>
                         <input
                           type="file"
                           accept=".csv,text/csv"
@@ -1189,7 +1177,7 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2 text-base">
                         <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-                        <span>Tester la liaison POS → Stock → Caméras</span>
+                        <span>{t("posTestTitle")}</span>
                       </CardTitle>
                       <CardDescription>
                         Envoyez un ticket test réaliste pour vérifier immédiatement la
@@ -1225,7 +1213,7 @@ export function OperationsWorkspace() {
                         }
                       >
                         <PlugZap className="h-4 w-4" aria-hidden="true" />
-                        <span>Envoyer un ticket POS test en direct</span>
+                        <span>{t("posTestBtn")}</span>
                       </Button>
 
                       <div className="flex flex-wrap gap-2 pt-1">
@@ -1233,13 +1221,13 @@ export function OperationsWorkspace() {
                           href="/inventory"
                           className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
                         >
-                          Voir le Stock
+                          {t("posViewStock")}
                         </Link>
                         <Link
                           href="/vision"
                           className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
                         >
-                          Voir Calibration IA Caméras
+                          {t("posViewVision")}
                         </Link>
                       </div>
                     </CardContent>

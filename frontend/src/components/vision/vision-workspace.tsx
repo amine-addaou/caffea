@@ -614,8 +614,8 @@ export function VisionWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Tableau de bord</span>
+              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+              <span>{t("backDashboard")}</span>
             </Link>
             <span className="hidden sm:inline font-editorial text-lg font-semibold text-foreground">
               {t("title")}
@@ -630,7 +630,7 @@ export function VisionWorkspace() {
               onClick={handleResetStatsZero}
               title="Remettre les compteurs et la courbe à zéro pour un nouveau test"
             >
-              <span>Remettre à 0</span>
+              <span>{t("resetZero")}</span>
             </Button>
             {statsSince ? (
               <Button
@@ -639,7 +639,7 @@ export function VisionWorkspace() {
                 type="button"
                 onClick={handleRestore24hStats}
               >
-                <span>Voir 24h</span>
+                <span>{t("view24h")}</span>
               </Button>
             ) : null}
             <Button
@@ -652,7 +652,7 @@ export function VisionWorkspace() {
               }}
             >
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Affiche CNDP (FR/AR)</span>
+              <span>{t("cndpPoster")}</span>
             </Button>
             <Button size="sm" variant="secondary" onClick={refresh} title="Actualiser">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -673,16 +673,16 @@ export function VisionWorkspace() {
               <span>{t("eyebrow")}</span>
             </>
           }
-          title="Pilotage Salle & Caméras"
-          subtitle="Supervisez votre salle, vos tables QR, vos réservations, vos commandes comptoir et la ponctualité de votre équipe en un seul coup d'œil."
+          title={t("heroTitle")}
+          subtitle={t("heroSubtitle")}
           badges={
             <>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                <span>Conforme Loi 09-08 · Zéro reconnaissance faciale</span>
+                <span>{t("badgeLaw")}</span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
-                <span>Synchronisé avec POS, Tables QR, Réservations &amp; Équipe</span>
+                <span>{t("badgeSync")}</span>
               </span>
             </>
           }
@@ -699,7 +699,7 @@ export function VisionWorkspace() {
                 }}
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>{showAddForm ? "Fermer l'ajout" : "Ajouter une caméra"}</span>
+                <span>{showAddForm ? t("closeAdd") : t("addCamera")}</span>
               </Button>
               <Button
                 size="md"
@@ -711,7 +711,7 @@ export function VisionWorkspace() {
                 }}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
-                <span>Affiche légale</span>
+                <span>{t("legalPoster")}</span>
               </Button>
             </div>
           }
@@ -788,7 +788,9 @@ export function VisionWorkspace() {
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Card className="animate-hero-enter transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
-                  <CardDescription className="text-xs uppercase">Caméras actives</CardDescription>
+                  <CardDescription className="text-xs uppercase">
+                    {t("kpiActiveCameras")}
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
                   <span className="font-mono text-2xl font-semibold">
@@ -801,21 +803,21 @@ export function VisionWorkspace() {
               <Card className="animate-hero-enter-delay-1 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
                   <CardDescription className="text-xs uppercase">
-                    Clients comptés (24h)
+                    {t("kpiClients24h")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
                   <span className="font-mono text-2xl font-semibold">
                     +{overview?.people_in_24h ?? 0} / -{overview?.people_out_24h ?? 0}
                   </span>
-                  <Badge variant="outline">Anonyme</Badge>
+                  <Badge variant="outline">{t("anonymous")}</Badge>
                 </CardContent>
               </Card>
 
               <Card className="animate-hero-enter-delay-2 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
                   <CardDescription className="text-xs uppercase">
-                    Occupation &amp; attente
+                    {t("kpiOccupancy")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
@@ -828,8 +830,8 @@ export function VisionWorkspace() {
                   <Badge variant="brass">
                     {overview?.avg_counter_wait_seconds_24h !== null &&
                     overview?.avg_counter_wait_seconds_24h !== undefined
-                      ? `${overview.avg_counter_wait_seconds_24h}s d'attente`
-                      : "En attente"}
+                      ? `${overview.avg_counter_wait_seconds_24h}s`
+                      : t("waiting")}
                   </Badge>
                 </CardContent>
               </Card>
@@ -837,7 +839,7 @@ export function VisionWorkspace() {
               <Card className="animate-hero-enter-delay-3 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
                 <CardHeader className="pb-1">
                   <CardDescription className="text-xs uppercase">
-                    Vérifications caisse
+                    {t("kpiTillReviews")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between">
@@ -847,7 +849,7 @@ export function VisionWorkspace() {
                   <Badge
                     variant={(overview?.pending_human_reviews ?? 0) > 0 ? "terracotta" : "sage"}
                   >
-                    Revue humaine
+                    {t("humanReview")}
                   </Badge>
                 </CardContent>
               </Card>
@@ -878,29 +880,29 @@ export function VisionWorkspace() {
             <div className="flex flex-wrap gap-2 border-b border-border pb-3">
               {(
                 [
-                  { id: "cameras", label: "Caméras & Direct", icon: Camera },
+                  { id: "cameras", label: t("tabCameras"), icon: Camera },
                   {
                     id: "tables",
-                    label: `Tables, QR & Réservations (${liveOps?.tables_total ?? 0})`,
+                    label: `${t("tabTables")} (${liveOps?.tables_total ?? 0})`,
                     icon: CalendarClock,
                   },
                   {
                     id: "counter",
-                    label: `Comptoir & Commandes POS (${liveOps?.active_counter_orders_count ?? 0})`,
+                    label: `${t("tabCounter")} (${liveOps?.active_counter_orders_count ?? 0})`,
                     icon: Coffee,
                   },
                   {
                     id: "stock",
-                    label: `Stock & Consommation IA (${liveOps?.stock_consumption_live.length ?? 0})`,
+                    label: `${t("tabStock")} (${liveOps?.stock_consumption_live.length ?? 0})`,
                     icon: Package,
                   },
                   {
                     id: "staff",
-                    label: `Équipe & Ponctualité (${liveOps?.staff_punctuality_live.length ?? 0})`,
+                    label: `${t("tabStaff")} (${liveOps?.staff_punctuality_live.length ?? 0})`,
                     icon: Clock,
                   },
-                  { id: "traffic", label: "Courbe Affluence", icon: Users },
-                  { id: "reviews", label: "Contrôle Caisse", icon: Eye },
+                  { id: "traffic", label: t("tabTraffic"), icon: Users },
+                  { id: "reviews", label: t("tabReviews"), icon: Eye },
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
@@ -1472,7 +1474,7 @@ export function VisionWorkspace() {
                                 onClick={() => void handleOpenPhoneQr(cam)}
                               >
                                 <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>QR Code Téléphone</span>
+                                <span>{t("phoneQrBtn")}</span>
                               </Button>
                             ) : (
                               <>
@@ -1497,8 +1499,8 @@ export function VisionWorkspace() {
                               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>
                                 {calibratingCamId === cam.id
-                                  ? "Calibration IA..."
-                                  : "Calibrer par IA"}
+                                  ? t("calibratingAi")
+                                  : t("calibrateAi")}
                               </span>
                             </Button>
                             <Button
@@ -1520,7 +1522,7 @@ export function VisionWorkspace() {
                               onClick={() => void handleDeleteCamera(cam)}
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Supprimer</span>
+                              <span>{t("deleteCam")}</span>
                             </Button>
                           </div>
                         </div>
@@ -1534,7 +1536,7 @@ export function VisionWorkspace() {
             {tab === "tables" ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Tables, Codes QR, Réservations &amp; Délais de Service</CardTitle>
+                  <CardTitle>{t("tablesTitle")}</CardTitle>
                   <CardDescription>
                     Vue synchronisée en temps réel entre votre plan de salle, vos codes QR de
                     commande, vos réservations et les temps de livraison POS.
@@ -1679,7 +1681,7 @@ export function VisionWorkspace() {
                                 }
                               >
                                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Imprimer QR</span>
+                                <span>{t("printQr")}</span>
                               </Button>
                             ) : null}
                             {tbl.active_order_number ? (
@@ -1702,8 +1704,8 @@ export function VisionWorkspace() {
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>
                                   {alertingKey === `tbl-${tbl.table_id}`
-                                    ? "Envoi..."
-                                    : "Alerter serveur"}
+                                    ? t("sending")
+                                    : t("alertServer")}
                                 </span>
                               </Button>
                             ) : null}
@@ -1720,7 +1722,7 @@ export function VisionWorkspace() {
               <Card>
                 <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
                   <div>
-                    <CardTitle>Stock &amp; Consommation Estimée IA (Comptoir + POS)</CardTitle>
+                    <CardTitle>{t("stockCardTitle")}</CardTitle>
                     <CardDescription>
                       Croisement temps réel entre votre stock enregistré, les commandes sorties au
                       comptoir / QR aujourd&apos;hui ({liveOps?.orders_served_today ?? 0} commandes)
@@ -1733,14 +1735,14 @@ export function VisionWorkspace() {
                       className={buttonVariants({ variant: "secondary", size: "sm" })}
                     >
                       <Coffee className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Connecter mon POS</span>
+                      <span>{t("connectPos")}</span>
                     </Link>
                     <Link
                       href="/inventory"
                       className={buttonVariants({ variant: "gold", size: "sm" })}
                     >
                       <Package className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Gérer articles, paquets &amp; photos</span>
+                      <span>{t("manageInventory")}</span>
                     </Link>
                   </div>
                 </CardHeader>
@@ -1762,7 +1764,7 @@ export function VisionWorkspace() {
                                 : "sage"
                             }
                           >
-                            Précision IA Caméra vs POS :{" "}
+                            {t("aiAccuracyBadge")} :{" "}
                             {liveOps.ai_calibration.camera_vs_pos_accuracy_pct} %
                           </Badge>
                           <Badge variant="outline">
@@ -1788,9 +1790,7 @@ export function VisionWorkspace() {
                       >
                         <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          {reconcilingAi
-                            ? "Ajustement IA..."
-                            : "Réajuster & Calibrer l'IA Caméra"}
+                          {reconcilingAi ? t("reconcilingAi") : t("reconcileAi")}
                         </span>
                       </Button>
                     </div>
@@ -1879,7 +1879,7 @@ export function VisionWorkspace() {
             {tab === "staff" ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>Équipe du Jour &amp; Ponctualité</CardTitle>
+                  <CardTitle>{t("staffTitle")}</CardTitle>
                   <CardDescription>
                     Suivi des horaires prévus et des pointages réels de votre équipe (100 % basé sur
                     les plannings &amp; pointages, sans reconnaissance faciale).
@@ -1995,7 +1995,7 @@ export function VisionWorkspace() {
               <div className="space-y-4">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Commandes POS &amp; QR actives au Comptoir</CardTitle>
+                    <CardTitle>{t("counterTitle")}</CardTitle>
                     <CardDescription>
                       Vérifiez en direct les commandes à sortir au comptoir et repérez
                       immédiatement tout retard de préparation ou de livraison.
