@@ -535,7 +535,7 @@ export function PhoneCameraNode() {
           </div>
         ) : (
           <>
-            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-[#C2984A]/40 bg-black shadow-2xl">
+            <div className="relative min-h-[260px] aspect-video w-full overflow-hidden rounded-2xl border border-[#C2984A]/40 bg-black shadow-2xl">
               <video
                 ref={videoRef}
                 autoPlay
@@ -545,28 +545,19 @@ export function PhoneCameraNode() {
               />
 
               {!running ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#C2984A]/20 text-[#E5C17B]">
-                    <Sparkles className="h-7 w-7" aria-hidden="true" />
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#C2984A]/20 text-[#E5C17B]">
+                    <Sparkles className="h-6 w-6" aria-hidden="true" />
                   </div>
                   <div className="space-y-1">
-                    <h1 className="font-editorial text-2xl font-semibold">
+                    <h1 className="font-editorial text-xl sm:text-2xl font-semibold">
                       Prêt à filmer votre café
                     </h1>
-                    <p className="max-w-sm text-xs text-white/70">
-                      Posez ce téléphone face à la salle ou au comptoir et appuyez sur Démarrer.
-                      Aucune vidéo n&apos;est enregistrée (Loi 09-08).
+                    <p className="max-w-xs text-xs text-white/75">
+                      Posez ce téléphone face à la salle ou au comptoir, puis appuyez sur le bouton
+                      ci-dessous. Aucune vidéo n&apos;est enregistrée (Loi 09-08).
                     </p>
                   </div>
-                  <Button
-                    size="lg"
-                    variant="gold"
-                    onClick={() => void startCamera(facingMode)}
-                    className="btn-sheen"
-                  >
-                    <Camera className="h-4 w-4" aria-hidden="true" />
-                    <span>Démarrer la caméra IA</span>
-                  </Button>
                 </div>
               ) : (
                 <>
@@ -628,7 +619,17 @@ export function PhoneCameraNode() {
               )}
             </div>
 
-            {running ? (
+            {!running ? (
+              <Button
+                size="lg"
+                variant="gold"
+                onClick={() => void startCamera(facingMode)}
+                className="w-full py-4 text-base font-semibold shadow-lg btn-sheen"
+              >
+                <Camera className="h-5 w-5" aria-hidden="true" />
+                <span>Démarrer la caméra IA</span>
+              </Button>
+            ) : (
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <Button
                   size="sm"
@@ -647,7 +648,7 @@ export function PhoneCameraNode() {
                   <span>Arrêter la caméra</span>
                 </Button>
               </div>
-            ) : null}
+            )}
 
             <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-white/60">
               <span className="inline-flex items-center gap-1.5">
