@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Plus,
+  RotateCcw,
   Workflow,
   XCircle,
 } from "lucide-react";
@@ -38,6 +39,7 @@ import {
   fetchWorkflowExecutions,
   fetchWorkflows,
   markNotificationRead,
+  retryWorkflowExecution,
   triggerWorkflow,
   updateNotificationPreferences,
   updateWorkflowStatus,
@@ -68,6 +70,7 @@ export function AutomationsWorkspace() {
   const [banner, setBanner] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [refreshTick, setRefreshTick] = React.useState(0);
+  const [retryingId, setRetryingId] = React.useState<string | null>(null);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
 
   // Create workflow form
@@ -76,6 +79,7 @@ export function AutomationsWorkspace() {
   const [wfAction, setWfAction] = React.useState("notify_owner");
   const [wfBranchId, setWfBranchId] = React.useState("");
   const [wfRequiresApproval, setWfRequiresApproval] = React.useState(false);
+  const [wfWhatsApp, setWfWhatsApp] = React.useState(false);
 
   // Notification prefs form
   const [prefLang, setPrefLang] = React.useState<"fr" | "en" | "ar" | "ary">("fr");
@@ -86,6 +90,7 @@ export function AutomationsWorkspace() {
   const [prefQuietStart, setPrefQuietStart] = React.useState("");
   const [prefQuietEnd, setPrefQuietEnd] = React.useState("");
   const [prefOptOut, setPrefOptOut] = React.useState(false);
+  const [prefWhatsApp, setPrefWhatsApp] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -118,6 +123,7 @@ export function AutomationsWorkspace() {
         setPrefQuietStart(prefData.quiet_hours_start ?? "");
         setPrefQuietEnd(prefData.quiet_hours_end ?? "");
         setPrefOptOut(prefData.opted_out);
+        setPrefWhatsApp(prefData.whatsapp_opted_in);
         setWorkflows(wfList);
         setExecutions(execList);
       } catch (err) {
@@ -139,6 +145,17 @@ export function AutomationsWorkspace() {
   }, [refreshTick]);
 
   const canManageAutomations = authMe?.permissions.includes("automation.manage") ?? false;
+  let whatsAppTemplate: "daily_report" | "critical_stock" | "purchase_approval" | null = null;
+  if (wfTrigger === "scheduled" && wfAction === "generate_report") {
+    whatsAppTemplate = "daily_report";
+  } else if (wfTrigger === "low_inventory" && wfAction === "notify_owner") {
+    whatsAppTemplate = "critical_stock";
+  } else if (
+    wfTrigger === "low_inventory" &&
+    (wfAction === "draft_purchase_order" || wfAction === "request_approval")
+  ) {
+    whatsAppTemplate = "purchase_approval";
+  }
 
   const handleCreateWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,9 +167,16 @@ export function AutomationsWorkspace() {
         name: wfName.trim(),
         trigger_type: wfTrigger,
         action_type: wfAction,
+        action_config: wfWhatsApp && whatsAppTemplate ? {
+          channel: "whatsapp_business",
+          whatsapp_template: whatsAppTemplate,
+          category: whatsAppTemplate === "daily_report" ? "reports" : "inventory",
+          severity: whatsAppTemplate === "critical_stock" ? "critical" : "info",
+        } : undefined,
         requires_approval: wfRequiresApproval,
       });
       setWfName("");
+      setWfWhatsApp(false);
       setBanner("Controlled automation workflow created.");
       refresh();
     } catch (err) {
@@ -204,6 +228,26 @@ export function AutomationsWorkspace() {
     }
   };
 
+  const handleRetry = async (execution: WorkflowExecutionData) => {
+    setRetryingId(execution.id);
+    setError(null);
+    setBanner(null);
+    try {
+      const updated = await retryWorkflowExecution(execution.id, execution.attempt_count);
+      setExecutions((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
+      if (updated.status === "completed") {
+        setBanner(t("retrySucceeded"));
+      } else {
+        setError(t("retryFailed"));
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.detail : t("retryFailed"));
+      refresh();
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
   const handleSavePrefs = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -215,6 +259,7 @@ export function AutomationsWorkspace() {
         quiet_hours_start: prefQuietStart || null,
         quiet_hours_end: prefQuietEnd || null,
         opted_out: prefOptOut,
+        whatsapp_opt_in: prefWhatsApp === prefs?.whatsapp_opted_in ? undefined : prefWhatsApp,
       });
       setBanner("Notification preferences saved.");
       refresh();
@@ -406,7 +451,10 @@ export function AutomationsWorkspace() {
                         <select
                           aria-label="Trigger type"
                           value={wfTrigger}
-                          onChange={(e) => setWfTrigger(e.target.value)}
+                          onChange={(e) => {
+                            setWfTrigger(e.target.value);
+                            setWfWhatsApp(false);
+                          }}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
                           <option value="low_inventory">Low Inventory</option>
@@ -419,7 +467,10 @@ export function AutomationsWorkspace() {
                         <select
                           aria-label="Action type"
                           value={wfAction}
-                          onChange={(e) => setWfAction(e.target.value)}
+                          onChange={(e) => {
+                            setWfAction(e.target.value);
+                            setWfWhatsApp(false);
+                          }}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
                           <option value="notify_owner">Notify Owner</option>
@@ -430,6 +481,16 @@ export function AutomationsWorkspace() {
                           </option>
                           <option value="request_approval">Request Owner Approval</option>
                         </select>
+                        {whatsAppTemplate && (
+                          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <input
+                              type="checkbox"
+                              checked={wfWhatsApp}
+                              onChange={(e) => setWfWhatsApp(e.target.checked)}
+                            />
+                            {t(`whatsappTemplates.${whatsAppTemplate}`)}
+                          </label>
+                        )}
                         <select
                           aria-label="Scope branch"
                           value={wfBranchId}
@@ -516,6 +577,23 @@ export function AutomationsWorkspace() {
                           </Button>
                         </div>
                       )}
+                      {ex.status === "failed" && canManageAutomations && (
+                        ex.retry_block_reason ? (
+                          <p className="max-w-sm text-xs text-muted-foreground">
+                            {t(`retryBlocked.${ex.retry_block_reason}`)}
+                          </p>
+                        ) : ex.retry_block_reason === null ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={retryingId !== null}
+                            onClick={() => void handleRetry(ex)}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                            {retryingId === ex.id ? t("retrying") : t("retry")}
+                          </Button>
+                        ) : null
+                      )}
                     </div>
                   ))}
                 </CardContent>
@@ -562,7 +640,7 @@ export function AutomationsWorkspace() {
                               <Badge variant="outline">{n.delivery_status}</Badge>
                               <span className="font-semibold">{n.title}</span>
                             </div>
-                            <p className="text-xs text-muted-foreground">{n.body}</p>
+                            <p className="whitespace-pre-line text-xs text-muted-foreground">{n.body}</p>
                           </div>
                           {!n.is_read && (
                             <Button
@@ -644,6 +722,14 @@ export function AutomationsWorkspace() {
                             onChange={(e) => setPrefOptOut(e.target.checked)}
                           />
                           Opt out of non-critical notifications
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={prefWhatsApp}
+                            onChange={(e) => setPrefWhatsApp(e.target.checked)}
+                          />
+                          {t("whatsappConsent")}
                         </label>
                         <Button type="submit" className="w-full">
                           Save Preferences

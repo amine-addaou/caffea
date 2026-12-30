@@ -70,6 +70,7 @@ from app.schemas.phase4 import (
 )
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
+from app.services.automation_service import emit_business_event
 
 TWO_DP = Decimal("0.01")
 
@@ -767,6 +768,21 @@ async def create_staff_order(
             if tbl is not None:
                 tbl.status = "occupied"
         await db.flush()
+        await emit_business_event(
+            db,
+            organization_id=principal.organization_id,
+            branch_id=order.branch_id,
+            actor_user_id=principal.user_id,
+            trigger_type="new_order",
+            idempotency_key=f"staff_order:{order.id}",
+            trigger_payload={
+                "order_id": str(order.id),
+                "order_number": order.order_number,
+                "amount": str(order.total_amount),
+                "source": order.source,
+                "severity": "info",
+            },
+        )
         return _to_order_response(order)
 
 
@@ -790,6 +806,13 @@ async def update_order_status(
                 status_code=404,
             )
         _ensure_branch_scope(principal, order.branch_id)
+        if order.source == "pos_import":
+            raise AppError(
+                code="imported_pos_sale_read_only",
+                title="Imported POS Sale",
+                detail="This settled sale is maintained by its original cash register.",
+                status_code=409,
+            )
         order.status = payload.status
         if payload.payment_status is not None:
             order.payment_status = payload.payment_status
@@ -835,7 +858,28 @@ async def create_reservation(
         )
         db.add(res)
         await db.flush()
+        await _emit_new_reservation(db, res, actor_user_id=principal.user_id)
         return ReservationResponse.model_validate(res)
+
+
+async def _emit_new_reservation(
+    db: AsyncSession, reservation: Reservation, *, actor_user_id: uuid.UUID | None = None
+) -> None:
+    await emit_business_event(
+        db,
+        organization_id=reservation.organization_id,
+        branch_id=reservation.branch_id,
+        actor_user_id=actor_user_id,
+        trigger_type="new_reservation",
+        idempotency_key=f"reservation:{reservation.id}",
+        trigger_payload={
+            "reservation_id": str(reservation.id),
+            "party_size": reservation.party_size,
+            "reserved_for": reservation.reserved_for.isoformat(),
+            "status": reservation.status,
+            "severity": "info",
+        },
+    )
 
 
 async def update_reservation(
@@ -1062,8 +1106,6 @@ async def place_public_qr_order(
             details={"order_number": order.order_number, "total": str(order.total_amount)},
         )
 
-        from app.services.automation_service import emit_business_event
-
         await emit_business_event(
             db,
             organization_id=qr.organization_id,
@@ -1189,6 +1231,7 @@ async def create_public_reservation(
         )
         db.add(res)
         await db.flush()
+        await _emit_new_reservation(db, res)
         return PublicReservationConfirmedResponse(
             confirmation_code=res.confirmation_code,
             status=res.status,

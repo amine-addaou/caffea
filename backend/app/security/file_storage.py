@@ -9,6 +9,7 @@ import re
 import tempfile
 import uuid
 from dataclasses import dataclass
+from typing import Literal
 
 from app.core.errors import AppError
 
@@ -51,6 +52,7 @@ def validate_invoice_document(
     *,
     organization_id: uuid.UUID,
     original_filename: str | None,
+    declared_content_type: str | None = None,
 ) -> ValidatedUpload:
     """Validate invoice file size, magic bytes, and construct a tenant-isolated storage key."""
     if len(data) > MAX_INVOICE_DOCUMENT_BYTES:
@@ -61,6 +63,7 @@ def validate_invoice_document(
             status_code=413,
         )
     content_type, ext = detect_safe_invoice_type(data)
+    _require_matching_content_type(declared_content_type, content_type)
     checksum = hashlib.sha256(data).hexdigest()
     safe_name = sanitize_filename(original_filename)
     storage_key = f"org/{organization_id}/supplier_invoice/{uuid.uuid4()}{ext}"
@@ -109,29 +112,42 @@ def detect_safe_image_type(data: bytes) -> tuple[str, str]:
 
 def sanitize_filename(raw_name: str | None) -> str:
     """Strip path components and unsafe characters to prevent path traversal."""
-    base = pathlib.Path(raw_name or "upload").name
+    base = pathlib.PurePosixPath((raw_name or "upload").replace("\\", "/")).name
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
     return (cleaned or "upload")[:120]
 
 
-def validate_employee_photo(
+def _require_matching_content_type(declared: str | None, detected: str) -> None:
+    if declared is not None and declared.partition(";")[0].strip().lower() != detected:
+        raise AppError(
+            code="file_mime_mismatch",
+            title="File Type Mismatch",
+            detail="The file content does not match its declared MIME type.",
+            status_code=422,
+        )
+
+
+def validate_private_image(
     data: bytes,
     *,
     organization_id: uuid.UUID,
     original_filename: str | None,
+    category: Literal["employee_photo", "organization_logo"],
+    declared_content_type: str | None = None,
 ) -> ValidatedUpload:
     """Validate photo size, magic bytes, and construct a tenant-isolated storage key."""
     if len(data) > MAX_EMPLOYEE_PHOTO_BYTES:
         raise AppError(
             code="file_too_large",
             title="File Too Large",
-            detail="Employee photo must not exceed 2 MB.",
+            detail="Private images must not exceed 2 MB.",
             status_code=413,
         )
     content_type, ext = detect_safe_image_type(data)
+    _require_matching_content_type(declared_content_type, content_type)
     checksum = hashlib.sha256(data).hexdigest()
     safe_name = sanitize_filename(original_filename)
-    storage_key = f"org/{organization_id}/employee_photo/{uuid.uuid4()}{ext}"
+    storage_key = f"org/{organization_id}/{category}/{uuid.uuid4()}{ext}"
     return ValidatedUpload(
         content_type=content_type,
         extension=ext,

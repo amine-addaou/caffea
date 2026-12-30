@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
+import { PosSalesImport } from "@/components/operations/pos-sales-import";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
@@ -230,6 +231,8 @@ export function OperationsWorkspace() {
   }, [refreshTick]);
 
   const primaryBranchId = branches[0]?.id ?? "";
+  const canImportPosSales = authMe?.permissions.includes("orders.create")
+    && authMe.permissions.includes("orders.update");
 
   const runAction = async (fn: () => Promise<void>, successMessage?: string) => {
     setErr(null);
@@ -558,6 +561,11 @@ export function OperationsWorkspace() {
             {/* TAB 2: LIVE ORDERS QUEUE */}
             {tab === "orders" ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {canImportPosSales ? (
+                  <div className="md:col-span-2">
+                    <PosSalesImport branches={branches} onImported={triggerRefresh} />
+                  </div>
+                ) : null}
                 {orders.map((ord) => {
                   const nextStatus = NEXT_ORDER_STATUS[ord.status] ?? null;
                   return (

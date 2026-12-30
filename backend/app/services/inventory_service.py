@@ -59,13 +59,14 @@ from app.schemas.phase5 import (
     SupplierResponse,
     SupplierUpdateRequest,
 )
-from app.security.file_storage import (
-    read_private_object,
-    validate_invoice_document,
-    write_private_object,
-)
+from app.security.file_storage import validate_invoice_document
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
+from app.services.storage_service import (
+    PrivateFileDownload,
+    resolve_private_download,
+    store_private_upload,
+)
 
 TWO_DP = Decimal("0.01")
 THREE_DP = Decimal("0.001")
@@ -1490,16 +1491,35 @@ async def update_supplier_invoice_status(
         return SupplierInvoiceResponse.model_validate(inv)
 
 
+async def _ensure_invoice_attachment_scope(
+    db: AsyncSession, principal: AuthPrincipal, invoice: SupplierInvoice
+) -> None:
+    if principal.all_branches or invoice.purchase_order_id is None:
+        return
+    branch_id = (
+        await db.execute(
+            select(PurchaseOrder.branch_id).where(PurchaseOrder.id == invoice.purchase_order_id)
+        )
+    ).scalar_one_or_none()
+    if branch_id is None:
+        raise ForbiddenError("You do not have access to the invoice's purchase order.")
+    _ensure_branch_scope(principal, branch_id)
+
+
 async def upload_invoice_attachment_cafe(
     invoice_id: uuid.UUID,
     *,
     data: bytes,
     filename: str | None,
+    declared_content_type: str | None = None,
     principal: AuthPrincipal,
 ) -> SupplierInvoiceResponse:
     assert principal.organization_id is not None
     validated = validate_invoice_document(
-        data, organization_id=principal.organization_id, original_filename=filename
+        data,
+        organization_id=principal.organization_id,
+        original_filename=filename,
+        declared_content_type=declared_content_type,
     )
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         inv = (
@@ -1512,19 +1532,15 @@ async def upload_invoice_attachment_cafe(
                 detail="Supplier invoice not found.",
                 status_code=404,
             )
-        write_private_object(validated.storage_key, data)
-        fm = FileMetadata(
+        await _ensure_invoice_attachment_scope(db, principal, inv)
+        fm = await store_private_upload(
+            db,
             organization_id=principal.organization_id,
-            uploaded_by_user_id=principal.user_id,
+            user_id=principal.user_id,
             category="supplier_invoice",
-            storage_key=validated.storage_key,
-            original_filename_sanitized=validated.sanitized_filename,
-            content_type=validated.content_type,
-            size_bytes=validated.size_bytes,
-            sha256_checksum=validated.sha256_checksum,
+            upload=validated,
+            data=data,
         )
-        db.add(fm)
-        await db.flush()
         inv.file_id = fm.id
         await db.flush()
         return SupplierInvoiceResponse.model_validate(inv)
@@ -1532,7 +1548,7 @@ async def upload_invoice_attachment_cafe(
 
 async def download_invoice_attachment_cafe(
     invoice_id: uuid.UUID, *, principal: AuthPrincipal
-) -> tuple[bytes, str, str]:
+) -> PrivateFileDownload:
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         inv = (
             await db.execute(select(SupplierInvoice).where(SupplierInvoice.id == invoice_id))
@@ -1544,6 +1560,7 @@ async def download_invoice_attachment_cafe(
                 detail="No attached document found for this invoice.",
                 status_code=404,
             )
+        await _ensure_invoice_attachment_scope(db, principal, inv)
         fm = (
             await db.execute(select(FileMetadata).where(FileMetadata.id == inv.file_id))
         ).scalar_one_or_none()
@@ -1554,15 +1571,17 @@ async def download_invoice_attachment_cafe(
                 detail="Invoice file metadata is missing.",
                 status_code=404,
             )
-        content = read_private_object(fm.storage_key)
-        if content is None:
+        download = await resolve_private_download(
+            fm, organization_id=inv.organization_id, category="supplier_invoice"
+        )
+        if download is None:
             raise AppError(
                 code="invoice_file_missing",
                 title="Invoice File Unavailable",
                 detail="Stored invoice file could not be read.",
                 status_code=404,
             )
-        return content, fm.content_type, fm.original_filename_sanitized
+        return download
 
 
 async def list_supplier_messages_cafe(

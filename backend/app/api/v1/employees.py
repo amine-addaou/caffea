@@ -11,6 +11,7 @@ from app.api.dependencies import (
     get_current_principal,
     require_permission,
 )
+from app.api.private_files import private_file_response
 from app.core.config import Settings, get_settings
 from app.schemas.phase3 import (
     EmployeeCreateRequest,
@@ -24,6 +25,7 @@ from app.schemas.phase3 import (
     InvitationCreateRequest,
     InvitationResponse,
 )
+from app.security.file_storage import MAX_EMPLOYEE_PHOTO_BYTES
 from app.services import employee_service
 
 router = APIRouter(tags=["employees_and_invitations"])
@@ -78,11 +80,12 @@ async def upload_employee_photo(
     file: UploadFile = File(...),
     principal: AuthPrincipal = Depends(require_permission("employees.update")),
 ) -> EmployeeResponse:
-    data = await file.read()
+    data = await file.read(MAX_EMPLOYEE_PHOTO_BYTES + 1)
     return await employee_service.upload_employee_photo(
         employee_id,
         data=data,
         filename=file.filename,
+        declared_content_type=file.content_type,
         principal=principal,
     )
 
@@ -92,14 +95,8 @@ async def get_employee_photo(
     employee_id: uuid.UUID,
     principal: AuthPrincipal = Depends(require_permission("employees.read")),
 ) -> Response:
-    content, content_type = await employee_service.download_employee_photo(
-        employee_id, principal=principal
-    )
-    return Response(
-        content=content,
-        media_type=content_type,
-        headers={"Cache-Control": "private, max-age=60"},
-    )
+    download = await employee_service.download_employee_photo(employee_id, principal=principal)
+    return private_file_response(download)
 
 
 @router.post("/employees/{employee_id}/suspend", response_model=EmployeeResponse)

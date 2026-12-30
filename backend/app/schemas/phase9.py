@@ -94,6 +94,10 @@ class ExecutionApprovalDecisionRequest(BaseModel):
     note: str | None = Field(default=None, max_length=400)
 
 
+class ExecutionRetryRequest(BaseModel):
+    expected_attempt_count: int = Field(ge=1)
+
+
 class WorkflowExecutionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -113,6 +117,7 @@ class WorkflowExecutionResponse(BaseModel):
     completed_at: datetime | None
     created_at: datetime
     deduplicated: bool = False
+    retry_block_reason: str | None = None
 
 
 class NotificationPreferenceUpdateRequest(BaseModel):
@@ -124,6 +129,7 @@ class NotificationPreferenceUpdateRequest(BaseModel):
     quiet_hours_end: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
     categories: list[NotifCategory] | None = None
     opted_out: bool | None = None
+    whatsapp_opt_in: bool | None = None
 
 
 class NotificationPreferenceResponse(BaseModel):
@@ -140,6 +146,7 @@ class NotificationPreferenceResponse(BaseModel):
     quiet_hours_end: str | None
     categories: list[str]
     opted_out: bool
+    whatsapp_opted_in: bool = False
 
 
 class NotificationDispatchRequest(BaseModel):

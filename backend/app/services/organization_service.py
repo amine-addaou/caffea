@@ -14,6 +14,7 @@ from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError, ForbiddenError
 from app.database.session import db_session, tenant_scoped_session
 from app.models.audit import AuditLog
+from app.models.employees import FileMetadata
 from app.models.identity import Session
 from app.models.tenant import (
     Branch,
@@ -35,12 +36,18 @@ from app.schemas.phase2 import (
     RoleResponse,
     UpdateOrganizationRequest,
 )
+from app.security.file_storage import validate_private_image
 from app.security.rbac import ROLE_TEMPLATES
 from app.services.audit_service import record_audit_event
 from app.services.automation_service import provision_architecture_workflows
 from app.services.billing_service import (
     enforce_branch_entitlement,
     provision_trial_subscription,
+)
+from app.services.storage_service import (
+    PrivateFileDownload,
+    resolve_private_download,
+    store_private_upload,
 )
 
 CORE_ALWAYS_AVAILABLE_MODULES: dict[str, bool] = {
@@ -250,6 +257,75 @@ async def update_current_organization(
         )
         await db.flush()
         return OrganizationResponse.model_validate(org)
+
+
+async def upload_private_organization_logo(
+    *,
+    data: bytes,
+    filename: str | None,
+    declared_content_type: str | None,
+    principal: AuthPrincipal,
+) -> OrganizationResponse:
+    assert principal.organization_id is not None
+    validated = validate_private_image(
+        data,
+        organization_id=principal.organization_id,
+        original_filename=filename,
+        category="organization_logo",
+        declared_content_type=declared_content_type,
+    )
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+        metadata = await store_private_upload(
+            db,
+            organization_id=org.id,
+            user_id=principal.user_id,
+            category="organization_logo",
+            upload=validated,
+            data=data,
+        )
+        org.logo_file_key = metadata.storage_key
+        await record_audit_event(
+            db,
+            action="organization.logo_uploaded",
+            resource_type="file_metadata",
+            resource_id=str(metadata.id),
+            organization_id=org.id,
+            actor_user_id=principal.user_id,
+        )
+        return OrganizationResponse.model_validate(org)
+
+
+async def download_private_organization_logo(principal: AuthPrincipal) -> PrivateFileDownload:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        metadata = (
+            await db.execute(
+                select(FileMetadata)
+                .join(Organization, Organization.logo_file_key == FileMetadata.storage_key)
+                .where(
+                    Organization.id == principal.organization_id,
+                    FileMetadata.organization_id == principal.organization_id,
+                    FileMetadata.category == "organization_logo",
+                )
+            )
+        ).scalar_one_or_none()
+        if metadata is not None:
+            download = await resolve_private_download(
+                metadata, organization_id=principal.organization_id, category="organization_logo"
+            )
+            if download is not None:
+                return download
+    raise AppError(
+        code="logo_not_found",
+        title="Logo Not Found",
+        detail="No private logo is available for this organization.",
+        status_code=404,
+    )
 
 
 async def complete_onboarding(

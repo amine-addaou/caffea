@@ -515,6 +515,21 @@
     },
     "openPublicMenu": "فتح منيو الزبناء",
     "importCsv": "استيراد CSV",
+    "posImport": {
+      "title": "استيراد مبيعات الكاسة",
+      "description": "دخل غير التيكيات اللي تخلصو. استعمل نفس المرجع فكل ملف خارج من نفس الكاسة.",
+      "branch": "الفرع",
+      "register": "مرجع الكاسة",
+      "file": "ملف CSV",
+      "preview": "راجع الملف",
+      "importReady": "دخل التيكيات الصالحين ({count})",
+      "template": "حمّل نموذج CSV",
+      "working": "كنعالجو الملف…",
+      "failure": "ما قدرناش نعالجو ملف الكاسة.",
+      "previewResult": "{count} واجدين · {duplicates} مكررين · {rejected} مرفوضين",
+      "importResult": "{count} تدخلو · {duplicates} مكررين تفوتو · {rejected} ترفضو",
+      "rowError": "السطر {row} · التيكي {sale} · {detail}"
+    },
     "publicMenu": {
       "allCategories": "المنيو كامل",
       "addToOrder": "زيد",
@@ -667,7 +682,23 @@
     "dryRun": "جرّب بأمان",
     "runLive": "نفّذ دابا",
     "approve": "وافق",
-    "reject": "رفض"
+    "reject": "رفض",
+    "retry": "عاود المحاولة",
+    "retrying": "كنعاودو المحاولة…",
+    "retrySucceeded": "المحاولة نجحات.",
+    "retryFailed": "المحاولة ما نجحاتش.",
+    "whatsappConsent": "كنوافق نتوصل بتنبيهات CAFFÉA فواتساب على النمرة الدولية ديال الحساب ديالي.",
+    "whatsappTemplates": {
+      "daily_report": "صيفط الإشعار ديال التقرير اليومي فواتساب",
+      "critical_stock": "صيفط التنبيه ديال خصاص الستوك فواتساب",
+      "purchase_approval": "صيفط طلب الموافقة على الشرا فواتساب"
+    },
+    "retryBlocked": {
+      "outside_branch": "ما عندكش الصلاحية تعاود المحاولة فهاد الفرع.",
+      "not_failed": "دابا ما يمكنش تعاود هاد المحاولة.",
+      "workflow_inactive": "فعّل الأوتوماسيون قبل ما تعاود المحاولة.",
+      "unsafe_action": "إلا عاودتي المحاولة ممكن يتكرر نفس الإجراء."
+    }
   },
   "customers": {
     "eyebrow": "الزبناء، الوفاء والعروض",
