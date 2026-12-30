@@ -23,13 +23,16 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-async def _register_cafe(client: AsyncClient) -> tuple[dict[str, str], UUID, str, str]:
+async def _register_cafe(
+    client: AsyncClient, *, phone_number: str | None = None
+) -> tuple[dict[str, str], UUID, str, str]:
     credentials = {
         "email": f"ilyas-test-{secrets.token_hex(6)}@cafe-test.ma",
         "password": "LocalSmokeOnly!2026",
     }
     register = await client.post(
-        "/api/v1/auth/register", json={**credentials, "full_name": "Local Test Owner"}
+        "/api/v1/auth/register",
+        json={**credentials, "full_name": "Local Test Owner", "phone_number": phone_number},
     )
     assert register.status_code == 201, register.text
     login = await client.post("/api/v1/auth/login", json=credentials)
