@@ -74,8 +74,9 @@ class PlanCatalogEntry(BaseModel):
     plan_code: PlanCode
     name: str
     description: str
-    pricing_status: Literal["pending_market_validation"] = "pending_market_validation"
-    monthly_price_mad: Decimal | None = None
+    pricing_status: Literal["validated", "on_request"]
+    # Excluding VAT. None only when the price is on request.
+    monthly_price_mad: Decimal | None = Field(default=None, ge=Decimal("0"))
     entitlements: EntitlementLimitsSchema
 
 

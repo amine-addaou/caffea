@@ -3032,7 +3032,7 @@ export interface PlanCatalogEntryData {
   plan_code: PlanCode;
   name: string;
   description: string;
-  pricing_status: "pending_market_validation";
+  pricing_status: "validated" | "on_request";
   monthly_price_mad: string | null;
   entitlements: EntitlementLimitsData;
 }

@@ -56,7 +56,7 @@ flowchart LR
   - Idempotent Automation Engine with real-time event hooks (`low_inventory`, `new_order`, `unusual_activity`), 15-minute 24/7 scheduled ticks (daily briefings, overdue maintenance, stale camera watchdog), transactional email service ([`backend/app/services/email_service.py`](./backend/app/services/email_service.py)) supporting SMTP & Resend, loyalty ledger, feedback triage, and consent-only marketing drafts.
 - **Optional Edge-First Smart Vision & Commercial Billing (`/vision`, `/billing`):**
   - Opt-in camera analytics with DB `CHECK (facial_recognition_disabled = TRUE)`, Morocco Law 09-08 / CNDP acknowledgment gate, human-review-only Smart Till Check alerts, and resilient `edge/` package featuring `RTSPReconnectPolicy` exponential backoff, `SQLiteOfflineEventBuffer` for offline resilience, privacy payload guards, and 60 s heartbeat payloads.
-  - 6 configurable subscription tiers (final `MAD` prices intentionally pending market validation), backend quota enforcement (`402`), HMAC-SHA256 webhooks rejecting raw PAN/CVV (`422`), permanent `data_preservation_locked = TRUE`, and verified PostgreSQL 18 backup/restore drill ([`scripts/verify_backup_restore.sh`](./scripts/verify_backup_restore.sh)).
+  - 6 configurable subscription tiers (monthly `MAD` prices approved on 2026-12-30), backend quota enforcement (`402`), HMAC-SHA256 webhooks rejecting raw PAN/CVV (`422`), permanent `data_preservation_locked = TRUE`, and verified PostgreSQL 18 backup/restore drill ([`scripts/verify_backup_restore.sh`](./scripts/verify_backup_restore.sh)).
 
 ---
 
@@ -147,7 +147,7 @@ See [`docs/KNOWN_LIMITATIONS.md`](./docs/KNOWN_LIMITATIONS.md) for transparent b
 1. **Cloud Credentials Provisioning:** Add SMTP/Resend email credentials, `GEMINI_API_KEY`, Upstash Redis (`VALKEY_URL`), Cloudflare R2 private storage (`S3_*`), and Sentry/Uptime monitoring on Vercel.
 2. **Advanced AI & 24/7 Automations:** SSE response streaming, RBAC multi-tool function calling, 50-scenario multilingual evaluation suite (`FR`/`EN`/`AR`/`Darija`), multimodal supplier invoice OCR, remaining event hooks (`new_reservation`, `create_staff_order`, `employee_action`), per-timezone Cron digests & DLQ retries, and official Meta WhatsApp Business Cloud API integration.
 3. **Optional Smart Vision Field Validation:** Runnable multi-camera `edge/runner.py` + `edge/Dockerfile`, Apache-2.0/MIT model evaluation (RT-DETR / RF-DETR / YOLOX + MIT ByteTrack) annotated in CVAT on authorized café footage, and formal Morocco Law 09-08 / CNDP review prior to live camera deployment.
-4. **Commercialization & Pilot Café:** Market-validated `MAD` pricing, official Moroccan/international payment credentials (CMI / Payzone / Stripe), final custom domain (`caffea.ma` under `APP_ENV=production`), Neon backup restore verification, and a 2–4 week pilot café rollout.
+4. **Commercialization & Pilot Café:** Official Moroccan payment credentials (CMI / Payzone) and a 2–4 week pilot café rollout. The `MAD` prices are approved, the Neon restore drill passed, and production stays on `caffea-ma.vercel.app`.
 
 ---
 

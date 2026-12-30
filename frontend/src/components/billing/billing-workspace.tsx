@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -49,6 +49,14 @@ function usagePercent(used: number, max: number): number {
 
 export function BillingWorkspace() {
   const t = useTranslations("billing");
+  const locale = useLocale();
+  const formatPrice = (amount: string) =>
+    new Intl.NumberFormat(locale === "ary" ? "ar-MA" : locale, {
+      style: "currency",
+      currency: "MAD",
+      currencyDisplay: "code",
+      maximumFractionDigits: 0,
+    }).format(Number(amount));
 
   const [tab, setTab] = React.useState<BillingTab>("overview");
   const [authMe, setAuthMe] = React.useState<AuthMeResponse | null>(null);
@@ -427,6 +435,8 @@ export function BillingWorkspace() {
               </CardContent>
             </Card>
 
+            <p className="text-xs text-muted-foreground">{t("pricingNote")}</p>
+
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
               {catalog.plans.map((plan) => {
                 const isCurrent = summary?.subscription.plan_code === plan.plan_code;
@@ -438,12 +448,20 @@ export function BillingWorkspace() {
                     <CardHeader>
                       <div className="flex items-center justify-between gap-2">
                         <CardTitle className="text-lg">{plan.name}</CardTitle>
-                        {isCurrent ? (
-                          <Badge variant="sage">Current</Badge>
-                        ) : (
-                          <Badge variant="outline">Custom MAD</Badge>
-                        )}
+                        {isCurrent ? <Badge variant="sage">Current</Badge> : null}
                       </div>
+                      <p className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-editorial text-2xl font-semibold">
+                          {plan.monthly_price_mad === null
+                            ? t("priceOnRequest")
+                            : formatPrice(plan.monthly_price_mad)}
+                        </span>
+                        {plan.monthly_price_mad === null ? null : (
+                          <span className="text-xs text-muted-foreground">
+                            {plan.plan_code === "trial" ? t("trialPeriod") : t("perMonthExclTax")}
+                          </span>
+                        )}
+                      </p>
                       <CardDescription>{plan.description}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">

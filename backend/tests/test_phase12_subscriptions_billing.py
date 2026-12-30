@@ -79,13 +79,21 @@ async def test_phase12_subscriptions_entitlements_webhooks_and_rls() -> None:
         )
         headers_a = {"X-CSRF-Token": ctx_a["csrf"]}
 
-        # 1. Public plan catalog never invents unvalidated final pricing
+        # 1. Public plan catalog shows the approved monthly prices (MAD, excluding VAT)
         catalog_resp = await owner_a.get("/api/v1/billing/plans")
         assert catalog_resp.status_code == 200
         catalog = catalog_resp.json()
         assert len(catalog["plans"]) == 6
-        assert all(p["pricing_status"] == "pending_market_validation" for p in catalog["plans"])
-        assert all(p["monthly_price_mad"] is None for p in catalog["plans"])
+        assert {
+            p["plan_code"]: (p["pricing_status"], p["monthly_price_mad"]) for p in catalog["plans"]
+        } == {
+            "trial": ("validated", "0"),
+            "basic": ("validated", "199"),
+            "professional": ("validated", "399"),
+            "advanced_ai": ("validated", "799"),
+            "multi_branch": ("validated", "1499"),
+            "enterprise": ("on_request", None),
+        }
 
         # 2. New café automatically has a 14-day trial subscription with data preservation locked
         sub_resp = await owner_a.get("/api/v1/billing/subscription")

@@ -117,7 +117,7 @@
 ### 4.1 Valider les tarifs finaux MAD & Passerelle de paiement Maroc/International
 
 - [x] Étude préliminaire du marché faite le 30/12/2026 (Notion).
-- [ ] Estimer les coûts puis valider les prix mensuels en MAD (`backend/app/schemas/phase12.py` — `monthly_price_mad: Decimal | None = None` → valeur validée ; aucun prix n'est inventé d'ici là).
+- [x] Coût IA estimé et prix mensuels validés le 30/12/2026, en MAD hors taxes : Basic 199, Professional 399, Advanced AI 799, Multi-Branch 1 499, Enterprise sur devis (`backend/app/services/billing_service.py`).
 - [ ] Demander un devis à **CMI** et **Payzone** (frais, délais, paiement récurrent). **Stripe** ne prend pas en charge le Maroc.
 - [ ] Ouvrir le compte marchand validé et renseigner les clés (`CMI_MERCHANT_ID`, `PAYZONE_MERCHANT_ID`, `BILLING_WEBHOOK_SECRET`) dans Infisical/Vercel admin — aucun stockage de carte bancaire (rejet `422` sur PAN/CVV).
 
@@ -126,7 +126,7 @@
 - [x] **Restauration locale PostgreSQL 18 validée** (`scripts/verify_backup_restore.sh` : 58/58 tables, 53/53 `FORCE RLS`, 64/64 policies — voir `docs/BACKUP_AND_RECOVERY.md`).
 - [x] **Restauration Neon Cloud testée le 30/12/2026** par Amine sur une branche isolée : 61/61 tables, 56/56 `FORCE RLS`, 73/73 policies (voir `docs/BACKUP_AND_RECOVERY.md`).
 - [ ] Avant le café pilote : prévoir une sauvegarde au-delà des 6 h d'historique de Neon Free, puis refaire le test avec des lignes fictives supprimées.
-- [ ] Relier le nom de domaine final `caffea.ma`, passer `APP_ENV=production` et vérifier `SESSION_COOKIE_SECURE=true`.
+- [x] Domaine : décision du 30/12/2026 de garder `caffea-ma.vercel.app`, sans nouveau nom de domaine.
 - [ ] Sélectionner le 1er café pilote (2 à 4 semaines), consolider les retours avant l'ouverture publique.
 
 ---

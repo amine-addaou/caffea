@@ -139,7 +139,7 @@ Returns non-sensitive platform capabilities, supported locales (`fr`, `en`, `ar`
 - `GET /api/v1/vision/events`, `GET /api/v1/vision/reviews`, `POST /api/v1/vision/reviews/{review_id}/decision` (`vision.manage` — human-in-the-loop review decisions with mandatory notes and audit logging).
 
 ## Implemented Endpoints (Phase 12 — Subscriptions, Backend Entitlements & Verified Webhooks)
-- `GET /api/v1/billing/plans` — Public catalog of 6 commercial tiers (with pricing honestly marked `pending_market_validation`) and payment provider readiness (`manual_invoice`, `cmi_morocco`, `payzone_morocco`, `stripe`).
+- `GET /api/v1/billing/plans` — Public catalog of 6 commercial tiers (monthly MAD prices excluding VAT; `enterprise` is `on_request`) and payment provider readiness (`manual_invoice`, `cmi_morocco`, `payzone_morocco`, `stripe`).
 - `GET /api/v1/billing/subscription` (`org.read`) — Active subscription state, backend-enforced entitlements, live resource usage meters (branches, employees, monthly AI requests, cameras, storage MB), and data-preservation policy.
 - `POST /api/v1/billing/subscription/plan` (`billing.manage`) — Idempotent plan tier & optional add-on switch immediately updating live backend quotas.
 - `POST /api/v1/billing/checkout` (`billing.manage`) — Idempotent tokenized checkout initiation (honestly returning `provider_unconfigured` until approved CMI / Payzone / Stripe credentials are configured).
