@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.logging import request_id_ctx
+from app.core.monitoring import flush_error_reports
 
 logger = logging.getLogger(__name__)
 
@@ -127,10 +128,13 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        # This handler runs outside the request middleware, which has already cleared the ID.
+        request_id_ctx.set(getattr(request.state, "request_id", None))
         logger.exception(
             "Unhandled server exception",
             extra={"context": {"path": str(request.url.path), "method": request.method}},
         )
+        await flush_error_reports()
         return _problem_response(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             code="internal_server_error",
