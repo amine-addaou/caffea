@@ -794,7 +794,11 @@
       "events": "Billing History"
     },
     "switchPlan": "Select Plan",
-    "startCheckout": "Prepare Payment"
+    "startCheckout": "Prepare Payment",
+    "priceOnRequest": "On request",
+    "perMonthExclTax": "excl. VAT / month",
+    "trialPeriod": "for 14 days",
+    "pricingNote": "Monthly prices in Moroccan dirhams, excluding VAT. Annual billing and the Smart Vision add-on are priced on request."
   },
   "estimator": {
     "badge": "FINANCIAL & OPERATIONAL SIMULATOR",

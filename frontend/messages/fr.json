@@ -794,7 +794,11 @@
       "events": "Historique des factures"
     },
     "switchPlan": "Choisir cette formule",
-    "startCheckout": "Préparer le règlement"
+    "startCheckout": "Préparer le règlement",
+    "priceOnRequest": "Sur devis",
+    "perMonthExclTax": "HT / mois",
+    "trialPeriod": "pendant 14 jours",
+    "pricingNote": "Prix mensuels en dirhams, hors taxes. Le paiement annuel et l'option Smart Vision sont sur devis."
   },
   "estimator": {
     "badge": "SIMULATEUR FINANCIER & OPÉRATIONNEL",

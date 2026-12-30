@@ -794,7 +794,11 @@
       "events": "سجل الفواتير"
     },
     "switchPlan": "اختيار هذه الباقة",
-    "startCheckout": "تجهيز الدفع"
+    "startCheckout": "تجهيز الدفع",
+    "priceOnRequest": "حسب الطلب",
+    "perMonthExclTax": "دون احتساب الضريبة / شهرياً",
+    "trialPeriod": "لمدة 14 يوماً",
+    "pricingNote": "الأسعار شهرية بالدرهم المغربي ودون احتساب الضريبة. يُحدَّد سعر الدفع السنوي وخيار Smart Vision حسب الطلب."
   },
   "estimator": {
     "badge": "المحاكي المالي والتشغيلي",

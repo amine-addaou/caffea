@@ -794,7 +794,11 @@
       "events": "سجل الفاكتورات"
     },
     "switchPlan": "بدّل لهاد الباقة",
-    "startCheckout": "وجّد الخلاص"
+    "startCheckout": "وجّد الخلاص",
+    "priceOnRequest": "على حساب الطلب",
+    "perMonthExclTax": "بلا ضريبة / فالشهر",
+    "trialPeriod": "لمدة 14 يوم",
+    "pricingNote": "الأثمنة بالدرهم فالشهر وبلا ضريبة. الخلاص السنوي وخيار Smart Vision الثمن ديالهم على حساب الطلب."
   },
   "estimator": {
     "badge": "حاسبة الربح والتسيير الاحترافية",

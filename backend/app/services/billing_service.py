@@ -2,7 +2,7 @@
 
 Core policies:
 - Every new café automatically starts on a non-expiring-data 14-day `trial` tier.
-- Plan pricing is explicitly marked pending market research & cost analysis (never invented).
+- Plan prices are the monthly MAD amounts, excluding VAT, approved on 2026-12-30.
 - Backend strictly enforces quotas (branches, employees, cameras, smart vision) on writes.
 - Expired/suspended subscriptions NEVER delete café business data (read/export preserved).
 - External payment providers (CMI, Payzone, Stripe) require verified merchant credentials and
@@ -54,6 +54,8 @@ from app.services.audit_service import record_audit_event
 PLAN_TEMPLATES: dict[PlanCode, PlanCatalogEntry] = {
     "trial": PlanCatalogEntry(
         plan_code="trial",
+        pricing_status="validated",
+        monthly_price_mad=Decimal("0"),
         name="Trial / Evaluation",
         description="14-day evaluation with zero hardware required to test core café operations.",
         entitlements=EntitlementLimitsSchema(
@@ -71,6 +73,8 @@ PLAN_TEMPLATES: dict[PlanCode, PlanCatalogEntry] = {
     ),
     "basic": PlanCatalogEntry(
         plan_code="basic",
+        pricing_status="validated",
+        monthly_price_mad=Decimal("199"),
         name="Basic Café",
         description=(
             "Single-branch digital menu, QR ordering, tables, inventory, and employee controls."
@@ -90,6 +94,8 @@ PLAN_TEMPLATES: dict[PlanCode, PlanCatalogEntry] = {
     ),
     "professional": PlanCatalogEntry(
         plan_code="professional",
+        pricing_status="validated",
+        monthly_price_mad=Decimal("399"),
         name="Professional",
         description=(
             "Multi-shift café with supplier portal, preventive maintenance, BI, and automations."
@@ -109,6 +115,8 @@ PLAN_TEMPLATES: dict[PlanCode, PlanCatalogEntry] = {
     ),
     "advanced_ai": PlanCatalogEntry(
         plan_code="advanced_ai",
+        pricing_status="validated",
+        monthly_price_mad=Decimal("799"),
         name="Advanced AI & Vision",
         description=(
             "Expanded AI Agent Team quotas, forecasting, and optional edge Smart Vision channels."
@@ -128,6 +136,8 @@ PLAN_TEMPLATES: dict[PlanCode, PlanCatalogEntry] = {
     ),
     "multi_branch": PlanCatalogEntry(
         plan_code="multi_branch",
+        pricing_status="validated",
+        monthly_price_mad=Decimal("1499"),
         name="Multi-Branch Group",
         description="Cross-branch comparisons, inter-branch stock transfers, and group governance.",
         entitlements=EntitlementLimitsSchema(
@@ -145,6 +155,7 @@ PLAN_TEMPLATES: dict[PlanCode, PlanCatalogEntry] = {
     ),
     "enterprise": PlanCatalogEntry(
         plan_code="enterprise",
+        pricing_status="on_request",
         name="Enterprise Hospitality",
         description="Custom multi-region limits, dedicated onboarding, and SLA support.",
         entitlements=EntitlementLimitsSchema(
@@ -174,8 +185,8 @@ DATA_PRESERVATION_NOTICE = (
 )
 
 PRICING_NOTICE = (
-    "Commercial tier pricing is intentionally left configurable until Moroccan pilot telemetry "
-    "and market validation are completed by Amine ADDAOU."
+    "Monthly prices in MAD, excluding VAT. Annual billing, the Smart Vision add-on and the "
+    "Enterprise plan are priced on request."
 )
 
 
