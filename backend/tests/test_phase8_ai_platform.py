@@ -24,6 +24,7 @@ from app.ai.forecasting import build_seasonal_forecast, format_seasonal_forecast
 from app.ai.gateway import (
     GatewaySynthesisRequest,
     GatewaySynthesisResult,
+    select_gemini_tools,
     stream_via_gateway,
     synthesize_via_gateway,
 )
@@ -34,6 +35,7 @@ from app.ai.provider_usage import ProviderCall
 from app.api.dependencies import AuthPrincipal
 from app.api.v1.ai import stream_ai_assistant
 from app.core.config import Settings, get_settings
+from app.core.logging import JsonFormatter
 from app.database.session import tenant_scoped_session
 from app.main import create_app
 from app.models.ai import AIConversation, AIRequestReservation, AIUsageLedger
@@ -55,6 +57,7 @@ async def test_workspace_chat_uses_dedicated_gemini_or_reports_unavailability(
 ) -> None:
     answer = "I'm Gemini, powering the CAFFÉA assistant."
     calls = []
+    monkeypatch.setattr("app.ai.gateway._RETRY_DELAY_SECONDS", 0)
 
     def provider(request: Request) -> Response:
         calls.append(request)
@@ -82,7 +85,7 @@ async def test_workspace_chat_uses_dedicated_gemini_or_reports_unavailability(
         assistant_gemini_api_key=SecretStr("assistant-test-key") if available is not None else None,
     )
     events = [event async for event in stream_via_gateway(request, settings=settings)]
-    assert len(calls) == (0 if available is None else 1)
+    assert len(calls) == {None: 0, True: 1, False: 2}[available]
     result = events[-1]
     assert isinstance(result, GatewaySynthesisResult)
     if available:
@@ -92,6 +95,81 @@ async def test_workspace_chat_uses_dedicated_gemini_or_reports_unavailability(
         assert result.provider_name == "deterministic_local"
         assert "unavailable" in result.content
         assert "Gemini" not in result.content
+
+
+def _planner_reply(name: str, args: dict[str, str]) -> Response:
+    return Response(200, json={"candidates": [{
+        "content": {"parts": [{"functionCall": {"name": name, "args": args}}]},
+        "finishReason": "STOP",
+    }]})
+
+
+@pytest.mark.parametrize(
+    ("statuses", "calls_made", "succeeds"),
+    [([503, 200], 2, True), ([503, 503], 2, False), ([429, 200], 1, False)],
+)
+async def test_gemini_planner_retries_temporary_errors_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    statuses: list[int], calls_made: int, succeeds: bool,
+) -> None:
+    calls: list[Request] = []
+
+    def provider(request: Request) -> Response:
+        status = statuses[len(calls)]
+        calls.append(request)
+        return _planner_reply("get_low_stock_items", {}) if status == 200 else Response(status)
+
+    monkeypatch.setattr("app.ai.gateway._RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr(
+        "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
+    )
+    selection = await select_gemini_tools(
+        "Quel stock est bas ?", {"get_low_stock_items": "Low stock"}, locale="fr",
+        settings=Settings(
+            _env_file=None, app_env="test",
+            assistant_gemini_api_key=SecretStr("assistant-test-key"),
+        ),
+        provider_calls=[], assistant_key_only=True,
+    )
+    assert len(calls) == calls_made
+    assert (selection is not None and selection.names == ("get_low_stock_items",)) is succeeds
+    logged = [json.loads(JsonFormatter().format(record)) for record in caplog.records
+              if record.name == "app.ai.gateway"]
+    assert [entry["context"]["status_code"] for entry in logged] == (
+        [] if succeeds else [statuses[-1] if calls_made == 2 else statuses[0]]
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "locale"),
+    [
+        ("Quel stock est bas actuellement ?", None),
+        ("Combien de café arabica reste-t-il ?", None),
+        ("Jawbni b darija: chno kandir f la page Stock?", "ary"),
+        ("Réponds en anglais", "en"),
+        ("أجب بالعربية", "ar"),
+        ("جاوبني بالدارجة", "ary"),
+    ],
+)
+async def test_planner_changes_language_only_when_the_question_names_one(
+    monkeypatch: pytest.MonkeyPatch, question: str, locale: str | None,
+) -> None:
+    def provider(_: Request) -> Response:
+        return _planner_reply("set_reply_language", {"locale": locale or "ary"})
+
+    monkeypatch.setattr(
+        "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
+    )
+    selection = await select_gemini_tools(
+        question, {"get_low_stock_items": "Low stock"}, locale="fr",
+        settings=Settings(
+            _env_file=None, app_env="test",
+            assistant_gemini_api_key=SecretStr("assistant-test-key"),
+        ),
+        provider_calls=[], assistant_key_only=True,
+    )
+    assert selection is not None
+    assert selection.reply_locale == locale
 
 
 @pytest.mark.parametrize(
@@ -1051,7 +1129,8 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
             headers=auth,
         )
         assert "144.00" in local_finance.text
-        assert len(captured) == 5
+        # Four earlier calls, plus the unavailable one and its single retry.
+        assert len(captured) == 6
 
         before_plan = (await mgr_a.get("/api/v1/ai/usage")).json()
         combined = await mgr_a.post(
