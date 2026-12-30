@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -141,60 +142,94 @@ class OpenCVRTSPFrameSource:
         target_fps: float = 3.0,
         privacy_masks: tuple[PrivacyMaskPolygon, ...] = (),
         reconnect_policy: RTSPReconnectPolicy | None = None,
+        on_live_frame: Callable[[Any], None] | None = None,
     ) -> None:
         self.rtsp_url = rtsp_url
         self.target_fps = max(0.2, min(15.0, target_fps))
         self.privacy_masks = privacy_masks
         self.reconnect_policy = reconnect_policy or RTSPReconnectPolicy()
+        self.on_live_frame = on_live_frame
 
     def iter_frames(self, max_frames: int = 0) -> Iterator[FramePacket]:
-        """Yield masked in-RAM frames indefinitely (max_frames=0) or up to max_frames."""
+        """Yield newest masked in-RAM frames with zero buffering lag via a background grabber."""
         import cv2
 
         os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
         min_interval = 1.0 / self.target_fps
-        emitted = 0
-        attempt = 0
-        cap: Any = None
+        stop_grab = threading.Event()
+        frame_lock = threading.Lock()
+        latest_state: dict[str, Any] = {"frame": None, "seq": 0}
 
-        try:
-            while max_frames <= 0 or emitted < max_frames:
-                if cap is None or not cap.isOpened():
-                    attempt += 1
-                    cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
-                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-                    if not cap.isOpened():
-                        delay = self.reconnect_policy.delay_for_attempt(attempt)
-                        logger.warning(
-                            "RTSP stream unavailable; retrying in %.1fs (attempt=%d)",
-                            delay,
-                            attempt,
-                        )
+        def _grabber() -> None:
+            attempt = 0
+            cap: Any = None
+            last_preview = 0.0
+            try:
+                while not stop_grab.is_set():
+                    if cap is None or not cap.isOpened():
+                        attempt += 1
+                        cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
+                        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                        if not cap.isOpened():
+                            delay = self.reconnect_policy.delay_for_attempt(attempt)
+                            logger.warning(
+                                "RTSP stream unavailable; retrying in %.1fs (attempt=%d)",
+                                delay,
+                                attempt,
+                            )
+                            cap.release()
+                            cap = None
+                            stop_grab.wait(delay)
+                            continue
+                        attempt = 0
+
+                    ok, frame_bgr = cap.read()
+                    if not ok or frame_bgr is None:
                         cap.release()
                         cap = None
-                        time.sleep(delay)
                         continue
-                    attempt = 0
 
-                frame_start = time.monotonic()
-                ok, frame_bgr = cap.read()
-                if not ok or frame_bgr is None:
+                    apply_privacy_masks_in_ram(frame_bgr, self.privacy_masks)
+                    now_m = time.monotonic()
+                    if self.on_live_frame is not None and (now_m - last_preview) >= 0.032:
+                        self.on_live_frame(frame_bgr)
+                        last_preview = now_m
+                    with frame_lock:
+                        latest_state["frame"] = frame_bgr
+                        latest_state["seq"] += 1
+            finally:
+                if cap is not None:
                     cap.release()
-                    cap = None
+
+        grab_thread = threading.Thread(target=_grabber, daemon=True)
+        grab_thread.start()
+
+        emitted = 0
+        last_seq = 0
+        mask_ids = tuple(m.mask_id for m in self.privacy_masks)
+        try:
+            while max_frames <= 0 or emitted < max_frames:
+                frame_start = time.monotonic()
+                frame_bgr = None
+                with frame_lock:
+                    if latest_state["frame"] is not None and latest_state["seq"] != last_seq:
+                        frame_bgr = latest_state["frame"].copy()
+                        last_seq = int(latest_state["seq"])
+
+                if frame_bgr is None:
+                    time.sleep(0.05)
                     continue
 
-                applied_masks = apply_privacy_masks_in_ram(frame_bgr, self.privacy_masks)
                 height, width = int(frame_bgr.shape[0]), int(frame_bgr.shape[1])
                 yield FramePacket(
                     frame_index=emitted,
                     captured_at=datetime.now(UTC),
                     width=width,
                     height=height,
-                    privacy_masks_applied=applied_masks,
+                    privacy_masks_applied=mask_ids,
                     has_raw_buffer=True,
                     raw_buffer=frame_bgr,
                 )
-                # Explicit drop immediately after caller finishes processing
                 del frame_bgr
                 emitted += 1
 
@@ -202,5 +237,5 @@ class OpenCVRTSPFrameSource:
                 if elapsed < min_interval:
                     time.sleep(min_interval - elapsed)
         finally:
-            if cap is not None:
-                cap.release()
+            stop_grab.set()
+            grab_thread.join(timeout=2.0)

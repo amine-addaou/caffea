@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile, status
 
 from app.api.dependencies import (
     AuthPrincipal,
@@ -20,6 +20,11 @@ from app.schemas.phase4 import (
     CsvProductImportResponse,
     OrderResponse,
     OrderStatusUpdateRequest,
+    PosConnectorConfigureRequest,
+    PosConnectorStatusResponse,
+    PosCsvImportResponse,
+    PosTicketIngestRequest,
+    PosTicketIngestResponse,
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
@@ -288,3 +293,69 @@ async def create_public_reservation(
             status_code=429,
         )
     return await operations_service.create_public_reservation(org_slug, payload)
+
+
+# --- Universal POS Connector (Webhook + CSV/Z-Caisse + Live Sync) ---
+
+
+@router.get("/operations/pos-connector", response_model=PosConnectorStatusResponse)
+async def get_pos_connector_status(
+    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+) -> PosConnectorStatusResponse:
+    return await operations_service.get_pos_connector_status(principal)
+
+
+@router.post("/operations/pos-connector/configure", response_model=PosConnectorStatusResponse)
+async def configure_pos_connector(
+    payload: PosConnectorConfigureRequest,
+    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+) -> PosConnectorStatusResponse:
+    return await operations_service.configure_pos_connector(payload, principal=principal)
+
+
+@router.post(
+    "/operations/pos-connector/test-ticket",
+    response_model=PosTicketIngestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ingest_pos_ticket_authenticated(
+    payload: PosTicketIngestRequest,
+    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+) -> PosTicketIngestResponse:
+    return await operations_service.ingest_pos_ticket_authenticated(payload, principal=principal)
+
+
+@router.post(
+    "/operations/pos-connector/import-csv",
+    response_model=PosCsvImportResponse,
+)
+async def import_pos_orders_csv(
+    file: UploadFile = File(...),
+    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+) -> PosCsvImportResponse:
+    data = await file.read()
+    if len(data) > 2 * 1024 * 1024:
+        raise AppError(
+            code="file_too_large",
+            title="POS CSV File Too Large",
+            detail="POS CSV export must not exceed 2 MB.",
+            status_code=413,
+        )
+    return await operations_service.import_pos_orders_csv(data, principal=principal)
+
+
+@router.post(
+    "/operations/pos-connector/webhook/{org_slug}",
+    response_model=PosTicketIngestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ingest_pos_webhook_ticket(
+    org_slug: str,
+    payload: PosTicketIngestRequest,
+    x_pos_webhook_secret: str | None = Header(default=None, alias="X-POS-Webhook-Secret"),
+) -> PosTicketIngestResponse:
+    return await operations_service.ingest_pos_webhook_ticket(
+        org_slug,
+        payload,
+        raw_webhook_secret=x_pos_webhook_secret,
+    )

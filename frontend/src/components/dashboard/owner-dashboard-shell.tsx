@@ -44,6 +44,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspaceBackdrop, WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   createBranch,
@@ -72,6 +73,40 @@ const RevenueChart = dynamic(
     loading: () => <div className="h-[290px] w-full animate-pulse rounded-xl bg-muted/70" />,
   }
 );
+
+function formatAuditAction(action: string): string {
+  const map: Record<string, string> = {
+    "auth.login": "Connexion réussie",
+    "auth.logout": "Déconnexion",
+    "auth.register": "Compte créé",
+    "auth.mfa_enabled": "Double protection activée",
+    "vision.camera_created": "Caméra ajoutée",
+    "vision.camera_updated": "Caméra mise à jour",
+    "vision.camera_activated": "Suivi caméra activé",
+    "vision.cndp_acknowledged": "Conformité CNDP validée",
+    "vision.token_rotated": "Clé caméra renouvelée",
+    "branch.created": "Établissement ajouté",
+    "organization.created": "Café configuré",
+    "employee.invited": "Collaborateur invité",
+    "employee.removed": "Accès employé révoqué",
+    "product.created": "Produit ajouté à la carte",
+    "order.created": "Nouvelle commande",
+  };
+  return map[action] ?? action.replaceAll(".", " · ").replaceAll("_", " ");
+}
+
+function formatAuditResource(resource: string): string {
+  const map: Record<string, string> = {
+    camera_device: "Caméra",
+    user: "Compte",
+    organization: "Café",
+    branch: "Établissement",
+    employee_profile: "Équipe",
+    product: "Carte",
+    order: "Commande",
+  };
+  return map[resource] ?? resource.replaceAll("_", " ");
+}
 
 function getInitials(name: string): string {
   const parts = name
@@ -425,7 +460,7 @@ export function OwnerDashboardShell() {
     <nav aria-label="Navigation principale" className="space-y-5">
       {navGroups.map((group) => (
         <div key={group.groupKey} className="space-y-1">
-          <p className="px-3 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-primary/75">
+          <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/70 dark:text-brass-soft/75">
             {t(`navGroups.${group.groupKey}`)}
           </p>
           {group.items.map((item) => {
@@ -436,26 +471,35 @@ export function OwnerDashboardShell() {
                 href={item.href}
                 onClick={() => setMobileNavOpen(false)}
                 className={cn(
-                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2 text-sm transition-all duration-200",
+                  "group relative flex items-center justify-between rounded-xl px-3.5 py-2.5 text-[13.5px] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
                   item.active
-                    ? "bg-linear-to-r from-espresso to-[#5C2111] text-cream font-semibold shadow-sm"
-                    : "text-foreground/85 hover:bg-muted/80 hover:text-foreground hover:translate-x-0.5 rtl:hover:-translate-x-0.5"
+                    ? "bg-linear-to-r from-espresso to-[#6A2812] text-cream font-semibold shadow-[0_8px_22px_rgba(74,25,12,0.22)] dark:from-brass dark:to-[#B87C38] dark:text-[#180A04] dark:shadow-[0_8px_24px_rgba(200,146,76,0.36)]"
+                    : "text-foreground/80 hover:bg-espresso/[0.06] hover:text-foreground hover:translate-x-1 rtl:hover:-translate-x-1 dark:text-cream/80 dark:hover:bg-white/[0.08] dark:hover:text-cream"
                 )}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
                     className={cn(
-                      "h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110",
-                      item.active ? "text-brass-soft" : "text-primary/80"
+                      "h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110",
+                      item.active
+                        ? "text-brass-soft dark:text-[#180A04]"
+                        : "text-primary/80 group-hover:text-primary dark:text-brass-soft/85 dark:group-hover:text-brass-soft"
                     )}
                     aria-hidden="true"
                   />
                   <span className="truncate">{t(`nav.${item.key}`)}</span>
                 </span>
                 {item.badge ? (
-                  <Badge variant="outline" className="text-[10px] shrink-0">
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider shrink-0",
+                      item.active
+                        ? "border-cream/30 bg-cream/15 text-cream dark:border-[#180A04]/25 dark:bg-[#180A04]/10 dark:text-[#180A04]"
+                        : "border-brass/40 bg-brass/10 text-primary dark:border-brass/35 dark:bg-brass/12 dark:text-brass-soft"
+                    )}
+                  >
                     {item.badge}
-                  </Badge>
+                  </span>
                 ) : null}
               </Link>
             );
@@ -466,89 +510,127 @@ export function OwnerDashboardShell() {
   );
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop Categorized Luxury Sidebar */}
-      <aside className="hidden lg:flex w-72 shrink-0 flex-col justify-between border-e border-border bg-card/95 p-5 overflow-y-auto">
-        <div className="space-y-6">
-          <Link href="/" className="block">
-            <BrandLogo
-              size="sm"
-              title={org ? org.name : tBrand("name")}
-              subtitle={authMe.user.full_name}
-            />
-          </Link>
-          {renderSidebarNav()}
-        </div>
+    <WorkspaceBackdrop>
+      <div className="flex min-h-screen text-foreground">
+        {/* Desktop Theme-Adaptive Luxury Sidebar (Light Cream-Linen & Dark Espresso) */}
+        <aside className="sidebar-scroll relative hidden lg:flex w-72 shrink-0 flex-col justify-between overflow-y-auto overflow-x-hidden border-e border-border/70 bg-linear-to-b from-[#FBF7F0] via-[#F6EEE2] to-[#EFE4D4] p-5 text-foreground shadow-[4px_0_28px_rgba(74,25,12,0.05)] dark:border-brass/25 dark:from-[#1A0A05] dark:via-[#150804] dark:to-[#100502] dark:text-cream dark:shadow-[8px_0_40px_rgba(20,7,3,0.22)]">
+          <Image
+            src="/images/hero/chapter-1-cream.jpg"
+            alt=""
+            fill
+            sizes="300px"
+            aria-hidden="true"
+            className="pointer-events-none object-cover object-center opacity-28 dark:hidden animate-ken-burns"
+          />
+          <Image
+            src="/images/hero/chapter-2-espresso.jpg"
+            alt=""
+            fill
+            sizes="300px"
+            aria-hidden="true"
+            className="pointer-events-none hidden object-cover object-center dark:block dark:opacity-22 animate-ken-burns"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-linear-to-b from-[#FBF7F0]/78 via-[#F6EEE2]/72 to-[#EFE4D4]/84 dark:from-[#1A0A05]/86 dark:via-[#150804]/90 dark:to-[#100502]/94"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 -end-16 h-52 w-52 rounded-full bg-brass/15 dark:bg-brass/20 blur-3xl animate-ambient-orb"
+          />
 
-        <div className="space-y-3 pt-5 border-t border-border mt-6">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleLogout}
-            className="w-full justify-center"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{tAuth("logout")}</span>
-          </Button>
+          <div className="relative z-10 space-y-6">
+            <Link
+              href="/"
+              className="block rounded-2xl border border-border/70 bg-card/80 p-3 backdrop-blur-md transition-all hover:border-brass/50 hover:shadow-xs dark:border-cream/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]"
+            >
+              <BrandLogo
+                size="sm"
+                title={org ? org.name : tBrand("name")}
+                subtitle={authMe.user.full_name}
+              />
+            </Link>
+            {renderSidebarNav()}
+          </div>
 
-          <div className="rounded-xl border border-border bg-muted/45 p-3 text-xs space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-muted-foreground">{t("backendStatusLabel")}</span>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold",
-                  backendOnline ? "text-sage" : "text-muted-foreground"
-                )}
-              >
+          <div className="relative z-10 space-y-3 pt-5 border-t border-border/70 dark:border-cream/12 mt-6">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card/85 px-3.5 py-2.5 text-xs font-semibold text-foreground transition-all hover:border-brass/55 hover:bg-card dark:border-cream/18 dark:bg-white/[0.06] dark:text-cream dark:hover:bg-white/[0.12] cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5 text-primary dark:text-brass-soft" aria-hidden="true" />
+              <span>{tAuth("logout")}</span>
+            </button>
+
+            <div className="rounded-xl border border-border/70 bg-card/75 p-3 text-xs backdrop-blur-md dark:border-cream/12 dark:bg-white/[0.05] space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-muted-foreground dark:text-cream/70">
+                  {t("backendStatusLabel")}
+                </span>
                 <span
                   className={cn(
-                    "h-2 w-2 rounded-full",
-                    backendOnline === true
-                      ? "bg-sage animate-pulse"
-                      : backendOnline === false
-                        ? "bg-terracotta"
-                        : "bg-brass animate-pulse"
+                    "inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold",
+                    backendOnline
+                      ? "text-sage dark:text-emerald-400"
+                      : "text-muted-foreground dark:text-cream/65"
                   )}
-                />
-                {backendOnline ? t("backendOnline") : t("backendOffline")}
-              </span>
-            </div>
-            <p className="text-[11px] text-muted-foreground">{tBrand("shortName")}</p>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Navigation Drawer */}
-      {mobileNavOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/60 backdrop-blur-xs">
-          <div className="flex h-full w-72 flex-col justify-between bg-card p-5 shadow-2xl overflow-y-auto">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
-                <BrandLogo size="sm" title={org ? org.name : tBrand("name")} />
-                <button
-                  type="button"
-                  onClick={() => setMobileNavOpen(false)}
-                  aria-label="Fermer"
-                  className="rounded-lg p-1.5 hover:bg-muted cursor-pointer"
                 >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
+                  <span
+                    className={cn(
+                      "h-2 w-2 rounded-full",
+                      backendOnline === true
+                        ? "bg-sage dark:bg-emerald-400 animate-pulse"
+                        : backendOnline === false
+                          ? "bg-terracotta"
+                          : "bg-brass animate-pulse"
+                    )}
+                  />
+                  {backendOnline ? t("backendOnline") : t("backendOffline")}
+                </span>
               </div>
-              {renderSidebarNav()}
+              <p className="text-[11px] text-muted-foreground dark:text-cream/55">
+                {tBrand("shortName")}
+              </p>
             </div>
-            <Button variant="secondary" size="sm" onClick={handleLogout} className="mt-4 w-full">
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{tAuth("logout")}</span>
-            </Button>
           </div>
-          <button
-            type="button"
-            aria-label="Close overlay"
-            onClick={() => setMobileNavOpen(false)}
-            className="flex-1 cursor-pointer"
-          />
-        </div>
-      ) : null}
+        </aside>
+
+        {/* Mobile Navigation Drawer */}
+        {mobileNavOpen ? (
+          <div className="fixed inset-0 z-50 flex lg:hidden bg-obsidian/65 backdrop-blur-sm">
+            <div className="sidebar-scroll relative flex h-full w-72 flex-col justify-between overflow-y-auto bg-linear-to-b from-[#FBF7F0] to-[#EFE4D4] p-5 text-foreground shadow-2xl dark:from-[#1A0A05] dark:to-[#100502] dark:text-cream">
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <BrandLogo size="sm" title={org ? org.name : tBrand("name")} />
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen(false)}
+                    aria-label="Fermer"
+                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted dark:text-cream/80 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                {renderSidebarNav()}
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground dark:border-cream/18 dark:bg-white/[0.06] dark:text-cream cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5 text-primary dark:text-brass-soft" aria-hidden="true" />
+                <span>{tAuth("logout")}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-label="Close overlay"
+              onClick={() => setMobileNavOpen(false)}
+              className="flex-1 cursor-pointer"
+            />
+          </div>
+        ) : null}
 
       {/* Quick-Command Launcher Modal (Ctrl+K) */}
       {commandOpen ? (
@@ -686,52 +768,38 @@ export function OwnerDashboardShell() {
 
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-5 sm:p-8">
           {/* ============================================================
-              PERSONALIZED ANIMATED MAHOGANY WELCOME COMMAND BANNER
+              PERSONALIZED ANIMATED PHOTOGRAPHIC COMMAND BANNER
           ============================================================ */}
-          <section className="relative overflow-hidden rounded-[24px] border border-brass/40 bg-[#1A0A05] text-cream shadow-[0_20px_55px_rgba(26,10,5,0.22)] animate-hero-enter">
-            <Image
-              src="/images/hero/chapter-4-lounge.jpg"
-              alt=""
-              fill
-              sizes="1200px"
-              aria-hidden="true"
-              className="object-cover object-center opacity-20 animate-ken-burns"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-linear-to-r from-[#170803]/97 via-[#291108]/90 to-[#140703]/94"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-16 end-8 h-56 w-56 rounded-full bg-brass/25 blur-3xl animate-ambient-orb"
-            />
-            <div
-              aria-hidden="true"
-              className="relative z-10 h-[2px] w-full bg-linear-to-r from-espresso via-brass-soft to-espresso animate-gold-beam"
-            />
-
-            <div className="relative z-10 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-brass-soft">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{org ? org.name : t("eyebrow")}</span>
-                  <span className="text-cream/35">·</span>
-                  <span className="capitalize text-cream/75">{formattedDate}</span>
-                </div>
-                <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-cream">
-                  {t(`welcome.${greetingKey}`, { name: firstName })}
-                </h1>
-                <p className="text-xs sm:text-sm text-cream/75 max-w-xl">
-                  {org ? t("welcome.subtitleReady") : t("welcome.subtitleSetup")}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <WorkspacePhotoBanner
+            imageSrc="/images/hero/chapter-4-lounge.jpg"
+            eyebrow={
+              <>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{org ? org.name : t("eyebrow")}</span>
+                <span className="text-cream/35">·</span>
+                <span className="capitalize text-cream/85">{formattedDate}</span>
+              </>
+            }
+            title={t(`welcome.${greetingKey}`, { name: firstName })}
+            subtitle={org ? t("welcome.subtitleReady") : t("welcome.subtitleSetup")}
+            badges={
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 bg-white/10 px-3 py-1 text-[11px] font-medium text-cream backdrop-blur-md">
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full",
+                    backendOnline ? "bg-emerald-400 animate-pulse" : "bg-brass animate-pulse"
+                  )}
+                />
+                <span>{backendOnline ? t("backendOnline") : t("backendOffline")}</span>
+              </span>
+            }
+            actions={
+              <>
                 <Link
                   href={org ? "/operations" : "/onboarding"}
                   className={cn(
                     buttonVariants({ variant: "gold", size: "md" }),
-                    "btn-sheen shadow-[0_8px_24px_rgba(200,146,76,0.35)]"
+                    "btn-sheen shadow-[0_10px_28px_rgba(200,146,76,0.42)]"
                   )}
                 >
                   <span>{org ? t("welcome.primaryAction") : t("welcome.setupAction")}</span>
@@ -739,13 +807,87 @@ export function OwnerDashboardShell() {
                 </Link>
                 <Link
                   href="/profile"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/25 bg-white/[0.06] px-4 py-2.5 text-xs font-semibold text-cream hover:bg-white/14 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/30 bg-white/10 px-4 py-2.5 text-xs font-semibold text-cream backdrop-blur-md hover:bg-white/20 transition-all"
                 >
                   <UserCircle2 className="h-4 w-4 text-brass-soft" aria-hidden="true" />
                   <span>{t("nav.profile")}</span>
                 </Link>
-              </div>
-            </div>
+              </>
+            }
+          />
+
+          {/* INTERACTIVE PHOTOGRAPHIC QUICK-ACCESS SHOWCASE */}
+          <section
+            aria-label="Accès rapide par espace"
+            className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 animate-hero-enter-delay-1"
+          >
+            {(
+              [
+                {
+                  href: "/operations",
+                  img: "/images/hero/chapter-1-cream.jpg",
+                  title: t("nav.menu"),
+                  desc: "Carte digitale, QR tables & commandes en direct",
+                  icon: QrCode,
+                },
+                {
+                  href: "/inventory",
+                  img: "/images/hero/chapter-2-espresso.jpg",
+                  title: t("nav.inventory"),
+                  desc: "Stocks ingrédients, alertes & fournisseurs",
+                  icon: Boxes,
+                },
+                {
+                  href: "/assistant",
+                  img: "/images/hero/chapter-3-olive.jpg",
+                  title: t("nav.advisor"),
+                  desc: "Vos chiffres clés et réponses instantanées",
+                  icon: MessageSquareText,
+                },
+                {
+                  href: "/vision",
+                  img: "/images/hero/chapter-4-lounge.jpg",
+                  title: t("nav.vision"),
+                  desc: "Affluence en salle & caméras en 1 clic",
+                  icon: Camera,
+                },
+              ] as const
+            ).map((tile) => {
+              const Icon = tile.icon;
+              return (
+                <Link
+                  key={tile.href}
+                  href={tile.href}
+                  className="group relative flex min-h-[124px] flex-col justify-end overflow-hidden rounded-2xl border border-brass/30 bg-[#1B0C06] p-4 text-cream shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-brass hover:shadow-[0_18px_36px_rgba(44,14,6,0.22)]"
+                >
+                  <Image
+                    src={tile.img}
+                    alt=""
+                    fill
+                    sizes="320px"
+                    aria-hidden="true"
+                    className="object-cover object-center opacity-50 transition-transform duration-700 ease-out group-hover:scale-110"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-linear-to-t from-[#140703]/95 via-[#1C0B05]/65 to-[#140703]/25"
+                  />
+                  <div className="relative z-10 flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-brass-soft">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                        <span className="text-sm font-semibold text-cream">{tile.title}</span>
+                      </div>
+                      <p className="text-[11px] leading-snug text-cream/80">{tile.desc}</p>
+                    </div>
+                    <ArrowRight
+                      className="mt-1 h-4 w-4 shrink-0 text-brass-soft transition-transform duration-300 group-hover:translate-x-1 rtl:rotate-180 rtl:group-hover:-translate-x-1"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </Link>
+              );
+            })}
           </section>
 
           {/* SMART GUIDED 4-STEP LAUNCH CHECKLIST (AUTO-TRACKED) */}
@@ -829,29 +971,37 @@ export function OwnerDashboardShell() {
             </div>
           ) : null}
 
-          {/* 4 Live Verified KPI Cards with Staggered Motion */}
+          {/* 4 Live Verified KPI Cards with Editorial Typography & Staggered Motion */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {kpiCards.map((card) => (
               <Card
                 key={card.key}
                 className={cn(
                   card.delayClass,
-                  "transition-all duration-300 hover:-translate-y-1 hover:border-brass/60 hover:shadow-[0_14px_34px_rgba(74,25,12,0.08)]"
+                  "group relative overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:border-brass/65 hover:shadow-[0_16px_38px_rgba(74,25,12,0.1)]"
                 )}
               >
-                <CardHeader className="pb-2">
+                <div
+                  aria-hidden="true"
+                  className="h-[3px] w-full bg-linear-to-r from-espresso/60 via-brass to-espresso/60 opacity-70 transition-opacity group-hover:opacity-100"
+                />
+                <CardHeader className="pb-2 pt-4">
                   <div className="flex items-center justify-between gap-2">
-                    <CardDescription className="text-xs font-medium uppercase tracking-wider">
+                    <CardDescription className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                       {t(`kpis.${card.key}.label`)}
                     </CardDescription>
-                    <Badge variant={card.badgeVariant}>{t(`kpis.${card.key}.badge`)}</Badge>
+                    <Badge variant={card.badgeVariant} className="shrink-0">
+                      {t(`kpis.${card.key}.badge`)}
+                    </Badge>
                   </div>
                 </CardHeader>
                 <CardContent className="flex items-baseline justify-between gap-2 pt-1">
-                  <span className="font-mono text-2xl font-semibold tabular-nums-clean text-foreground">
+                  <span className="font-editorial text-3xl font-semibold tracking-tight tabular-nums-clean text-foreground whitespace-nowrap">
                     {card.value}
                   </span>
-                  <span className="font-mono text-xs font-semibold text-sage">{card.sub}</span>
+                  <span className="font-mono text-xs font-semibold text-sage whitespace-nowrap">
+                    {card.sub}
+                  </span>
                 </CardContent>
               </Card>
             ))}
@@ -913,46 +1063,46 @@ export function OwnerDashboardShell() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Link
                     href="/operations"
                     className={cn(
                       buttonVariants({ variant: "secondary", size: "sm" }),
-                      "justify-between"
+                      "justify-between px-4"
                     )}
                   >
-                    <span>{t("quickActions.openMenu")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Carte &amp; QR</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/inventory"
                     className={cn(
                       buttonVariants({ variant: "secondary", size: "sm" }),
-                      "justify-between"
+                      "justify-between px-4"
                     )}
                   >
-                    <span>{t("quickActions.openStock")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Stocks</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/employees"
                     className={cn(
                       buttonVariants({ variant: "secondary", size: "sm" }),
-                      "justify-between"
+                      "justify-between px-4"
                     )}
                   >
-                    <span>{t("quickActions.openTeam")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Équipe</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/assistant"
                     className={cn(
                       buttonVariants({ variant: "primary", size: "sm" }),
-                      "justify-between btn-sheen"
+                      "justify-between px-4 btn-sheen"
                     )}
                   >
-                    <span>{t("quickActions.openAdvisor")}</span>
-                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                    <span className="truncate">Conseiller</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                 </div>
               </CardContent>
@@ -977,7 +1127,7 @@ export function OwnerDashboardShell() {
                       onClick={() => setShowAddBranch((v) => !v)}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>+</span>
+                      <span>Ajouter</span>
                     </Button>
                   ) : null}
                 </CardHeader>
@@ -1061,13 +1211,15 @@ export function OwnerDashboardShell() {
                     auditLogs.map((entry) => (
                       <div
                         key={entry.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/80 px-3.5 py-2.5 text-xs transition-colors hover:border-brass/40"
                       >
                         <div className="flex items-center gap-2">
                           <Badge variant={entry.status === "success" ? "sage" : "terracotta"}>
-                            {entry.action}
+                            {formatAuditAction(entry.action)}
                           </Badge>
-                          <span className="text-muted-foreground">{entry.resource_type}</span>
+                          <span className="font-medium text-muted-foreground">
+                            {formatAuditResource(entry.resource_type)}
+                          </span>
                         </div>
                         <span className="font-mono text-[11px] text-muted-foreground">
                           {new Date(entry.created_at).toLocaleString()}
@@ -1081,6 +1233,7 @@ export function OwnerDashboardShell() {
           ) : null}
         </main>
       </div>
-    </div>
+      </div>
+    </WorkspaceBackdrop>
   );
 }

@@ -28,6 +28,7 @@ import {
   type EstimatorPreset,
 } from "@/components/marketing/cafe-estimator-modal";
 import { SiteFooter } from "@/components/marketing/site-footer";
+import { fetchAuthMe } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type ProfileKey = "solo" | "multi" | "vision";
@@ -59,6 +60,25 @@ export function EditorialLanding() {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [estimatorOpen, setEstimatorOpen] = React.useState(false);
   const [estimatorPreset, setEstimatorPreset] = React.useState<EstimatorPreset>("solo");
+  const [loggedInFirstName, setLoggedInFirstName] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    fetchAuthMe(controller.signal)
+      .then((me) => {
+        if (!active) return;
+        const first = me.user.full_name.trim().split(/\s+/)[0] || me.user.full_name;
+        setLoggedInFirstName(first);
+      })
+      .catch(() => {
+        if (active) setLoggedInFirstName(null);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
 
   const openEstimatorWith = (preset: EstimatorPreset) => {
     setEstimatorPreset(preset);
@@ -205,31 +225,49 @@ export function EditorialLanding() {
                 <ThemeToggle />
               </div>
 
-              <Link
-                href="/login"
-                className={cn(
-                  "hidden md:inline-flex items-center rounded-full px-3.5 py-2 text-xs font-semibold transition-all duration-200",
-                  navOnDark
-                    ? "text-cream/90 hover:bg-cream/12 hover:text-cream"
-                    : "text-obsidian/85 hover:bg-obsidian/8 hover:text-obsidian dark:text-cream/90 dark:hover:bg-cream/12"
-                )}
-              >
-                {t("auth.loginLink")}
-              </Link>
+              {loggedInFirstName ? (
+                <Link
+                  href="/dashboard"
+                  className={cn(
+                    buttonVariants({
+                      variant: navOnDark ? "gold" : "editorialSolid",
+                      size: "sm",
+                    }),
+                    "btn-sheen hidden sm:inline-flex shadow-md"
+                  )}
+                >
+                  <span>Mon espace ({loggedInFirstName})</span>
+                  <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className={cn(
+                      "hidden md:inline-flex items-center rounded-full px-3.5 py-2 text-xs font-semibold transition-all duration-200",
+                      navOnDark
+                        ? "text-cream/90 hover:bg-cream/12 hover:text-cream"
+                        : "text-obsidian/85 hover:bg-obsidian/8 hover:text-obsidian dark:text-cream/90 dark:hover:bg-cream/12"
+                    )}
+                  >
+                    {t("auth.loginLink")}
+                  </Link>
 
-              <Link
-                href="/register"
-                className={cn(
-                  buttonVariants({
-                    variant: navOnDark ? "gold" : "editorialSolid",
-                    size: "sm",
-                  }),
-                  "btn-sheen hidden sm:inline-flex shadow-md"
-                )}
-              >
-                <span>{t("auth.registerLink")}</span>
-                <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
-              </Link>
+                  <Link
+                    href="/register"
+                    className={cn(
+                      buttonVariants({
+                        variant: navOnDark ? "gold" : "editorialSolid",
+                        size: "sm",
+                      }),
+                      "btn-sheen hidden sm:inline-flex shadow-md"
+                    )}
+                  >
+                    <span>{t("auth.registerLink")}</span>
+                    <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+                  </Link>
+                </>
+              )}
 
               <button
                 type="button"

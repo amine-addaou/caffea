@@ -1,6 +1,12 @@
 """SQLAlchemy ORM models registry for Alembic discovery."""
 
-from app.models.ai import AIConversation, AIMessage, AIToolExecution, AIUsageLedger
+from app.models.ai import (
+    AIConversation,
+    AIMessage,
+    AIRequestReservation,
+    AIToolExecution,
+    AIUsageLedger,
+)
 from app.models.analytics import BusinessReport
 from app.models.audit import AuditLog
 from app.models.automation import (
@@ -53,7 +59,13 @@ from app.models.tenant import (
     Role,
     RolePermission,
 )
-from app.models.vision import CameraDevice, VisionAlertReview, VisionEvent
+from app.models.vision import (
+    CameraDevice,
+    VisionAlertReview,
+    VisionBridgePairing,
+    VisionEvent,
+    VisionLiveSignal,
+)
 from app.models.workforce_equipment import (
     AttendanceRecord,
     EquipmentAsset,
@@ -66,6 +78,7 @@ from app.models.workforce_equipment import (
 __all__ = [
     "AIConversation",
     "AIMessage",
+    "AIRequestReservation",
     "AIToolExecution",
     "AIUsageLedger",
     "AttendanceRecord",
@@ -118,7 +131,9 @@ __all__ = [
     "SupplierPortalAccess",
     "User",
     "VisionAlertReview",
+    "VisionBridgePairing",
     "VisionEvent",
+    "VisionLiveSignal",
     "WorkforceShift",
     "WorkforceTask",
 ]

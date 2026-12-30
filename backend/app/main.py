@@ -18,6 +18,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextAndSecurityHeadersMiddleware
+from app.core.monitoring import configure_error_monitoring
 from app.database.session import dispose_engine
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
     configure_logging(level=resolved_settings.log_level, log_format=resolved_settings.log_format)
+    configure_error_monitoring(resolved_settings)
 
     app = FastAPI(
         title=resolved_settings.app_name,

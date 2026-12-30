@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import AuthPrincipal
@@ -58,13 +59,14 @@ from app.schemas.phase5 import (
     SupplierResponse,
     SupplierUpdateRequest,
 )
-from app.security.file_storage import (
-    read_private_object,
-    validate_invoice_document,
-    write_private_object,
-)
+from app.security.file_storage import validate_invoice_document
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
+from app.services.storage_service import (
+    PrivateFileDownload,
+    resolve_private_download,
+    store_private_upload,
+)
 
 TWO_DP = Decimal("0.01")
 THREE_DP = Decimal("0.001")
@@ -1229,6 +1231,33 @@ async def mark_po_confirmed_manually(
         return _to_po_response(po)
 
 
+async def get_receivable_purchase_order(
+    db: AsyncSession, po_id: uuid.UUID, *, principal: AuthPrincipal, lock: bool = False
+) -> PurchaseOrder:
+    query = select(PurchaseOrder).options(selectinload(PurchaseOrder.items)).where(
+        PurchaseOrder.id == po_id
+    )
+    po = await db.scalar(query.with_for_update() if lock else query)
+    if po is None:
+        raise AppError(
+            code="po_not_found",
+            title="Purchase Order Not Found",
+            detail="Purchase order not found.",
+            status_code=404,
+        )
+    _ensure_branch_scope(principal, po.branch_id)
+    if po.status not in (
+        "approved", "sent_to_supplier", "supplier_confirmed", "in_transit", "partially_received"
+    ):
+        raise AppError(
+            code="invalid_po_transition",
+            title="Goods Receipt Not Allowed",
+            detail=f"Cannot receive goods for a purchase order in status '{po.status}'.",
+            status_code=409,
+        )
+    return po
+
+
 async def receive_purchase_order_goods(
     po_id: uuid.UUID,
     payload: PurchaseOrderReceiveRequest,
@@ -1238,37 +1267,9 @@ async def receive_purchase_order_goods(
     """Record goods receipt and atomically update linked branch inventory & stock ledger."""
     assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        po = (
-            await db.execute(
-                select(PurchaseOrder)
-                .options(selectinload(PurchaseOrder.items))
-                .where(PurchaseOrder.id == po_id)
-                .with_for_update()
-            )
-        ).scalar_one_or_none()
-        if po is None:
-            raise AppError(
-                code="po_not_found",
-                title="Purchase Order Not Found",
-                detail="Purchase order not found.",
-                status_code=404,
-            )
-        _ensure_branch_scope(principal, po.branch_id)
-        if po.status not in (
-            "approved",
-            "sent_to_supplier",
-            "supplier_confirmed",
-            "in_transit",
-            "partially_received",
-        ):
-            raise AppError(
-                code="invalid_po_transition",
-                title="Goods Receipt Not Allowed",
-                detail=f"Cannot receive goods for a purchase order in status '{po.status}'.",
-                status_code=409,
-            )
-
+        po = await get_receivable_purchase_order(db, po_id, principal=principal, lock=True)
         po_item_map = {it.id: it for it in po.items}
+        reviewed_lines: set[uuid.UUID] = set()
         for rec in payload.items:
             po_line = po_item_map.get(rec.purchase_order_item_id)
             if po_line is None:
@@ -1279,6 +1280,20 @@ async def receive_purchase_order_goods(
                     status_code=404,
                 )
             qty_now = _q3(rec.quantity_received_now)
+            if payload.invoice_reviewed:
+                if (
+                    po_line.id in reviewed_lines
+                    or qty_now != rec.quantity_received_now
+                    or rec.quantity_received_before != po_line.quantity_received
+                    or qty_now > po_line.quantity_ordered - po_line.quantity_received
+                ):
+                    raise AppError(
+                        code="invoice_receipt_quantity_conflict",
+                        title="Invoice Receipt Needs Review",
+                        detail="Check for duplicate lines and verify the outstanding quantities.",
+                        status_code=409,
+                    )
+                reviewed_lines.add(po_line.id)
             po_line.quantity_received = _q3(po_line.quantity_received + qty_now)
 
             if po_line.inventory_item_id is not None:
@@ -1325,7 +1340,10 @@ async def receive_purchase_order_goods(
             organization_id=principal.organization_id,
             branch_id=po.branch_id,
             actor_user_id=principal.user_id,
-            details={"po_number": po.po_number, "status": po.status},
+            details={
+                "po_number": po.po_number, "status": po.status,
+                **({"invoice_reviewed": True} if payload.invoice_reviewed else {}),
+            },
         )
         return _to_po_response(po)
 
@@ -1473,16 +1491,35 @@ async def update_supplier_invoice_status(
         return SupplierInvoiceResponse.model_validate(inv)
 
 
+async def _ensure_invoice_attachment_scope(
+    db: AsyncSession, principal: AuthPrincipal, invoice: SupplierInvoice
+) -> None:
+    if principal.all_branches or invoice.purchase_order_id is None:
+        return
+    branch_id = (
+        await db.execute(
+            select(PurchaseOrder.branch_id).where(PurchaseOrder.id == invoice.purchase_order_id)
+        )
+    ).scalar_one_or_none()
+    if branch_id is None:
+        raise ForbiddenError("You do not have access to the invoice's purchase order.")
+    _ensure_branch_scope(principal, branch_id)
+
+
 async def upload_invoice_attachment_cafe(
     invoice_id: uuid.UUID,
     *,
     data: bytes,
     filename: str | None,
+    declared_content_type: str | None = None,
     principal: AuthPrincipal,
 ) -> SupplierInvoiceResponse:
     assert principal.organization_id is not None
     validated = validate_invoice_document(
-        data, organization_id=principal.organization_id, original_filename=filename
+        data,
+        organization_id=principal.organization_id,
+        original_filename=filename,
+        declared_content_type=declared_content_type,
     )
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         inv = (
@@ -1495,19 +1532,15 @@ async def upload_invoice_attachment_cafe(
                 detail="Supplier invoice not found.",
                 status_code=404,
             )
-        write_private_object(validated.storage_key, data)
-        fm = FileMetadata(
+        await _ensure_invoice_attachment_scope(db, principal, inv)
+        fm = await store_private_upload(
+            db,
             organization_id=principal.organization_id,
-            uploaded_by_user_id=principal.user_id,
+            user_id=principal.user_id,
             category="supplier_invoice",
-            storage_key=validated.storage_key,
-            original_filename_sanitized=validated.sanitized_filename,
-            content_type=validated.content_type,
-            size_bytes=validated.size_bytes,
-            sha256_checksum=validated.sha256_checksum,
+            upload=validated,
+            data=data,
         )
-        db.add(fm)
-        await db.flush()
         inv.file_id = fm.id
         await db.flush()
         return SupplierInvoiceResponse.model_validate(inv)
@@ -1515,7 +1548,7 @@ async def upload_invoice_attachment_cafe(
 
 async def download_invoice_attachment_cafe(
     invoice_id: uuid.UUID, *, principal: AuthPrincipal
-) -> tuple[bytes, str, str]:
+) -> PrivateFileDownload:
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         inv = (
             await db.execute(select(SupplierInvoice).where(SupplierInvoice.id == invoice_id))
@@ -1527,6 +1560,7 @@ async def download_invoice_attachment_cafe(
                 detail="No attached document found for this invoice.",
                 status_code=404,
             )
+        await _ensure_invoice_attachment_scope(db, principal, inv)
         fm = (
             await db.execute(select(FileMetadata).where(FileMetadata.id == inv.file_id))
         ).scalar_one_or_none()
@@ -1537,15 +1571,17 @@ async def download_invoice_attachment_cafe(
                 detail="Invoice file metadata is missing.",
                 status_code=404,
             )
-        content = read_private_object(fm.storage_key)
-        if content is None:
+        download = await resolve_private_download(
+            fm, organization_id=inv.organization_id, category="supplier_invoice"
+        )
+        if download is None:
             raise AppError(
                 code="invoice_file_missing",
                 title="Invoice File Unavailable",
                 detail="Stored invoice file could not be read.",
                 status_code=404,
             )
-        return content, fm.content_type, fm.original_filename_sanitized
+        return download
 
 
 async def list_supplier_messages_cafe(

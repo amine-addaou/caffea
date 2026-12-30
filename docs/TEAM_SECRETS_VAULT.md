@@ -1,7 +1,7 @@
 # CAFFÉA — Coffre à Secrets Équipe (5 Membres · 0 $/mois) & Synchronisation Vercel
 
 **Auteur officiel du projet :** Amine ADDAOU  
-**Objectif :** Permettre aux **5 membres de l'équipe** d'ajouter et de mettre à jour leurs clés API (SMTP, OpenRouter/Gemini, Upstash Redis, Cloudflare R2, WhatsApp, Sentry) directement vers **Vercel** à **0 $/mois**, **sans jamais commiter de fichier `.env` dans Git** et **sans jamais partager les identifiants Vercel du propriétaire**.
+**Objectif :** Permettre aux **5 membres de l'équipe** d'ajouter et de mettre à jour leurs clés API (SMTP, API Gemini, Upstash Redis, Backblaze B2, WhatsApp, Sentry) directement vers **Vercel** à **0 $/mois**, **sans jamais commiter de fichier `.env` dans Git** et **sans jamais partager les identifiants Vercel du propriétaire**.
 
 ---
 
@@ -28,8 +28,8 @@
 
 ### Étape 2 — Inviter les 4 collaborateurs (5/5 comptes gratuits)
 Dans **Organization Settings → Access Control → Users → Invite**, inviter :
-1. **Abderrahmane BENHADDOU** — rôle `Member` / `Developer` (IA / LLM : `AI_GATEWAY_*`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`)
-2. **ILYAS BOUFELSS** — rôle `Member` / `Developer` (Automatisations, R2, WhatsApp : `S3_*`, `WHATSAPP_CLOUD_API_TOKEN`)
+1. **Abderrahmane BENHADDOU** — rôle `Member` / `Developer` (IA / LLM : `AI_GATEWAY_*`, `GEMINI_API_KEY`, `ASSISTANT_GEMINI_API_KEY`)
+2. **ILYAS BOUFELSS** — rôle `Member` / `Developer` (Automatisations, Backblaze B2, WhatsApp : `S3_*`, `WHATSAPP_CLOUD_API_TOKEN`)
 3. **Hatim ACHERKOUK** — rôle `Member` / `Developer` (Tests / QA / Portails : variables `dev` & `staging`)
 4. **Youssef ALAOUI HICHAMI** — rôle `Member` / `Developer` (Cloud / SMTP / Monitoring : `SMTP_*` / `MAIL_*`, `RESEND_API_KEY`, `VALKEY_URL`, `SENTRY_DSN`)
 
@@ -51,7 +51,7 @@ Dans **Organization Settings → Access Control → Users → Invite**, inviter 
 | Membre | Variables à renseigner dans Infisical (`/integrations`) |
 | --- | --- |
 | **Youssef ALAOUI HICHAMI** | `EMAIL_PROVIDER`, `SMTP_HOST` / `MAIL_SERVER`, `SMTP_PORT` / `MAIL_PORT`, `SMTP_USERNAME` / `MAIL_USERNAME`, `SMTP_PASSWORD` / `MAIL_PASSWORD`, `EMAIL_FROM` / `MAIL_DEFAULT_SENDER`, `EMAIL_REPLY_TO`, `RESEND_API_KEY`, `VALKEY_URL`, `SENTRY_DSN` |
-| **Abderrahmane BENHADDOU** | `AI_GATEWAY_PROVIDER`, `AI_GATEWAY_BASE_URL`, `AI_GATEWAY_API_KEY` / `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `AI_GATEWAY_MODEL`, `AI_GATEWAY_COMPLEX_MODEL` |
+| **Abderrahmane BENHADDOU** | `AI_GATEWAY_PROVIDER`, `GEMINI_API_KEY`, `ASSISTANT_GEMINI_API_KEY`, `AI_GATEWAY_MODEL`, `AI_GATEWAY_COMPLEX_MODEL` |
 | **ILYAS BOUFELSS** | `S3_ENDPOINT_URL`, `S3_REGION`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `WHATSAPP_CLOUD_API_TOKEN` |
 | **Hatim ACHERKOUK** | Variables de test / QA dans `dev` et `staging` uniquement |
 | **Amine ADDAOU (Admin)** | Variables cœur **uniquement dans Vercel** : `SECRET_KEY`, `APP_RUNTIME_DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `CRON_SECRET`, `APP_ENV`, `ALLOWED_HOSTS`, `BACKEND_CORS_ORIGINS` |

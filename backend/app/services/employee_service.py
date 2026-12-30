@@ -40,16 +40,18 @@ from app.schemas.phase3 import (
     InvitationResponse,
 )
 from app.security.encryption import decrypt_secret
-from app.security.file_storage import (
-    read_private_object,
-    validate_employee_photo,
-    write_private_object,
-)
+from app.security.file_storage import validate_private_image
 from app.security.passwords import verify_password
 from app.security.tokens import generate_opaque_token, hash_token, verify_totp_code
 from app.services.audit_service import record_audit_event
+from app.services.automation_service import emit_business_event
 from app.services.billing_service import enforce_employee_entitlement
 from app.services.email_service import send_employee_invitation_email
+from app.services.storage_service import (
+    PrivateFileDownload,
+    resolve_private_download,
+    store_private_upload,
+)
 
 
 def _ensure_branch_access(principal: AuthPrincipal, branch_id: uuid.UUID | None) -> None:
@@ -348,14 +350,17 @@ async def upload_employee_photo(
     *,
     data: bytes,
     filename: str | None,
+    declared_content_type: str | None = None,
     principal: AuthPrincipal,
 ) -> EmployeeResponse:
     """Validate image magic bytes and store private tenant-isolated employee photo."""
     assert principal.organization_id is not None
-    validated = validate_employee_photo(
+    validated = validate_private_image(
         data,
         organization_id=principal.organization_id,
         original_filename=filename,
+        category="employee_photo",
+        declared_content_type=declared_content_type,
     )
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
@@ -371,19 +376,14 @@ async def upload_employee_photo(
             )
         _ensure_branch_access(principal, emp.branch_id)
 
-        write_private_object(validated.storage_key, data)
-        meta = FileMetadata(
+        meta = await store_private_upload(
+            db,
             organization_id=principal.organization_id,
-            uploaded_by_user_id=principal.user_id,
+            user_id=principal.user_id,
             category="employee_photo",
-            storage_key=validated.storage_key,
-            original_filename_sanitized=validated.sanitized_filename,
-            content_type=validated.content_type,
-            size_bytes=validated.size_bytes,
-            sha256_checksum=validated.sha256_checksum,
+            upload=validated,
+            data=data,
         )
-        db.add(meta)
-        await db.flush()
         emp.photo_file_id = meta.id
 
         await record_audit_event(
@@ -406,7 +406,7 @@ async def upload_employee_photo(
 
 async def download_employee_photo(
     employee_id: uuid.UUID, *, principal: AuthPrincipal
-) -> tuple[bytes, str]:
+) -> PrivateFileDownload:
     """Fetch private employee photo strictly after tenant RLS & permission verification."""
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
@@ -430,15 +430,17 @@ async def download_employee_photo(
                 detail="File metadata record not found.",
                 status_code=404,
             )
-        content = read_private_object(meta.storage_key)
-        if content is None:
+        download = await resolve_private_download(
+            meta, organization_id=emp.organization_id, category="employee_photo"
+        )
+        if download is None:
             raise AppError(
                 code="photo_not_found",
                 title="Photo Not Found",
                 detail="Stored photo object could not be retrieved.",
                 status_code=404,
             )
-        return content, meta.content_type
+        return download
 
 
 async def create_invitation(
@@ -766,7 +768,9 @@ async def suspend_or_reactivate_employee(
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         emp = (
-            await db.execute(select(EmployeeProfile).where(EmployeeProfile.id == employee_id))
+            await db.execute(
+                select(EmployeeProfile).where(EmployeeProfile.id == employee_id).with_for_update()
+            )
         ).scalar_one_or_none()
         if emp is None:
             raise AppError(
@@ -801,6 +805,7 @@ async def suspend_or_reactivate_employee(
                 )
             ).scalar_one_or_none()
 
+        newly_suspended = suspend and emp.employment_status != "suspended"
         if suspend:
             emp.employment_status = "suspended"
             if mem is not None:
@@ -823,7 +828,7 @@ async def suspend_or_reactivate_employee(
                 mem.status = "active"
             action = "employee.reactivated"
 
-        await record_audit_event(
+        audit_event = await record_audit_event(
             db,
             action=action,
             resource_type="employee_profile",
@@ -834,7 +839,16 @@ async def suspend_or_reactivate_employee(
             ip_address=principal.ip_address,
             user_agent=principal.user_agent,
         )
-        await db.flush()
+        if newly_suspended:
+            await emit_business_event(
+                db,
+                organization_id=principal.organization_id,
+                branch_id=emp.branch_id,
+                actor_user_id=principal.user_id,
+                trigger_type="employee_action",
+                idempotency_key=f"employee_suspended:{audit_event.id}",
+                trigger_payload={"employee_id": str(emp.id), "action": "suspended"},
+            )
         return _to_employee_response(emp, mem)
 
 
@@ -1082,6 +1096,16 @@ async def remove_employee_with_justification(
                 "revoked_invitations_count": revoked_invitations_count,
                 "global_user_preserved": True,
             },
+        )
+
+        await emit_business_event(
+            db,
+            organization_id=principal.organization_id,
+            branch_id=emp.branch_id,
+            actor_user_id=principal.user_id,
+            trigger_type="employee_action",
+            idempotency_key=f"employee_removed:{removal_record.id}",
+            trigger_payload={"employee_id": str(emp.id), "action": "removed"},
         )
 
         rec_resp = EmployeeRemovalRecordResponse(

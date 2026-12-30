@@ -11,39 +11,79 @@ Guarantees:
 
 from __future__ import annotations
 
+import ipaddress
+import json
+import secrets
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlparse
+from typing import Any, Literal, cast
+from urllib.parse import quote, urlparse
 
+import httpx
 from fastapi import status
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import AuthPrincipal
 from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_tenant_scope, db_session, tenant_scoped_session
-from app.models.operations import Order
+from app.models.employees import EmployeeProfile
+from app.models.inventory import InventoryItem
+from app.models.operations import CafeTable, Order, OrderItem, QRCode, Reservation
 from app.models.tenant import Branch, Organization
-from app.models.vision import CameraDevice, VisionAlertReview, VisionEvent
+from app.models.vision import (
+    CameraDevice,
+    VisionAlertReview,
+    VisionBridgePairing,
+    VisionEvent,
+    VisionLiveSignal,
+)
+from app.models.workforce_equipment import AttendanceRecord, WorkforceShift
 from app.schemas.phase11 import (
+    BridgeClaimPairingRequest,
+    BridgeClaimPairingResponse,
+    BridgeDesiredCameraItem,
+    BridgeDesiredStateResponse,
+    BridgeDiscoveredReportRequest,
+    BridgePairingCreateRequest,
+    BridgePairingResponse,
+    CameraAiCalibrateRequest,
+    CameraAiCalibrateResponse,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
+    CameraRole,
     CameraUpdateRequest,
     CameraWithIngestTokenResponse,
+    DelayAlertDispatchRequest,
+    DelayAlertDispatchResponse,
+    EdgeCameraConfigResponse,
     EdgeHeartbeatAckResponse,
     EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
+    LiveCounterOrderItem,
+    LiveOperationalAlertItem,
+    LiveStaffPunctualityItem,
+    LiveStockConsumptionItem,
+    LiveTableStatusItem,
+    VisionAiCalibrationStatus,
     VisionAlertReviewResponse,
     VisionEventResponse,
+    VisionLiveOperationsResponse,
+    VisionModule,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
+    WebRTCAnswerSubmitRequest,
+    WebRTCOfferCreateRequest,
+    WebRTCSignalResponse,
 )
-from app.security.encryption import encrypt_secret
+from app.security.encryption import decrypt_secret, encrypt_secret
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
+from app.services.automation_service import create_notification_row
 from app.services.billing_service import enforce_camera_entitlement
 
 EVENT_TO_MODULE_MAP: dict[str, str] = {
@@ -79,24 +119,44 @@ def _assert_branch_access(principal: AuthPrincipal, branch_id: uuid.UUID) -> Non
         raise ForbiddenError("You are not authorized to access this branch.")
 
 
+def _is_local_lan_host(hostname: str) -> bool:
+    host = hostname.strip().lower()
+    if host in {"localhost", "mediamtx"} or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
 def _validate_and_encrypt_rtsp(raw_url: str | None) -> tuple[str | None, str | None]:
-    """Validate RTSP/RTSPS URL, encrypt with Fernet, and return (encrypted, masked)."""
+    """Validate local RTSP/RTSPS or private-LAN HTTP(S) camera URL, encrypt, and mask."""
     if raw_url is None:
         return None, None
     cleaned = raw_url.strip()
     if not cleaned:
         return None, None
     parsed = urlparse(cleaned)
-    if parsed.scheme.lower() not in {"rtsp", "rtsps"} or not parsed.hostname:
+    scheme = parsed.scheme.lower()
+    hostname = parsed.hostname or ""
+    valid_rtsp = scheme in {"rtsp", "rtsps"} and bool(hostname)
+    valid_local_http = (
+        scheme in {"http", "https"} and bool(hostname) and _is_local_lan_host(hostname)
+    )
+    if not (valid_rtsp or valid_local_http):
         raise AppError(
             code="invalid_rtsp_url",
             title="Invalid Camera Stream URL",
-            detail="Only local rtsp:// or rtsps:// stream endpoints with a valid host are allowed.",
+            detail=(
+                "Only local rtsp://, rtsps://, or private-LAN http(s):// camera stream URLs "
+                "(e.g. 192.168.x.x) are allowed."
+            ),
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     port_suffix = f":{parsed.port}" if parsed.port else ""
     auth_prefix = "***@" if parsed.username or parsed.password else ""
-    masked = f"{parsed.scheme.lower()}://{auth_prefix}{parsed.hostname}{port_suffix}/***"
+    masked = f"{scheme}://{auth_prefix}{hostname}{port_suffix}/***"
     settings = get_settings()
     encrypted = encrypt_secret(cleaned, master_secret=settings.secret_key.get_secret_value())
     return encrypted, masked
@@ -125,13 +185,19 @@ async def _get_camera_or_404(
 
 
 async def get_vision_overview(
-    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
+    principal: AuthPrincipal,
+    *,
+    branch_id: uuid.UUID | None = None,
+    since: datetime | None = None,
 ) -> VisionOverviewResponse:
     assert principal.organization_id is not None
     if branch_id is not None:
         _assert_branch_access(principal, branch_id)
 
     cutoff_24h = datetime.now(UTC) - timedelta(hours=24)
+    if since is not None:
+        since_utc = since if since.tzinfo is not None else since.replace(tzinfo=UTC)
+        cutoff_24h = max(cutoff_24h, since_utc)
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
@@ -142,12 +208,13 @@ async def get_vision_overview(
         enabled_modules = org.enabled_modules if isinstance(org.enabled_modules, dict) else {}
         module_enabled = bool(enabled_modules.get("smart_vision", False))
 
-        cam_stmt = select(CameraDevice)
+        cam_stmt = select(CameraDevice).where(CameraDevice.status != "disabled")
         if branch_id is not None:
             cam_stmt = cam_stmt.where(CameraDevice.branch_id == branch_id)
         elif not principal.all_branches:
             cam_stmt = cam_stmt.where(CameraDevice.branch_id.in_(principal.allowed_branch_ids))
         cameras = list((await db.execute(cam_stmt)).scalars().all())
+        visible_camera_ids = [c.id for c in cameras]
 
         total_cameras = len(cameras)
         active_cameras = sum(1 for c in cameras if c.status == "active")
@@ -155,59 +222,52 @@ async def get_vision_overview(
             1 for c in cameras if c.cndp_review_acknowledged and c.public_signage_confirmed
         )
 
-        # 24h People Counting aggregate
-        pc_stmt = select(
-            func.coalesce(func.sum(VisionEvent.people_in), 0),
-            func.coalesce(func.sum(VisionEvent.people_out), 0),
-        ).where(
-            VisionEvent.event_type == "people_count",
-            VisionEvent.captured_at >= cutoff_24h,
-        )
-        if branch_id is not None:
-            pc_stmt = pc_stmt.where(VisionEvent.branch_id == branch_id)
-        elif not principal.all_branches:
-            pc_stmt = pc_stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
-        pc_row = (await db.execute(pc_stmt)).one()
-        people_in_24h = int(pc_row[0] or 0)
-        people_out_24h = int(pc_row[1] or 0)
-
-        # Latest Occupancy Snapshot
-        occ_stmt = (
-            select(VisionEvent)
-            .where(VisionEvent.event_type == "occupancy_snapshot")
-            .order_by(VisionEvent.captured_at.desc())
-            .limit(1)
-        )
-        if branch_id is not None:
-            occ_stmt = occ_stmt.where(VisionEvent.branch_id == branch_id)
-        elif not principal.all_branches:
-            occ_stmt = occ_stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
-        latest_occ = (await db.execute(occ_stmt)).scalar_one_or_none()
-
-        # 24h Counter Eye average wait
-        ce_stmt = select(func.avg(VisionEvent.avg_wait_seconds)).where(
-            VisionEvent.event_type == "counter_eye",
-            VisionEvent.captured_at >= cutoff_24h,
-            VisionEvent.avg_wait_seconds.is_not(None),
-        )
-        if branch_id is not None:
-            ce_stmt = ce_stmt.where(VisionEvent.branch_id == branch_id)
-        elif not principal.all_branches:
-            ce_stmt = ce_stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
-        avg_wait_raw = (await db.execute(ce_stmt)).scalar_one_or_none()
-        avg_wait = round(float(avg_wait_raw)) if avg_wait_raw is not None else None
-
-        # Pending human reviews
-        rev_stmt = select(func.count(VisionAlertReview.id)).where(
-            VisionAlertReview.status == "pending_human_review"
-        )
-        if branch_id is not None:
-            rev_stmt = rev_stmt.where(VisionAlertReview.branch_id == branch_id)
-        elif not principal.all_branches:
-            rev_stmt = rev_stmt.where(
-                VisionAlertReview.branch_id.in_(principal.allowed_branch_ids)
+        # 24h People Counting aggregate (excluding deleted/disabled cameras)
+        if not visible_camera_ids:
+            people_in_24h = 0
+            people_out_24h = 0
+            latest_occ = None
+            avg_wait = None
+            pending_reviews = 0
+        else:
+            pc_stmt = select(
+                func.coalesce(func.sum(VisionEvent.people_in), 0),
+                func.coalesce(func.sum(VisionEvent.people_out), 0),
+            ).where(
+                VisionEvent.event_type == "people_count",
+                VisionEvent.captured_at >= cutoff_24h,
+                VisionEvent.camera_id.in_(visible_camera_ids),
             )
-        pending_reviews = int((await db.execute(rev_stmt)).scalar_one() or 0)
+            pc_row = (await db.execute(pc_stmt)).one()
+            people_in_24h = int(pc_row[0] or 0)
+            people_out_24h = int(pc_row[1] or 0)
+
+            occ_stmt = (
+                select(VisionEvent)
+                .where(
+                    VisionEvent.event_type == "occupancy_snapshot",
+                    VisionEvent.captured_at >= cutoff_24h,
+                    VisionEvent.camera_id.in_(visible_camera_ids),
+                )
+                .order_by(VisionEvent.captured_at.desc())
+                .limit(1)
+            )
+            latest_occ = (await db.execute(occ_stmt)).scalar_one_or_none()
+
+            ce_stmt = select(func.avg(VisionEvent.avg_wait_seconds)).where(
+                VisionEvent.event_type == "counter_eye",
+                VisionEvent.captured_at >= cutoff_24h,
+                VisionEvent.avg_wait_seconds.is_not(None),
+                VisionEvent.camera_id.in_(visible_camera_ids),
+            )
+            avg_wait_raw = (await db.execute(ce_stmt)).scalar_one_or_none()
+            avg_wait = round(float(avg_wait_raw)) if avg_wait_raw is not None else None
+
+            rev_stmt = select(func.count(VisionAlertReview.id)).where(
+                VisionAlertReview.status == "pending_human_review",
+                VisionAlertReview.camera_id.in_(visible_camera_ids),
+            )
+            pending_reviews = int((await db.execute(rev_stmt)).scalar_one() or 0)
 
         return VisionOverviewResponse(
             camera_required=False,
@@ -231,7 +291,11 @@ async def get_vision_overview(
 async def list_cameras(principal: AuthPrincipal) -> list[CameraResponse]:
     assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        stmt = select(CameraDevice).order_by(CameraDevice.created_at.desc())
+        stmt = (
+            select(CameraDevice)
+            .where(CameraDevice.status != "disabled")
+            .order_by(CameraDevice.created_at.desc())
+        )
         if not principal.all_branches:
             stmt = stmt.where(CameraDevice.branch_id.in_(principal.allowed_branch_ids))
         rows = list((await db.execute(stmt)).scalars().all())
@@ -260,6 +324,13 @@ async def create_camera(
             )
 
         deduped_modules = list(dict.fromkeys(payload.enabled_modules))
+        now = datetime.now(UTC)
+        cndp_ok = bool(payload.cndp_signage_confirmed)
+        cndp_ref = (
+            payload.cndp_declaration_reference.strip()
+            if payload.cndp_declaration_reference
+            else None
+        )
         camera = CameraDevice(
             organization_id=principal.organization_id,
             branch_id=payload.branch_id,
@@ -275,9 +346,12 @@ async def create_camera(
             privacy_mask_zones=[m.model_dump() for m in payload.privacy_mask_zones],
             retention_days=payload.retention_days,
             facial_recognition_disabled=True,
-            cndp_review_acknowledged=False,
-            public_signage_confirmed=False,
-            status="configured",
+            cndp_review_acknowledged=cndp_ok,
+            cndp_acknowledged_at=now if cndp_ok else None,
+            cndp_acknowledged_by_user_id=principal.user_id if cndp_ok else None,
+            cndp_declaration_reference=cndp_ref,
+            public_signage_confirmed=cndp_ok,
+            status="active" if cndp_ok else "configured",
             edge_software_version=payload.edge_software_version,
         )
         db.add(camera)
@@ -355,6 +429,65 @@ async def acknowledge_camera_cndp(
             },
         )
         return CameraResponse.model_validate(camera)
+
+
+async def delete_camera(
+    camera_id: uuid.UUID, *, principal: AuthPrincipal
+) -> dict[str, str]:
+    """Remove a camera cleanly: revoke edge token, hard-delete if unused, else soft-disable."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        cam_name = camera.name
+        branch_id = camera.branch_id
+
+        events_count = int(
+            (
+                await db.execute(
+                    select(func.count(VisionEvent.id)).where(VisionEvent.camera_id == camera.id)
+                )
+            ).scalar_one()
+        )
+        reviews_count = int(
+            (
+                await db.execute(
+                    select(func.count(VisionAlertReview.id)).where(
+                        VisionAlertReview.camera_id == camera.id
+                    )
+                )
+            ).scalar_one()
+        )
+
+        # Immediately close any live WebRTC signals for this camera
+        await db.execute(
+            delete(VisionLiveSignal).where(VisionLiveSignal.camera_id == camera.id)
+        )
+
+        if events_count == 0 and reviews_count == 0:
+            await db.delete(camera)
+            mode = "deleted"
+        else:
+            # Wipe IP/credentials, revoke token, hide camera & its old metrics from UI
+            _, revoked_hash, revoked_prefix = _issue_edge_token()
+            camera.status = "disabled"
+            camera.rtsp_url_encrypted = None
+            camera.rtsp_host_masked = None
+            camera.ingest_token_hash = revoked_hash
+            camera.ingest_token_prefix = revoked_prefix
+            camera.last_heartbeat_at = None
+            mode = "archived"
+
+        await record_audit_event(
+            db,
+            action="vision.camera_removed",
+            resource_type="camera_device",
+            organization_id=principal.organization_id,
+            branch_id=branch_id,
+            actor_user_id=principal.user_id,
+            resource_id=str(camera_id),
+            details={"name": cam_name, "mode": mode},
+        )
+        return {"status": mode, "camera_id": str(camera_id)}
 
 
 async def update_camera(
@@ -452,6 +585,188 @@ async def rotate_camera_ingest_token(
         )
 
 
+async def _record_vision_event_for_camera(
+    db: AsyncSession,
+    camera: CameraDevice,
+    payload: EdgeVisionIngestRequest,
+    *,
+    now: datetime,
+    captured_at: datetime,
+    software_version: str | None = None,
+) -> EdgeVisionIngestAckResponse:
+    """Validate Law 09-08 gates, persist anonymized vision event, and emit human-review alerts."""
+    if camera.status != "active":
+        raise ForbiddenError(
+            f"Camera '{camera.name}' is currently '{camera.status}' and "
+            "not accepting telemetry."
+        )
+    if not (camera.cndp_review_acknowledged and camera.public_signage_confirmed):
+        raise ForbiddenError(
+            "Camera lacks confirmed Law 09-08 / CNDP review and signage attestation."
+        )
+
+    required_module = EVENT_TO_MODULE_MAP[payload.event_type]
+    if required_module not in camera.enabled_modules:
+        raise ForbiddenError(
+            f"Vision module '{required_module}' is not enabled on camera '{camera.name}'."
+        )
+
+    camera.last_heartbeat_at = now
+    if software_version:
+        camera.edge_software_version = software_version[:64]
+
+    pos_orders_matched: int | None = None
+    discrepancy_delta: int | None = None
+    review_alert: VisionAlertReview | None = None
+
+    if payload.event_type == "smart_till_check":
+        observed = payload.observed_till_interactions or 0
+        window_start = captured_at - timedelta(minutes=payload.window_minutes)
+        pos_count_stmt = select(func.count(Order.id)).where(
+            Order.branch_id == camera.branch_id,
+            Order.created_at >= window_start,
+            Order.created_at <= captured_at + timedelta(minutes=1),
+            Order.status != "cancelled",
+        )
+        pos_orders_matched = int((await db.execute(pos_count_stmt)).scalar_one() or 0)
+        discrepancy_delta = observed - pos_orders_matched
+
+    event = VisionEvent(
+        organization_id=camera.organization_id,
+        branch_id=camera.branch_id,
+        camera_id=camera.id,
+        event_type=payload.event_type,
+        captured_at=captured_at,
+        zone_id=payload.zone_id,
+        zone_name=payload.zone_name,
+        people_in=payload.people_in,
+        people_out=payload.people_out,
+        occupancy_count=payload.occupancy_count,
+        occupancy_capacity=payload.occupancy_capacity,
+        counter_stage=payload.counter_stage,
+        queue_length=payload.queue_length,
+        avg_wait_seconds=payload.avg_wait_seconds,
+        observed_till_interactions=payload.observed_till_interactions,
+        pos_orders_matched=pos_orders_matched,
+        discrepancy_delta=discrepancy_delta,
+        confidence=payload.confidence,
+        model_name=payload.model_name,
+        edge_node_id=payload.edge_node_id,
+        metadata_json=dict(payload.metadata_json),
+    )
+    db.add(event)
+    await db.flush()
+
+    # Neutral, strictly human-review alert generation (NEVER accuses employees)
+    if (
+        payload.event_type == "smart_till_check"
+        and discrepancy_delta is not None
+        and discrepancy_delta >= 2
+    ):
+        review_alert = VisionAlertReview(
+            organization_id=camera.organization_id,
+            branch_id=camera.branch_id,
+            camera_id=camera.id,
+            vision_event_id=event.id,
+            alert_type="smart_till_discrepancy",
+            severity="high" if discrepancy_delta >= 4 else "warning",
+            summary=(
+                f"Smart Till Check observed {payload.observed_till_interactions} counter "
+                f"interactions vs {pos_orders_matched} recorded POS orders in a "
+                f"{payload.window_minutes}-minute window (delta +{discrepancy_delta}). "
+                "Human POS reconciliation required; visual detection cannot confirm misconduct."
+            ),
+            status="pending_human_review",
+        )
+    elif (
+        payload.event_type == "counter_eye"
+        and payload.avg_wait_seconds is not None
+        and payload.avg_wait_seconds >= 420
+    ):
+        review_alert = VisionAlertReview(
+            organization_id=camera.organization_id,
+            branch_id=camera.branch_id,
+            camera_id=camera.id,
+            vision_event_id=event.id,
+            alert_type="counter_bottleneck",
+            severity="warning",
+            summary=(
+                f"Counter Eye ({payload.counter_stage or 'counter'}) estimated average wait "
+                f"of {payload.avg_wait_seconds}s with queue length {payload.queue_length or 0}."
+            ),
+            status="pending_human_review",
+        )
+    elif (
+        payload.event_type == "occupancy_snapshot"
+        and payload.occupancy_count is not None
+        and payload.occupancy_capacity
+        and payload.occupancy_count / payload.occupancy_capacity >= 0.95
+    ):
+        review_alert = VisionAlertReview(
+            organization_id=camera.organization_id,
+            branch_id=camera.branch_id,
+            camera_id=camera.id,
+            vision_event_id=event.id,
+            alert_type="occupancy_high",
+            severity="info",
+            summary=(
+                f"Zone '{payload.zone_name or payload.zone_id or 'seating'}' reached "
+                f"{payload.occupancy_count}/{payload.occupancy_capacity} estimated occupancy."
+            ),
+            status="pending_human_review",
+        )
+
+    if review_alert is not None:
+        db.add(review_alert)
+        await db.flush()
+        from app.services.automation_service import emit_business_event
+
+        await emit_business_event(
+            db,
+            organization_id=camera.organization_id,
+            trigger_type="unusual_activity",
+            idempotency_key=f"vision_alert:{review_alert.id.hex[:16]}",
+            trigger_payload={
+                "camera_id": str(camera.id),
+                "alert_type": review_alert.alert_type,
+                "severity": review_alert.severity,
+                "summary": review_alert.summary,
+            },
+            branch_id=camera.branch_id,
+        )
+
+    return EdgeVisionIngestAckResponse(
+        event_id=event.id,
+        captured_at=event.captured_at,
+        review_alert_created=review_alert is not None,
+    )
+
+
+async def ingest_browser_live_event(
+    camera_id: uuid.UUID,
+    payload: EdgeVisionIngestRequest,
+    *,
+    principal: AuthPrincipal,
+) -> EdgeVisionIngestAckResponse:
+    """Zero-installation browser live AI ingestion using the owner's authenticated session."""
+    assert principal.organization_id is not None
+    now = datetime.now(UTC)
+    captured_at = payload.captured_at or now
+    if captured_at.tzinfo is None:
+        captured_at = captured_at.replace(tzinfo=UTC)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        return await _record_vision_event_for_camera(
+            db,
+            camera,
+            payload,
+            now=now,
+            captured_at=captured_at,
+            software_version="browser-ai-1.0",
+        )
+
+
 async def ingest_edge_event(
     payload: EdgeVisionIngestRequest, *, raw_edge_token: str | None
 ) -> EdgeVisionIngestAckResponse:
@@ -479,151 +794,14 @@ async def ingest_edge_event(
         if camera is None:
             raise UnauthorizedError("Invalid or revoked edge ingest token.")
 
-        if camera.status != "active":
-            raise ForbiddenError(
-                f"Camera '{camera.name}' is currently '{camera.status}' and "
-                "not accepting telemetry."
-            )
-        if not (camera.cndp_review_acknowledged and camera.public_signage_confirmed):
-            raise ForbiddenError(
-                "Camera lacks confirmed Law 09-08 / CNDP review and signage attestation."
-            )
-
-        required_module = EVENT_TO_MODULE_MAP[payload.event_type]
-        if required_module not in camera.enabled_modules:
-            raise ForbiddenError(
-                f"Vision module '{required_module}' is not enabled on camera '{camera.name}'."
-            )
-
         # 2. Switch into camera's own organization RLS context server-side to record event
         await apply_rls_tenant_scope(db, camera.organization_id)
-        camera.last_heartbeat_at = now
-
-        pos_orders_matched: int | None = None
-        discrepancy_delta: int | None = None
-        review_alert: VisionAlertReview | None = None
-
-        if payload.event_type == "smart_till_check":
-            observed = payload.observed_till_interactions or 0
-            window_start = captured_at - timedelta(minutes=payload.window_minutes)
-            pos_count_stmt = select(func.count(Order.id)).where(
-                Order.branch_id == camera.branch_id,
-                Order.created_at >= window_start,
-                Order.created_at <= captured_at + timedelta(minutes=1),
-                Order.status != "cancelled",
-            )
-            pos_orders_matched = int((await db.execute(pos_count_stmt)).scalar_one() or 0)
-            discrepancy_delta = observed - pos_orders_matched
-
-        event = VisionEvent(
-            organization_id=camera.organization_id,
-            branch_id=camera.branch_id,
-            camera_id=camera.id,
-            event_type=payload.event_type,
+        return await _record_vision_event_for_camera(
+            db,
+            camera,
+            payload,
+            now=now,
             captured_at=captured_at,
-            zone_id=payload.zone_id,
-            zone_name=payload.zone_name,
-            people_in=payload.people_in,
-            people_out=payload.people_out,
-            occupancy_count=payload.occupancy_count,
-            occupancy_capacity=payload.occupancy_capacity,
-            counter_stage=payload.counter_stage,
-            queue_length=payload.queue_length,
-            avg_wait_seconds=payload.avg_wait_seconds,
-            observed_till_interactions=payload.observed_till_interactions,
-            pos_orders_matched=pos_orders_matched,
-            discrepancy_delta=discrepancy_delta,
-            confidence=payload.confidence,
-            model_name=payload.model_name,
-            edge_node_id=payload.edge_node_id,
-            metadata_json=dict(payload.metadata_json),
-        )
-        db.add(event)
-        await db.flush()
-
-        # Neutral, strictly human-review alert generation (NEVER accuses employees)
-        if (
-            payload.event_type == "smart_till_check"
-            and discrepancy_delta is not None
-            and discrepancy_delta >= 2
-        ):
-            review_alert = VisionAlertReview(
-                organization_id=camera.organization_id,
-                branch_id=camera.branch_id,
-                camera_id=camera.id,
-                vision_event_id=event.id,
-                alert_type="smart_till_discrepancy",
-                severity="high" if discrepancy_delta >= 4 else "warning",
-                summary=(
-                    f"Smart Till Check observed {payload.observed_till_interactions} counter "
-                    f"interactions vs {pos_orders_matched} recorded POS orders in a "
-                    f"{payload.window_minutes}-minute window (delta +{discrepancy_delta}). "
-                    "Human POS reconciliation required; visual detection cannot confirm misconduct."
-                ),
-                status="pending_human_review",
-            )
-        elif (
-            payload.event_type == "counter_eye"
-            and payload.avg_wait_seconds is not None
-            and payload.avg_wait_seconds >= 420
-        ):
-            review_alert = VisionAlertReview(
-                organization_id=camera.organization_id,
-                branch_id=camera.branch_id,
-                camera_id=camera.id,
-                vision_event_id=event.id,
-                alert_type="counter_bottleneck",
-                severity="warning",
-                summary=(
-                    f"Counter Eye ({payload.counter_stage or 'counter'}) estimated average wait "
-                    f"of {payload.avg_wait_seconds}s with queue length {payload.queue_length or 0}."
-                ),
-                status="pending_human_review",
-            )
-        elif (
-            payload.event_type == "occupancy_snapshot"
-            and payload.occupancy_count is not None
-            and payload.occupancy_capacity
-            and payload.occupancy_count / payload.occupancy_capacity >= 0.95
-        ):
-            review_alert = VisionAlertReview(
-                organization_id=camera.organization_id,
-                branch_id=camera.branch_id,
-                camera_id=camera.id,
-                vision_event_id=event.id,
-                alert_type="occupancy_high",
-                severity="info",
-                summary=(
-                    f"Zone '{payload.zone_name or payload.zone_id or 'seating'}' reached "
-                    f"{payload.occupancy_count}/{payload.occupancy_capacity} estimated occupancy."
-                ),
-                status="pending_human_review",
-            )
-
-        if review_alert is not None:
-            db.add(review_alert)
-            await db.flush()
-            from app.services.automation_service import emit_business_event
-
-            await emit_business_event(
-                db,
-                organization_id=camera.organization_id,
-                trigger_type="unusual_activity",
-                idempotency_key=f"vision_alert:{review_alert.id.hex[:16]}",
-                trigger_payload={
-                    "camera_id": str(camera.id),
-                    "alert_type": review_alert.alert_type,
-                    "severity": review_alert.severity,
-                    "summary": review_alert.summary,
-                },
-                branch_id=camera.branch_id,
-            )
-
-        # Return minimal ack only — never echo internal POS counts or café data to edge device
-        return EdgeVisionIngestAckResponse(
-            event_id=event.id,
-            captured_at=event.captured_at,
-            review_alert_created=review_alert is not None,
         )
 
 
@@ -677,18 +855,28 @@ async def list_vision_events(
     *,
     event_type: str | None = None,
     camera_id: uuid.UUID | None = None,
+    since: datetime | None = None,
     limit: int = 50,
 ) -> list[VisionEventResponse]:
     assert principal.organization_id is not None
     bounded_limit = max(1, min(limit, 200))
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        stmt = select(VisionEvent).order_by(VisionEvent.captured_at.desc()).limit(bounded_limit)
+        active_cam_ids_stmt = select(CameraDevice.id).where(CameraDevice.status != "disabled")
+        stmt = (
+            select(VisionEvent)
+            .where(VisionEvent.camera_id.in_(active_cam_ids_stmt))
+            .order_by(VisionEvent.captured_at.desc())
+            .limit(bounded_limit)
+        )
         if not principal.all_branches:
             stmt = stmt.where(VisionEvent.branch_id.in_(principal.allowed_branch_ids))
         if event_type:
             stmt = stmt.where(VisionEvent.event_type == event_type)
         if camera_id:
             stmt = stmt.where(VisionEvent.camera_id == camera_id)
+        if since is not None:
+            since_utc = since if since.tzinfo is not None else since.replace(tzinfo=UTC)
+            stmt = stmt.where(VisionEvent.captured_at >= since_utc)
         rows = list((await db.execute(stmt)).scalars().all())
         return [VisionEventResponse.model_validate(row) for row in rows]
 
@@ -698,8 +886,10 @@ async def list_vision_reviews(
 ) -> list[VisionAlertReviewResponse]:
     assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        active_cam_ids_stmt = select(CameraDevice.id).where(CameraDevice.status != "disabled")
         stmt = (
             select(VisionAlertReview)
+            .where(VisionAlertReview.camera_id.in_(active_cam_ids_stmt))
             .order_by(VisionAlertReview.created_at.desc())
             .limit(100)
         )
@@ -754,3 +944,1379 @@ async def decide_vision_review(
             },
         )
         return VisionAlertReviewResponse.model_validate(review)
+
+
+# ---------------------------------------------------------------------------
+# Solution 1: Phone QR Web Camera Config & WebRTC P2P Signaling (0 cloud video)
+# ---------------------------------------------------------------------------
+
+
+async def _lookup_camera_by_edge_token(
+    db: AsyncSession, raw_edge_token: str | None
+) -> CameraDevice:
+    if not raw_edge_token or not raw_edge_token.strip():
+        raise UnauthorizedError("Missing X-Vision-Edge-Token header.")
+    token_digest = hash_token(raw_edge_token.strip())
+    await db.execute(
+        text("SELECT set_config('app.vision_ingest_token_hash', :digest, true)"),
+        {"digest": token_digest},
+    )
+    camera = (
+        await db.execute(
+            select(CameraDevice).where(CameraDevice.ingest_token_hash == token_digest)
+        )
+    ).scalar_one_or_none()
+    if camera is None or camera.status == "disabled":
+        raise UnauthorizedError("Invalid or revoked camera QR/edge token.")
+    return camera
+
+
+async def get_edge_camera_config(
+    *, raw_edge_token: str | None
+) -> EdgeCameraConfigResponse:
+    """Return single-camera config for a scanned phone/tablet web camera node."""
+    async with db_session() as db:
+        camera = await _lookup_camera_by_edge_token(db, raw_edge_token)
+        return EdgeCameraConfigResponse(
+            camera_id=camera.id,
+            name=camera.name,
+            location_label=camera.location_label,
+            status=camera.status,
+            enabled_modules=list(camera.enabled_modules),
+            zones=list(camera.zones),
+            privacy_mask_zones=list(camera.privacy_mask_zones),
+            cndp_ready=bool(
+                camera.cndp_review_acknowledged and camera.public_signage_confirmed
+            ),
+        )
+
+
+async def create_webrtc_offer(
+    camera_id: uuid.UUID,
+    payload: WebRTCOfferCreateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> WebRTCSignalResponse:
+    """Owner browser posts an encrypted WebRTC offer to view a remote phone camera live."""
+    assert principal.organization_id is not None
+    now = datetime.now(UTC)
+    session_code = f"rtc_{generate_opaque_token(16)}"
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        # Clean stale sessions for this camera
+        await db.execute(
+            delete(VisionLiveSignal).where(VisionLiveSignal.camera_id == camera.id)
+        )
+        sig = VisionLiveSignal(
+            organization_id=principal.organization_id,
+            camera_id=camera.id,
+            session_code=session_code,
+            viewer_offer_sdp=payload.offer_sdp,
+            viewer_ice_candidates=list(payload.ice_candidates),
+            camera_ice_candidates=[],
+            status="offer_ready",
+            expires_at=now + timedelta(minutes=5),
+        )
+        db.add(sig)
+        await db.flush()
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+async def get_webrtc_signal_status(
+    camera_id: uuid.UUID,
+    session_code: str,
+    *,
+    principal: AuthPrincipal,
+) -> WebRTCSignalResponse:
+    """Owner browser polls for the phone camera's WebRTC SDP answer."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await _get_camera_or_404(db, camera_id, principal)
+        sig = (
+            await db.execute(
+                select(VisionLiveSignal).where(
+                    VisionLiveSignal.camera_id == camera_id,
+                    VisionLiveSignal.session_code == session_code,
+                )
+            )
+        ).scalar_one_or_none()
+        if sig is None:
+            raise AppError(
+                code="webrtc_signal_not_found",
+                title="Live Session Not Found",
+                detail="This live viewing session has expired or been closed.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+async def poll_pending_webrtc_offer(
+    *, raw_edge_token: str | None
+) -> WebRTCSignalResponse | None:
+    """Phone camera polls for an incoming live-view offer from the café owner."""
+    now = datetime.now(UTC)
+    async with db_session() as db:
+        camera = await _lookup_camera_by_edge_token(db, raw_edge_token)
+        await apply_rls_tenant_scope(db, camera.organization_id)
+        sig = (
+            await db.execute(
+                select(VisionLiveSignal)
+                .where(
+                    VisionLiveSignal.camera_id == camera.id,
+                    VisionLiveSignal.status == "offer_ready",
+                    VisionLiveSignal.expires_at > now,
+                )
+                .order_by(VisionLiveSignal.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if sig is None:
+            return None
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+async def submit_webrtc_answer(
+    session_code: str,
+    payload: WebRTCAnswerSubmitRequest,
+    *,
+    raw_edge_token: str | None,
+) -> WebRTCSignalResponse:
+    """Phone camera submits its WebRTC SDP answer so P2P video starts directly."""
+    async with db_session() as db:
+        camera = await _lookup_camera_by_edge_token(db, raw_edge_token)
+        await apply_rls_tenant_scope(db, camera.organization_id)
+        sig = (
+            await db.execute(
+                select(VisionLiveSignal).where(
+                    VisionLiveSignal.camera_id == camera.id,
+                    VisionLiveSignal.session_code == session_code,
+                )
+            )
+        ).scalar_one_or_none()
+        if sig is None:
+            raise AppError(
+                code="webrtc_signal_not_found",
+                title="Live Session Not Found",
+                detail="No active live offer matches this session code.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        sig.camera_answer_sdp = payload.answer_sdp
+        sig.camera_ice_candidates = list(payload.ice_candidates)
+        sig.status = "answered"
+        await db.flush()
+        return WebRTCSignalResponse.model_validate(sig)
+
+
+# ---------------------------------------------------------------------------
+# Solution 2: Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF + Cloud Sync)
+# ---------------------------------------------------------------------------
+
+
+def _generate_six_digit_pairing_code() -> str:
+    part1 = f"{secrets.randbelow(900) + 100}"
+    part2 = f"{secrets.randbelow(900) + 100}"
+    return f"{part1}-{part2}"
+
+
+async def _lookup_bridge_by_token(
+    db: AsyncSession, raw_bridge_token: str | None
+) -> VisionBridgePairing:
+    if not raw_bridge_token or not raw_bridge_token.strip():
+        raise UnauthorizedError("Missing X-Vision-Bridge-Token header.")
+    token_digest = hash_token(raw_bridge_token.strip())
+    await db.execute(
+        text("SELECT set_config('app.vision_bridge_token_hash', :digest, true)"),
+        {"digest": token_digest},
+    )
+    bridge = (
+        await db.execute(
+            select(VisionBridgePairing).where(
+                VisionBridgePairing.bridge_token_hash == token_digest,
+                VisionBridgePairing.status == "paired",
+            )
+        )
+    ).scalar_one_or_none()
+    if bridge is None:
+        raise UnauthorizedError("Invalid or revoked CAFFÉA Bridge token.")
+    return bridge
+
+
+async def create_bridge_pairing(
+    payload: BridgePairingCreateRequest, *, principal: AuthPrincipal
+) -> BridgePairingResponse:
+    """Create a 6-digit pairing code to link a Zero-Docker CAFFÉA Bridge on the café PC."""
+    assert principal.organization_id is not None
+    _assert_branch_access(principal, payload.branch_id)
+    now = datetime.now(UTC)
+    code = _generate_six_digit_pairing_code()
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        bridge = VisionBridgePairing(
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            pairing_code=code,
+            bridge_name=payload.bridge_name.strip(),
+            status="pending",
+            discovered_cameras=[],
+            expires_at=now + timedelta(minutes=30),
+        )
+        db.add(bridge)
+        await db.flush()
+        await record_audit_event(
+            db,
+            action="vision.bridge_pairing_created",
+            resource_type="vision_bridge_pairing",
+            resource_id=str(bridge.id),
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            actor_user_id=principal.user_id,
+            details={"bridge_name": bridge.bridge_name},
+        )
+        return BridgePairingResponse.model_validate(bridge)
+
+
+async def list_bridge_pairings(principal: AuthPrincipal) -> list[BridgePairingResponse]:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        stmt = (
+            select(VisionBridgePairing)
+            .where(VisionBridgePairing.status != "revoked")
+            .order_by(VisionBridgePairing.created_at.desc())
+        )
+        if not principal.all_branches:
+            stmt = stmt.where(VisionBridgePairing.branch_id.in_(principal.allowed_branch_ids))
+        rows = list((await db.execute(stmt)).scalars().all())
+        return [BridgePairingResponse.model_validate(r) for r in rows]
+
+
+async def revoke_bridge_pairing(
+    bridge_id: uuid.UUID, *, principal: AuthPrincipal
+) -> dict[str, str]:
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        bridge = (
+            await db.execute(
+                select(VisionBridgePairing).where(VisionBridgePairing.id == bridge_id)
+            )
+        ).scalar_one_or_none()
+        if bridge is None:
+            raise AppError(
+                code="bridge_not_found",
+                title="Bridge Not Found",
+                detail="The requested CAFFÉA Bridge was not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        _assert_branch_access(principal, bridge.branch_id)
+        bridge.status = "revoked"
+        bridge.bridge_token_hash = None
+        bridge.bridge_token_prefix = None
+        await db.flush()
+        return {"status": "revoked", "bridge_id": str(bridge_id)}
+
+
+async def claim_bridge_pairing(
+    payload: BridgeClaimPairingRequest,
+) -> BridgeClaimPairingResponse:
+    """Exchange a 6-digit pairing code once for a permanent revocable bridge token."""
+    raw_digits = "".join(ch for ch in payload.pairing_code if ch.isdigit())
+    normalized = (
+        f"{raw_digits[:3]}-{raw_digits[3:6]}"
+        if len(raw_digits) == 6
+        else payload.pairing_code.strip()
+    )
+    now = datetime.now(UTC)
+    raw_token = f"brg_{generate_opaque_token(32)}"
+    token_digest = hash_token(raw_token)
+    token_prefix = raw_token[:12]
+
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.vision_bridge_pairing_code', :code, true)"),
+            {"code": normalized},
+        )
+        bridge = (
+            await db.execute(
+                select(VisionBridgePairing).where(
+                    VisionBridgePairing.pairing_code == normalized,
+                    VisionBridgePairing.status == "pending",
+                )
+            )
+        ).scalar_one_or_none()
+        if bridge is None or bridge.expires_at < now:
+            raise UnauthorizedError("Invalid or expired 6-digit pairing code.")
+
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.status = "paired"
+        bridge.bridge_token_hash = token_digest
+        bridge.bridge_token_prefix = token_prefix
+        bridge.software_version = payload.software_version[:64]
+        bridge.last_seen_at = now
+        await db.flush()
+        return BridgeClaimPairingResponse(
+            bridge_id=bridge.id,
+            branch_id=bridge.branch_id,
+            bridge_name=bridge.bridge_name,
+            bridge_token=raw_token,
+            api_base_url="https://caffea-ma.vercel.app/api/v1",
+        )
+
+
+async def report_bridge_discovered_cameras(
+    payload: BridgeDiscoveredReportRequest, *, raw_bridge_token: str | None
+) -> dict[str, object]:
+    """Store LAN cameras auto-discovered via ONVIF so the café owner adds them in 1 click."""
+    now = datetime.now(UTC)
+    async with db_session() as db:
+        bridge = await _lookup_bridge_by_token(db, raw_bridge_token)
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.discovered_cameras = [c.model_dump() for c in payload.cameras]
+        bridge.software_version = payload.software_version[:64]
+        bridge.last_seen_at = now
+        await db.flush()
+        return {"status": "ok", "discovered_count": len(payload.cameras)}
+
+
+async def get_bridge_desired_state(
+    *, raw_bridge_token: str | None
+) -> BridgeDesiredStateResponse:
+    """Return all active branch cameras with local RTSP URLs for zero-touch remote cloud sync."""
+    now = datetime.now(UTC)
+    settings = get_settings()
+    master_secret = settings.secret_key.get_secret_value()
+    async with db_session() as db:
+        bridge = await _lookup_bridge_by_token(db, raw_bridge_token)
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.last_seen_at = now
+        rows = list(
+            (
+                await db.execute(
+                    select(CameraDevice).where(
+                        CameraDevice.branch_id == bridge.branch_id,
+                        CameraDevice.status == "active",
+                        CameraDevice.cndp_review_acknowledged.is_(True),
+                        CameraDevice.public_signage_confirmed.is_(True),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        items: list[BridgeDesiredCameraItem] = []
+        for cam in rows:
+            if not cam.rtsp_url_encrypted:
+                continue
+            try:
+                decrypted = decrypt_secret(cam.rtsp_url_encrypted, master_secret=master_secret)
+            except ValueError:
+                continue
+            items.append(
+                BridgeDesiredCameraItem(
+                    camera_id=cam.id,
+                    name=cam.name,
+                    status=cam.status,
+                    rtsp_url=decrypted,
+                    enabled_modules=list(cam.enabled_modules),
+                    zones=list(cam.zones),
+                    privacy_mask_zones=list(cam.privacy_mask_zones),
+                )
+            )
+        await db.flush()
+        return BridgeDesiredStateResponse(
+            bridge_id=bridge.id,
+            branch_id=bridge.branch_id,
+            server_time=now,
+            cameras=items,
+        )
+
+
+async def ingest_bridge_camera_event(
+    camera_id: uuid.UUID,
+    payload: EdgeVisionIngestRequest,
+    *,
+    raw_bridge_token: str | None,
+) -> EdgeVisionIngestAckResponse:
+    """Ingest anonymized telemetry from a paired Zero-Docker Bridge (no per-camera token needed)."""
+    now = datetime.now(UTC)
+    captured_at = payload.captured_at or now
+    if captured_at.tzinfo is None:
+        captured_at = captured_at.replace(tzinfo=UTC)
+
+    async with db_session() as db:
+        bridge = await _lookup_bridge_by_token(db, raw_bridge_token)
+        await apply_rls_tenant_scope(db, bridge.organization_id)
+        bridge.last_seen_at = now
+        camera = (
+            await db.execute(
+                select(CameraDevice).where(
+                    CameraDevice.id == camera_id,
+                    CameraDevice.branch_id == bridge.branch_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if camera is None or camera.status == "disabled":
+            raise ForbiddenError("Camera not found or no longer active on this branch.")
+        return await _record_vision_event_for_camera(
+            db,
+            camera,
+            payload,
+            now=now,
+            captured_at=captured_at,
+            software_version=bridge.software_version or "caffea-bridge-1.0",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Unified Live Cafe Operations Correlation (Vision + POS + Tables/QR + Shifts + Stock)
+# ---------------------------------------------------------------------------
+
+VALID_CAMERA_ROLES: frozenset[str] = frozenset(
+    {"entrance", "seating", "counter", "till_area", "multi_purpose"}
+)
+VALID_VISION_MODULES: frozenset[str] = frozenset(
+    {"people_counting", "occupancy_intelligence", "counter_eye", "smart_till_check"}
+)
+
+
+def _match_zone_server_and_replacement(
+    zone: str,
+    shifts: list[WorkforceShift],
+    employees_by_id: dict[uuid.UUID, EmployeeProfile],
+    now: datetime,
+) -> tuple[str | None, str | None, str | None]:
+    """Match a cafe zone to its active assigned server and backup/replacement shift."""
+    if not shifts:
+        return None, None, None
+
+    zone_norm = zone.strip().lower()
+    now_t = now.time()
+
+    def _matches_zone(s: WorkforceShift) -> bool:
+        haystack = f"{s.role_label} {s.notes or ''}".lower()
+        return bool(zone_norm) and zone_norm in haystack
+
+    def _is_active_now(s: WorkforceShift) -> bool:
+        if s.start_time <= s.end_time:
+            return s.start_time <= now_t <= s.end_time
+        return now_t >= s.start_time or now_t <= s.end_time
+
+    zone_shifts = [s for s in shifts if _matches_zone(s)]
+    pool = zone_shifts if zone_shifts else shifts
+
+    active_pool = [s for s in pool if _is_active_now(s)]
+    primary_shift = active_pool[0] if active_pool else pool[0]
+    primary_emp = employees_by_id.get(primary_shift.employee_profile_id)
+    primary_name = primary_emp.full_name if primary_emp else "Serveur"
+    primary_phone = primary_emp.phone_number if primary_emp else None
+
+    replacement_name: str | None = None
+    for candidate in pool + shifts:
+        if candidate.employee_profile_id != primary_shift.employee_profile_id:
+            rep_emp = employees_by_id.get(candidate.employee_profile_id)
+            if rep_emp is not None:
+                replacement_name = rep_emp.full_name
+                break
+
+    return primary_name, primary_phone, replacement_name
+
+
+def _estimate_category_consumption(
+    item: InventoryItem, total_drinks_today: int
+) -> float:
+    """Estimate daily stock consumption from POS/QR orders for unlinked cafe staples."""
+    if total_drinks_today <= 0:
+        return 0.0
+    cat = f"{item.category} {item.name}".lower()
+    unit = item.unit.lower()
+    if any(k in cat for k in ("coffee", "cafe", "café", "espresso", "grain", "bean")):
+        per_drink = 18.0 if unit in ("g", "gr", "gram") else 0.018
+        return round(total_drinks_today * per_drink, 3)
+    if any(k in cat for k in ("milk", "lait", "dairy", "avoine", "amande")):
+        per_drink = 150.0 if unit == "ml" else 0.15
+        return round(total_drinks_today * per_drink, 3)
+    if any(k in cat for k in ("cup", "gobelet", "tasse", "pack", "emballage", "lid")):
+        return round(float(total_drinks_today), 2)
+    if any(k in cat for k in ("sugar", "sucre", "syrup", "sirop")):
+        per_drink = 15.0 if unit in ("g", "ml") else 0.015
+        return round(total_drinks_today * per_drink, 3)
+    return 0.0
+
+
+def _estimate_packs_remaining(current_qty: float, unit: str) -> float:
+    u = unit.lower().strip()
+    if u in ("g", "gr", "ml"):
+        return round(current_qty / 1000.0, 2)
+    if u in ("pcs", "unit", "unite", "unité", "piece", "pièce") and current_qty >= 50:
+        return round(current_qty / 50.0, 2)
+    return round(current_qty, 2)
+
+
+def _compute_ai_calibration_status(
+    *,
+    camera_detections_today: int,
+    pos_orders_today: int,
+    stored_calibration: Mapping[str, object] | None,
+) -> VisionAiCalibrationStatus:
+    """Compare Camera AI detections vs POS/QR orders & compute self-calibration drift."""
+    cal_map: Mapping[str, object] = stored_calibration or {}
+    raw_factor = cal_map.get("calibration_factor", 1.0)
+    cal_factor = float(raw_factor) if isinstance(raw_factor, int | float) else 1.0
+    cal_factor = max(0.5, min(2.0, round(cal_factor, 3)))
+
+    last_rec_raw = cal_map.get("last_reconciled_at")
+    last_rec: datetime | None = None
+    if isinstance(last_rec_raw, str):
+        try:
+            last_rec = datetime.fromisoformat(last_rec_raw)
+        except ValueError:
+            last_rec = None
+
+    adjusted_cam = round(camera_detections_today * cal_factor)
+    if pos_orders_today == 0 and camera_detections_today == 0:
+        return VisionAiCalibrationStatus(
+            camera_detections_today=0,
+            pos_orders_today=0,
+            camera_vs_pos_accuracy_pct=100,
+            drift_pct=0.0,
+            calibration_factor=cal_factor,
+            calibration_status="learning_needed",
+            last_reconciled_at=last_rec,
+            recommendation_fr=(
+                "En attente des premières détections caméras et commandes POS/QR du jour "
+                "pour calibrer automatiquement la précision."
+            ),
+        )
+
+    if pos_orders_today == 0:
+        return VisionAiCalibrationStatus(
+            camera_detections_today=camera_detections_today,
+            pos_orders_today=0,
+            camera_vs_pos_accuracy_pct=85,
+            drift_pct=0.0,
+            calibration_factor=cal_factor,
+            calibration_status="learning_needed",
+            last_reconciled_at=last_rec,
+            recommendation_fr=(
+                f"{camera_detections_today} passages caméra détectés aujourd'hui. "
+                "Connectez ou synchronisez votre POS pour valider la précision IA en continu."
+            ),
+        )
+
+    diff = adjusted_cam - pos_orders_today
+    drift_pct = round((diff / max(1, pos_orders_today)) * 100.0, 1)
+    abs_drift = abs(drift_pct)
+    accuracy = max(0, min(100, round(100.0 - min(100.0, abs_drift))))
+
+    status_val: Literal["calibrated", "drift_detected", "learning_needed"]
+    if abs_drift >= 15.0:
+        status_val = "drift_detected"
+        rec_fr = (
+            f"Écart de {drift_pct:+.1f} % détecté entre l'IA Caméra ({adjusted_cam}) et le POS "
+            f"({pos_orders_today} commandes). Cliquez sur « Réajuster l'IA Caméra » pour "
+            "aligner automatiquement le facteur de calibration."
+        )
+    else:
+        status_val = "calibrated"
+        rec_fr = (
+            f"IA Caméra alignée à {accuracy} % avec votre POS et vos stocks "
+            f"(facteur x{cal_factor:g}). Aucun ajustement requis."
+        )
+
+    return VisionAiCalibrationStatus(
+        camera_detections_today=camera_detections_today,
+        pos_orders_today=pos_orders_today,
+        camera_vs_pos_accuracy_pct=accuracy,
+        drift_pct=drift_pct,
+        calibration_factor=cal_factor,
+        calibration_status=status_val,
+        last_reconciled_at=last_rec,
+        recommendation_fr=rec_fr,
+    )
+
+
+async def get_vision_live_operations(
+    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
+) -> VisionLiveOperationsResponse:
+    """Cross-correlate Vision telemetry with POS orders, QR tables, reservations, shifts & stock."""
+    assert principal.organization_id is not None
+    if branch_id is not None:
+        _assert_branch_access(principal, branch_id)
+
+    now = datetime.now(UTC)
+    today = now.date()
+    today_start = datetime(today.year, today.month, today.day, tzinfo=UTC)
+    res_horizon = now + timedelta(hours=6)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        org_slug = org.slug if org else "caffea"
+
+        tbl_stmt = (
+            select(CafeTable)
+            .where(CafeTable.is_active.is_(True))
+            .order_by(CafeTable.table_number.asc())
+        )
+        qr_stmt = select(QRCode).where(QRCode.is_active.is_(True))
+        ord_stmt = (
+            select(Order)
+            .where(Order.status.in_(["pending", "preparing", "ready"]))
+            .order_by(Order.created_at.asc())
+        )
+        today_ord_stmt = select(Order).where(
+            Order.created_at >= today_start,
+            Order.status != "cancelled",
+        )
+        res_stmt = (
+            select(Reservation)
+            .where(
+                Reservation.status.in_(["pending", "confirmed", "seated"]),
+                Reservation.reserved_for >= now - timedelta(hours=1),
+                Reservation.reserved_for <= res_horizon,
+            )
+            .order_by(Reservation.reserved_for.asc())
+        )
+        shift_stmt = (
+            select(WorkforceShift)
+            .where(WorkforceShift.shift_date == today)
+            .order_by(WorkforceShift.start_time.asc())
+        )
+        att_stmt = select(AttendanceRecord).where(
+            AttendanceRecord.clock_in_at >= now - timedelta(hours=18)
+        )
+        inv_stmt = (
+            select(InventoryItem)
+            .where(InventoryItem.is_active.is_(True))
+            .order_by(InventoryItem.name.asc())
+            .limit(40)
+        )
+        vis_today_stmt = select(VisionEvent).where(
+            VisionEvent.captured_at >= today_start,
+            VisionEvent.event_type.in_(["people_count", "counter_eye"]),
+        )
+
+        if branch_id is not None:
+            tbl_stmt = tbl_stmt.where(CafeTable.branch_id == branch_id)
+            qr_stmt = qr_stmt.where(QRCode.branch_id == branch_id)
+            ord_stmt = ord_stmt.where(Order.branch_id == branch_id)
+            today_ord_stmt = today_ord_stmt.where(Order.branch_id == branch_id)
+            res_stmt = res_stmt.where(Reservation.branch_id == branch_id)
+            shift_stmt = shift_stmt.where(WorkforceShift.branch_id == branch_id)
+            att_stmt = att_stmt.where(AttendanceRecord.branch_id == branch_id)
+            inv_stmt = inv_stmt.where(InventoryItem.branch_id == branch_id)
+            vis_today_stmt = vis_today_stmt.where(VisionEvent.branch_id == branch_id)
+        elif not principal.all_branches:
+            ids = principal.allowed_branch_ids
+            tbl_stmt = tbl_stmt.where(CafeTable.branch_id.in_(ids))
+            qr_stmt = qr_stmt.where(QRCode.branch_id.in_(ids))
+            ord_stmt = ord_stmt.where(Order.branch_id.in_(ids))
+            today_ord_stmt = today_ord_stmt.where(Order.branch_id.in_(ids))
+            res_stmt = res_stmt.where(Reservation.branch_id.in_(ids))
+            shift_stmt = shift_stmt.where(WorkforceShift.branch_id.in_(ids))
+            att_stmt = att_stmt.where(AttendanceRecord.branch_id.in_(ids))
+            inv_stmt = inv_stmt.where(InventoryItem.branch_id.in_(ids))
+            vis_today_stmt = vis_today_stmt.where(VisionEvent.branch_id.in_(ids))
+
+        tables = list((await db.execute(tbl_stmt)).scalars().all())
+        qr_codes = list((await db.execute(qr_stmt)).scalars().all())
+        active_orders = list((await db.execute(ord_stmt)).scalars().all())
+        today_orders = list((await db.execute(today_ord_stmt)).scalars().all())
+        reservations = list((await db.execute(res_stmt)).scalars().all())
+        shifts = list((await db.execute(shift_stmt)).scalars().all())
+        attendances = list((await db.execute(att_stmt)).scalars().all())
+        inventory_items = list((await db.execute(inv_stmt)).scalars().all())
+        vis_today_events = list((await db.execute(vis_today_stmt)).scalars().all())
+
+        cam_detections_today = sum(
+            max(0, int(ev.people_in or 0))
+            if ev.event_type == "people_count"
+            else max(0, int(ev.queue_length or 0))
+            for ev in vis_today_events
+        )
+        raw_prefs: dict[str, Any] = org.business_preferences if org else {}
+        raw_cal = raw_prefs.get("vision_ai_calibration")
+        stored_cal: Mapping[str, object] | None = raw_cal if isinstance(raw_cal, dict) else None
+        ai_calibration = _compute_ai_calibration_status(
+            camera_detections_today=cam_detections_today,
+            pos_orders_today=len(today_orders),
+            stored_calibration=stored_cal,
+        )
+
+        today_order_ids = [o.id for o in today_orders]
+        order_items_today: list[OrderItem] = []
+        if today_order_ids:
+            order_items_today = list(
+                (
+                    await db.execute(
+                        select(OrderItem).where(OrderItem.order_id.in_(today_order_ids))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+        emp_ids = {s.employee_profile_id for s in shifts}
+        employees_by_id: dict[uuid.UUID, EmployeeProfile] = {}
+        if emp_ids:
+            emp_rows = list(
+                (
+                    await db.execute(
+                        select(EmployeeProfile).where(EmployeeProfile.id.in_(emp_ids))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            employees_by_id = {e.id: e for e in emp_rows}
+
+        qr_by_table: dict[uuid.UUID, QRCode] = {
+            q.table_id: q for q in qr_codes if q.table_id is not None
+        }
+        table_by_id: dict[uuid.UUID, CafeTable] = {t.id: t for t in tables}
+
+        order_by_table: dict[uuid.UUID, Order] = {}
+        for o in active_orders:
+            if o.table_id is not None and o.table_id not in order_by_table:
+                order_by_table[o.table_id] = o
+
+        res_by_table: dict[uuid.UUID, Reservation] = {}
+        for r in reservations:
+            if r.table_id is not None and r.table_id not in res_by_table:
+                res_by_table[r.table_id] = r
+
+        alerts: list[LiveOperationalAlertItem] = []
+
+        # Build live table cards with QR print path, dual-verification & zone server
+        tables_live: list[LiveTableStatusItem] = []
+        tables_available = 0
+        tables_occupied = 0
+        tables_reserved = 0
+        tables_with_qr = 0
+
+        for t in tables:
+            qr = qr_by_table.get(t.id)
+            if qr is not None:
+                tables_with_qr += 1
+            active_ord = order_by_table.get(t.id)
+            next_res = res_by_table.get(t.id)
+            wait_min: int | None = None
+            eta_min: int | None = None
+            delayed = False
+            if active_ord is not None:
+                created = (
+                    active_ord.created_at
+                    if active_ord.created_at.tzinfo is not None
+                    else active_ord.created_at.replace(tzinfo=UTC)
+                )
+                wait_min = max(0, int((now - created).total_seconds() // 60))
+                eta_min = 0 if active_ord.status == "ready" else max(2, 8 - wait_min)
+                delayed = wait_min >= 10
+
+            eff_status = t.status
+            if active_ord is not None and eff_status == "available":
+                eff_status = "occupied"
+            elif next_res is not None and eff_status == "available":
+                eff_status = "reserved"
+
+            if eff_status == "available":
+                tables_available += 1
+            elif eff_status == "reserved":
+                tables_reserved += 1
+            else:
+                tables_occupied += 1
+
+            srv_name, srv_phone, rep_name = _match_zone_server_and_replacement(
+                t.zone, shifts, employees_by_id, now
+            )
+
+            dual_status = "libre"
+            if delayed:
+                dual_status = "commande_en_retard"
+            elif active_ord is not None:
+                dual_status = "occupée_confirmée"
+            elif next_res is not None:
+                dual_status = "réservée_confirmée"
+            elif eff_status == "occupied":
+                dual_status = "occupée_salle"
+
+            if delayed and active_ord is not None:
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="table_delay",
+                        severity="warning",
+                        title=f"Retard livraison — Table {t.table_number}",
+                        detail=(
+                            f"Commande {active_ord.order_number} ({active_ord.status}) "
+                            f"en attente depuis {wait_min} min — Serveur : {srv_name or 'Équipe'}."
+                        ),
+                        target_server_name=srv_name,
+                        target_server_phone=srv_phone,
+                    )
+                )
+
+            qr_menu_path = (
+                f"/fr/menu/{org_slug}?table={qr.public_code}"
+                if qr is not None
+                else f"/fr/menu/{org_slug}?table={quote(t.table_number)}"
+            )
+
+            tables_live.append(
+                LiveTableStatusItem(
+                    table_id=t.id,
+                    table_number=t.table_number,
+                    zone=t.zone,
+                    capacity=t.capacity,
+                    status=eff_status,
+                    qr_linked=qr is not None,
+                    qr_label=qr.label if qr else None,
+                    qr_public_code=qr.public_code if qr else None,
+                    qr_menu_path=qr_menu_path,
+                    active_order_number=active_ord.order_number if active_ord else None,
+                    active_order_status=active_ord.status if active_ord else None,
+                    active_order_source=active_ord.source if active_ord else None,
+                    order_wait_minutes=wait_min,
+                    estimated_ready_minutes=eta_min,
+                    delivery_delayed=delayed,
+                    dual_verified_status=dual_status,
+                    assigned_server_name=srv_name,
+                    assigned_server_phone=srv_phone,
+                    replacement_server_name=rep_name,
+                    next_reservation_name=next_res.customer_name if next_res else None,
+                    next_reservation_at=next_res.reserved_for if next_res else None,
+                    next_reservation_party_size=next_res.party_size if next_res else None,
+                )
+            )
+
+        # Build live counter/POS order list with zone server & ETA
+        counter_orders_live: list[LiveCounterOrderItem] = []
+        delayed_orders_count = 0
+        for o in active_orders:
+            created = (
+                o.created_at
+                if o.created_at.tzinfo is not None
+                else o.created_at.replace(tzinfo=UTC)
+            )
+            wmin = max(0, int((now - created).total_seconds() // 60))
+            is_delayed = wmin >= 10
+            if is_delayed:
+                delayed_orders_count += 1
+            tbl = table_by_id.get(o.table_id) if o.table_id else None
+            zone_label = tbl.zone if tbl else "Comptoir"
+            srv_name, srv_phone, _ = _match_zone_server_and_replacement(
+                zone_label, shifts, employees_by_id, now
+            )
+            counter_orders_live.append(
+                LiveCounterOrderItem(
+                    order_id=o.id,
+                    order_number=o.order_number,
+                    table_number=tbl.table_number if tbl else None,
+                    zone=zone_label,
+                    assigned_server_name=srv_name,
+                    assigned_server_phone=srv_phone,
+                    source=o.source,
+                    status=o.status,
+                    customer_name=o.customer_name,
+                    total_amount=str(o.total_amount),
+                    currency=o.currency,
+                    wait_minutes=wmin,
+                    estimated_ready_minutes=0 if o.status == "ready" else max(2, 8 - wmin),
+                    is_delayed=is_delayed,
+                )
+            )
+
+        # Build live Stock & AI Consumption estimates correlated with today's POS/QR orders
+        qty_by_product: dict[uuid.UUID, int] = {}
+        total_items_sold_today = 0
+        for oi in order_items_today:
+            total_items_sold_today += int(oi.quantity)
+            if oi.product_id is not None:
+                qty_by_product[oi.product_id] = qty_by_product.get(oi.product_id, 0) + int(
+                    oi.quantity
+                )
+
+        hours_elapsed = max(1.0, (now - today_start).total_seconds() / 3600.0)
+        stock_live: list[LiveStockConsumptionItem] = []
+        low_stock_count = 0
+        for item in inventory_items:
+            cur_qty = float(item.current_quantity)
+            min_lvl = float(item.min_stock_level)
+            if item.linked_product_id is not None and item.linked_product_id in qty_by_product:
+                consumed = float(qty_by_product[item.linked_product_id])
+            else:
+                consumed = _estimate_category_consumption(item, total_items_sold_today)
+
+            packs_rem = _estimate_packs_remaining(cur_qty, item.unit)
+            proj_hours: float | None = None
+            if consumed > 0 and cur_qty > 0:
+                burn_per_hour = consumed / hours_elapsed
+                if burn_per_hour > 0:
+                    proj_hours = round(cur_qty / burn_per_hour, 1)
+
+            st_status: Literal["ok", "low_stock", "critical_stock"] = "ok"
+            if cur_qty <= 0 or (min_lvl > 0 and cur_qty <= min_lvl * 0.5):
+                st_status = "critical_stock"
+                low_stock_count += 1
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="stock_low",
+                        severity="high",
+                        title=f"Stock critique — {item.name}",
+                        detail=(
+                            f"Il reste {cur_qty:g} {item.unit} (~{packs_rem:g} paquets) "
+                            f"pour un seuil min de {min_lvl:g} {item.unit}."
+                        ),
+                    )
+                )
+            elif min_lvl > 0 and cur_qty <= min_lvl:
+                st_status = "low_stock"
+                low_stock_count += 1
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="stock_low",
+                        severity="warning",
+                        title=f"Stock bas — {item.name}",
+                        detail=(
+                            f"Reste estimé : {cur_qty:g} {item.unit} (~{packs_rem:g} paquets), "
+                            f"consommé aujourd'hui : {consumed:g} {item.unit}."
+                        ),
+                    )
+                )
+
+            stock_live.append(
+                LiveStockConsumptionItem(
+                    item_id=item.id,
+                    sku=item.sku,
+                    name=item.name,
+                    category=item.category,
+                    unit=item.unit,
+                    storage_location=item.storage_location,
+                    current_quantity=cur_qty,
+                    min_stock_level=min_lvl,
+                    estimated_packs_remaining=packs_rem,
+                    estimated_consumed_today=consumed,
+                    projected_hours_left=proj_hours,
+                    stock_status=st_status,
+                )
+            )
+
+        # Build staff punctuality (100% factual HR shift vs attendance, zero facial recognition)
+        att_by_shift: dict[uuid.UUID, AttendanceRecord] = {
+            a.shift_id: a for a in attendances if a.shift_id is not None
+        }
+        att_by_emp: dict[uuid.UUID, AttendanceRecord] = {
+            a.employee_profile_id: a for a in attendances
+        }
+
+        staff_live: list[LiveStaffPunctualityItem] = []
+        on_time_count = 0
+        late_count = 0
+        for s in shifts:
+            emp = employees_by_id.get(s.employee_profile_id)
+            emp_name = emp.full_name if emp else "Membre équipe"
+            emp_phone = emp.phone_number if emp else None
+            sched_dt = datetime.combine(s.shift_date, s.start_time, tzinfo=UTC)
+            att = att_by_shift.get(s.id) or att_by_emp.get(s.employee_profile_id)
+
+            late_min = 0
+            p_status: Literal["on_time", "late", "not_clocked_in", "upcoming"] = "upcoming"
+            if att is not None:
+                cin = (
+                    att.clock_in_at
+                    if att.clock_in_at.tzinfo is not None
+                    else att.clock_in_at.replace(tzinfo=UTC)
+                )
+                diff_min = int((cin - sched_dt).total_seconds() // 60)
+                if diff_min > 5:
+                    p_status = "late"
+                    late_min = diff_min
+                    late_count += 1
+                else:
+                    p_status = "on_time"
+                    on_time_count += 1
+            elif now > sched_dt + timedelta(minutes=5):
+                p_status = "not_clocked_in"
+                late_min = int((now - sched_dt).total_seconds() // 60)
+                late_count += 1
+                alerts.append(
+                    LiveOperationalAlertItem(
+                        category="staff",
+                        severity="warning",
+                        title=f"Pointage en attente — {emp_name}",
+                        detail=(
+                            f"Shift {s.role_label} prévu à {s.start_time.strftime('%H:%M')} "
+                            f"(+{late_min} min sans pointage)."
+                        ),
+                        target_server_name=emp_name,
+                        target_server_phone=emp_phone,
+                    )
+                )
+
+            staff_live.append(
+                LiveStaffPunctualityItem(
+                    shift_id=s.id,
+                    employee_name=emp_name,
+                    employee_phone=emp_phone,
+                    role_label=s.role_label,
+                    assigned_zone=s.notes or s.role_label,
+                    scheduled_start=s.start_time.strftime("%H:%M"),
+                    scheduled_end=s.end_time.strftime("%H:%M"),
+                    clock_in_at=att.clock_in_at if att else None,
+                    punctuality_status=p_status,
+                    late_minutes=late_min,
+                )
+            )
+
+        if ai_calibration.calibration_status == "drift_detected":
+            alerts.append(
+                LiveOperationalAlertItem(
+                    category="counter_pos",
+                    severity="warning",
+                    title="Auto-calibration IA Caméra recommandée",
+                    detail=ai_calibration.recommendation_fr,
+                )
+            )
+
+        return VisionLiveOperationsResponse(
+            generated_at=now,
+            organization_slug=org_slug,
+            tables_total=len(tables),
+            tables_available=tables_available,
+            tables_occupied=tables_occupied,
+            tables_reserved=tables_reserved,
+            tables_with_qr=tables_with_qr,
+            delayed_orders_count=delayed_orders_count,
+            active_counter_orders_count=len(counter_orders_live),
+            staff_on_time_count=on_time_count,
+            staff_late_count=late_count,
+            low_stock_count=low_stock_count,
+            orders_served_today=len(today_orders),
+            ai_calibration=ai_calibration,
+            tables_live=tables_live,
+            counter_orders_live=counter_orders_live,
+            stock_consumption_live=stock_live,
+            staff_punctuality_live=staff_live,
+            operational_alerts=alerts[:14],
+        )
+
+
+async def reconcile_vision_ai_calibration(
+    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None
+) -> VisionAiCalibrationStatus:
+    """Self-calibrate Camera AI against real POS/QR orders & Stock consumption."""
+    assert principal.organization_id is not None
+    if branch_id is not None:
+        _assert_branch_access(principal, branch_id)
+
+    now = datetime.now(UTC)
+    today = now.date()
+    today_start = datetime(today.year, today.month, today.day, tzinfo=UTC)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="org_not_found",
+                title="Organization Not Found",
+                detail="Active organization could not be loaded.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        ord_stmt = select(Order).where(
+            Order.created_at >= today_start,
+            Order.status != "cancelled",
+        )
+        vis_stmt = select(VisionEvent).where(
+            VisionEvent.captured_at >= today_start,
+            VisionEvent.event_type.in_(["people_count", "counter_eye"]),
+        )
+        if branch_id is not None:
+            ord_stmt = ord_stmt.where(Order.branch_id == branch_id)
+            vis_stmt = vis_stmt.where(VisionEvent.branch_id == branch_id)
+        elif not principal.all_branches:
+            ids = principal.allowed_branch_ids
+            ord_stmt = ord_stmt.where(Order.branch_id.in_(ids))
+            vis_stmt = vis_stmt.where(VisionEvent.branch_id.in_(ids))
+
+        today_orders = list((await db.execute(ord_stmt)).scalars().all())
+        vis_events = list((await db.execute(vis_stmt)).scalars().all())
+
+        pos_count = len(today_orders)
+        cam_count = sum(
+            max(0, int(ev.people_in or 0))
+            if ev.event_type == "people_count"
+            else max(0, int(ev.queue_length or 0))
+            for ev in vis_events
+        )
+
+        new_factor = 1.0
+        if cam_count > 0 and pos_count > 0:
+            new_factor = max(0.5, min(2.0, round(pos_count / float(cam_count), 3)))
+
+        prefs: dict[str, Any] = dict(org.business_preferences)
+        cal_payload: dict[str, Any] = {
+            "calibration_factor": new_factor,
+            "last_reconciled_at": now.isoformat(),
+            "camera_detections_snapshot": cam_count,
+            "pos_orders_snapshot": pos_count,
+        }
+        prefs["vision_ai_calibration"] = cal_payload
+        org.business_preferences = prefs
+        await db.flush()
+
+        await record_audit_event(
+            db,
+            action="vision.ai_self_calibrated",
+            resource_type="organization",
+            resource_id=str(org.id),
+            organization_id=principal.organization_id,
+            branch_id=branch_id,
+            actor_user_id=principal.user_id,
+            details=cal_payload,
+        )
+
+        return _compute_ai_calibration_status(
+            camera_detections_today=cam_count,
+            pos_orders_today=pos_count,
+            stored_calibration=cal_payload,
+        )
+
+
+def _fallback_camera_calibration(
+    name: str, location_label: str, current_role: str
+) -> tuple[CameraRole, str, int, list[VisionModule]]:
+    """Deterministic scene calibration when no live frame or Gemini key is present."""
+    text_hint = f"{name} {location_label} {current_role}".lower()
+    if any(k in text_hint for k in ("caisse", "till", "tiroir", "pos")):
+        return (
+            "till_area",
+            "Caméra orientée vers le poste de caisse — suivi de l'attente et contrôle caisse "
+            "assisté activés sans reconnaissance faciale.",
+            4,
+            ["counter_eye", "smart_till_check"],
+        )
+    if any(k in text_hint for k in ("comptoir", "bar", "counter", "stock", "reserve", "réserve")):
+        return (
+            "counter",
+            "Caméra orientée vers le comptoir et la sortie des commandes — suivi d'attente, "
+            "corrélation commandes POS et consommation stock activés.",
+            8,
+            ["people_counting", "counter_eye"],
+        )
+    if any(k in text_hint for k in ("salle", "terrasse", "table", "dining", "room", "seating")):
+        return (
+            "seating",
+            "Caméra orientée vers la salle / terrasse — suivi d'occupation des tables, "
+            "corrélation réservations et alertes de service activés.",
+            24,
+            ["people_counting", "occupancy_intelligence"],
+        )
+    if any(k in text_hint for k in ("entree", "entrée", "porte", "entrance", "door")):
+        return (
+            "entrance",
+            "Caméra orientée vers l'entrée principale — comptage anonyme des entrées/sorties "
+            "et détection des pics d'affluence activés.",
+            20,
+            ["people_counting", "occupancy_intelligence"],
+        )
+    return (
+        "multi_purpose",
+        "Caméra polyvalente (salle + comptoir) — comptage clients, occupation des tables "
+        "et suivi d'attente au comptoir activés.",
+        18,
+        ["people_counting", "occupancy_intelligence", "counter_eye"],
+    )
+
+
+async def calibrate_camera_with_ai(
+    camera_id: uuid.UUID,
+    payload: CameraAiCalibrateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> CameraAiCalibrateResponse:
+    """Identify a camera's physical zone (counter, room, entrance, till) using Gemini Vision.
+
+    Privacy guarantee (Law 09-08): the optional masked JPEG snapshot is inspected in RAM only
+    and immediately discarded — never written to disk, object storage, or database.
+    """
+    assert principal.organization_id is not None
+    settings = get_settings()
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+
+        role, summary_fr, capacity, modules = _fallback_camera_calibration(
+            camera.name, camera.location_label, camera.camera_role
+        )
+        provider_used = "deterministic_local"
+
+        api_key_obj = settings.gemini_api_key or settings.assistant_gemini_api_key
+        raw_b64 = (payload.masked_frame_jpeg_b64 or "").strip()
+        if raw_b64.startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[-1]
+
+        if api_key_obj is not None and len(raw_b64) >= 120:
+            gemini_key = api_key_obj.get_secret_value()
+            model_name = settings.gemini_model or "gemini-3.5-flash-lite"
+            prompt = (
+                "Tu es un assistant de calibration de caméra pour un café/restaurant au Maroc "
+                "(sans reconnaissance faciale). Analyse cette image masquée et réponds UNIQUEMENT "
+                "en JSON valide avec exactement ces clés : "
+                '{"detected_role": "entrance"|"seating"|"counter"|"till_area"|"multi_purpose", '
+                '"scene_summary_fr": "1 phrase claire en français décrivant la zone filmée", '
+                '"estimated_seat_capacity": entier entre 2 et 120, '
+                '"recommended_modules": ["people_counting","occupancy_intelligence",'
+                '"counter_eye","smart_till_check"]}.'
+            )
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model_name}:generateContent?key={gemini_key}"
+            )
+            req_body = {
+                "contents": [
+                    {
+                        "parts": [
+                            {"text": prompt},
+                            {"inline_data": {"mime_type": "image/jpeg", "data": raw_b64}},
+                        ]
+                    }
+                ],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            }
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(url, json=req_body)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    cand_text = (
+                        data.get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [{}])[0]
+                        .get("text", "")
+                    )
+                    parsed = json.loads(cand_text)
+                    cand_role = str(parsed.get("detected_role", "")).strip()
+                    if cand_role in VALID_CAMERA_ROLES:
+                        role = cast(CameraRole, cand_role)
+                    cand_summary = str(parsed.get("scene_summary_fr", "")).strip()
+                    if cand_summary:
+                        summary_fr = cand_summary[:320]
+                    cand_cap = parsed.get("estimated_seat_capacity")
+                    if isinstance(cand_cap, int) and 2 <= cand_cap <= 200:
+                        capacity = cand_cap
+                    cand_mods = parsed.get("recommended_modules")
+                    if isinstance(cand_mods, list):
+                        clean_mods = [
+                            m for m in cand_mods if isinstance(m, str) and m in VALID_VISION_MODULES
+                        ]
+                        if clean_mods:
+                            modules = cast(list[VisionModule], clean_mods)
+                    provider_used = f"gemini:{model_name}"
+            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+                # Fall back cleanly to deterministic calibration if Gemini is unreachable
+                provider_used = "deterministic_fallback"
+
+        applied = False
+        if payload.apply_changes:
+            camera.camera_role = role
+            camera.enabled_modules = list(modules)
+            applied = True
+            await db.flush()
+            await record_audit_event(
+                db,
+                action="vision.camera_ai_calibrated",
+                resource_type="camera_device",
+                resource_id=str(camera.id),
+                organization_id=principal.organization_id,
+                branch_id=camera.branch_id,
+                actor_user_id=principal.user_id,
+                details={
+                    "detected_role": role,
+                    "recommended_modules": modules,
+                    "provider_used": provider_used,
+                },
+            )
+
+        return CameraAiCalibrateResponse(
+            camera_id=camera.id,
+            detected_role=role,
+            scene_summary_fr=summary_fr,
+            estimated_seat_capacity=capacity,
+            recommended_modules=modules,
+            provider_used=provider_used,
+            applied=applied,
+        )
+
+
+def _format_whatsapp_phone(phone: str | None) -> str | None:
+    if not phone:
+        return None
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if not digits:
+        return None
+    if digits.startswith("0") and len(digits) == 10:
+        return f"212{digits[1:]}"
+    return digits
+
+
+async def dispatch_delay_alert(
+    payload: DelayAlertDispatchRequest,
+    *,
+    principal: AuthPrincipal,
+) -> DelayAlertDispatchResponse:
+    """Notify owner in-app and generate a ready-to-send WhatsApp alert link for the waiter."""
+    assert principal.organization_id is not None
+    table_part = f"Table {payload.table_number}" if payload.table_number else "Comptoir"
+    order_part = f" (Commande {payload.order_number})" if payload.order_number else ""
+    server_part = f" — Serveur : {payload.server_name}" if payload.server_name else ""
+    note_part = f" Note : {payload.custom_note.strip()}" if payload.custom_note else ""
+
+    alert_msg = (
+        f"Alerte service CAFFÉA : {table_part}{order_part} en attente depuis "
+        f"{payload.wait_minutes} min{server_part}. Merci de prioriser la livraison.{note_part}"
+    )
+
+    wa_digits = _format_whatsapp_phone(payload.server_phone)
+    whatsapp_url = (
+        f"https://wa.me/{wa_digits}?text={quote(alert_msg)}" if wa_digits else None
+    )
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        await create_notification_row(
+            db,
+            organization_id=principal.organization_id,
+            recipient_user_id=principal.user_id,
+            branch_id=None,
+            category="operations",
+            severity="warning",
+            channel="in_app",
+            title=f"Alerte retard — {table_part}",
+            body=alert_msg,
+            is_confidential=False,
+            resource_route="/vision",
+        )
+        await record_audit_event(
+            db,
+            action="vision.delay_alert_dispatched",
+            resource_type="vision_alert",
+            resource_id=payload.order_number or payload.table_number or "counter",
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={
+                "table_number": payload.table_number,
+                "order_number": payload.order_number,
+                "wait_minutes": payload.wait_minutes,
+                "server_name": payload.server_name,
+                "whatsapp_ready": bool(whatsapp_url),
+            },
+        )
+
+    return DelayAlertDispatchResponse(
+        status="dispatched",
+        alert_message_fr=alert_msg,
+        whatsapp_url=whatsapp_url,
+    )

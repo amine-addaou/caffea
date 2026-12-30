@@ -13,6 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import UnauthorizedError
 from app.schemas.phase9 import (
     ExecutionApprovalDecisionRequest,
+    ExecutionRetryRequest,
     NotificationDispatchRequest,
     NotificationPreferenceResponse,
     NotificationPreferenceUpdateRequest,
@@ -86,6 +87,20 @@ async def decide_execution_approval(
     principal: AuthPrincipal = Depends(require_permission("automation.manage")),
 ) -> WorkflowExecutionResponse:
     return await svc.decide_execution_approval(execution_id, payload, principal=principal)
+
+
+@router.post(
+    "/automations/executions/{execution_id}/retry",
+    response_model=WorkflowExecutionResponse,
+)
+async def retry_execution(
+    execution_id: uuid.UUID,
+    payload: ExecutionRetryRequest,
+    principal: AuthPrincipal = Depends(require_permission("automation.manage")),
+) -> WorkflowExecutionResponse:
+    return await svc.retry_execution(
+        execution_id, expected_attempt_count=payload.expected_attempt_count, principal=principal
+    )
 
 
 # ---------------------------------------------------------------------------

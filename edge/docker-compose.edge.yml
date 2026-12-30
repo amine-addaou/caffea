@@ -19,6 +19,10 @@ services:
       - /tmp:size=64m
     env_file:
       - .env.edge
+    environment:
+      - CAFFEA_EDGE_PREVIEW_HOST=0.0.0.0
+    ports:
+      - "127.0.0.1:8765:8765"
     volumes:
       - ./config.json:/etc/caffea-edge/config.json:ro
       - ./models:/models:ro

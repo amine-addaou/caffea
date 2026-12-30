@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import os
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, MockTransport, Request, Response
+from pydantic import SecretStr
 from sqlalchemy import text
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.database.session import supplier_scoped_session
 from app.main import create_app
+from app.security.file_storage import MAX_INVOICE_DOCUMENT_BYTES
 
 requires_live_pg = pytest.mark.skipif(
     os.environ.get("RUN_PG_TESTS") != "1",
@@ -52,6 +57,160 @@ async def _setup_cafe(client: AsyncClient, *, name: str, org_name: str) -> tuple
     ).json()
     branch_id = (await client.get("/api/v1/branches")).json()[0]["id"]
     return csrf, str(org["id"]), str(branch_id)
+
+
+@requires_live_pg
+async def test_invoice_ocr_prefills_a_reviewed_receipt_only(
+    api_client: AsyncClient, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csrf, _, branch = await _setup_cafe(api_client, name="OCR Owner", org_name="OCR local café")
+    auth = {"X-CSRF-Token": csrf}
+    supplier = await api_client.post(
+        "/api/v1/suppliers", headers=auth,
+        json={"supplier_code": "OCR", "company_name": "Atlas Roaster"},
+    )
+    assert supplier.status_code == 201
+    item = await api_client.post(
+        "/api/v1/inventory/items", headers=auth, json={
+            "branch_id": branch, "sku": "OCR-BEANS", "name": "Coffee beans",
+            "unit": "kg", "initial_quantity": "10.000",
+        },
+    )
+    assert item.status_code == 201
+    po_response = await api_client.post(
+        "/api/v1/purchase-orders", headers=auth, json={
+            "branch_id": branch, "supplier_id": supplier.json()["id"], "items": [{
+                "inventory_item_id": item.json()["id"], "item_name": "Coffee beans",
+                "unit": "kg", "quantity_ordered": "5.000", "unit_price": "120.00",
+            }],
+        },
+    )
+    assert po_response.status_code == 201
+    po = po_response.json()
+    assert (await api_client.post(
+        f"/api/v1/purchase-orders/{po['id']}/decision", headers=auth, json={"decision": "approve"}
+    )).status_code == 200
+
+    url = f"/api/v1/inventory/invoices/extract?purchase_order_id={po['id']}"
+    pdf = b"%PDF-1.7\n" + b" " * (MAX_INVOICE_DOCUMENT_BYTES - 9)
+    invoice = {
+        "is_supplier_invoice": True, "supplier_name": "Atlas Roaster", "invoice_number": "INV-1",
+        "date": "2026-12-23", "confidence": 0.92, "items": [
+            {"name": "COFFEE   BEANS", "quantity": 2.5, "unit": "kg", "unit_price": 150},
+            {"name": "Other product", "quantity": None, "unit": None, "unit_price": None},
+        ],
+    }
+    sends: list[int] = []
+    response_mode = "valid"
+
+    def gemini_mock(request: Request) -> Response:
+        provider = json.loads(request.content)
+        assert request.url.path.endswith(":generateContent")
+        assert request.headers["x-goog-api-key"] == "local-mock-key"
+        assert "tools" not in provider
+        assert provider["generationConfig"]["responseMimeType"] == "application/json"
+        inline = provider["contents"][0]["parts"][0]["inlineData"]
+        assert inline["mimeType"] == "application/pdf"
+        sends.append(len(base64.b64decode(inline["data"])))
+        content = json.dumps(invoice) if response_mode == "valid" else "unstructured reply"
+        if response_mode == "out_of_range":
+            content = json.dumps({**invoice, "confidence": 1.1})
+        return Response(200, json={
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": content}]}}],
+            "usageMetadata": {"promptTokenCount": 320, "candidatesTokenCount": 80},
+        })
+
+    monkeypatch.setattr(
+        "app.ai.invoice_ocr.httpx.AsyncClient",
+        partial(AsyncClient, transport=MockTransport(gemini_mock)),
+    )
+    files = {"file": ("invoice.pdf", pdf, "application/pdf")}
+    assert (await api_client.post(url, headers=auth, files=files)).status_code == 503
+    assert not sends
+    test_settings.ai_gateway_provider = "openai_compatible"
+    test_settings.ai_gateway_api_key = SecretStr("non-gemini-mock-key")
+    assert (await api_client.post(url, headers=auth, files=files)).status_code == 503
+    assert not sends
+    test_settings.gemini_api_key = SecretStr("local-mock-key")
+
+    mismatch = await api_client.post(
+        url, headers=auth, files={"file": ("invoice.png", pdf, "image/png")}
+    )
+    assert mismatch.status_code == 415
+    too_large = await api_client.post(
+        url, headers=auth, files={"file": ("invoice.pdf", pdf + b"!", "application/pdf")}
+    )
+    assert too_large.status_code == 413
+    assert not sends
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as other:
+        other_csrf, _, _ = await _setup_cafe(
+            other, name="Other OCR Owner", org_name="Other OCR café"
+        )
+        foreign = await other.post(url, headers={"X-CSRF-Token": other_csrf}, files=files)
+        assert foreign.status_code == 404
+    assert not sends
+
+    extracted = await api_client.post(url, headers=auth, files=files)
+    assert extracted.status_code == 200, extracted.text
+    draft = extracted.json()
+    assert sends == [MAX_INVOICE_DOCUMENT_BYTES]
+    assert draft["requires_human_review"] is True
+    assert draft["supplier_matches_purchase_order"] is True
+    assert draft["invoice_number"] == "INV-1"
+    assert draft["date"] == "2026-12-23"
+    line_id = po["items"][0]["id"]
+    assert draft["receipt_draft"] == [
+        {
+            "purchase_order_item_id": line_id, "quantity_received_now": "2.5",
+            "quantity_received_before": "0.000",
+        }
+    ]
+    assert (await api_client.get("/api/v1/supplier-invoices")).json() == []
+    stock = (await api_client.get("/api/v1/inventory/items")).json()
+    assert stock[0]["current_quantity"] == "10.000"
+    usage = (await api_client.get("/api/v1/ai/usage")).json()
+    assert usage["monthly_request_count"] == 1
+    assert (usage["total_input_tokens"], usage["total_output_tokens"]) == (320, 80)
+
+    response_mode = "malformed"
+    bad = await api_client.post(url, headers=auth, files=files)
+    assert bad.status_code == 502
+    usage = (await api_client.get("/api/v1/ai/usage")).json()
+    assert usage["monthly_request_count"] == 2
+    assert (usage["total_input_tokens"], usage["total_output_tokens"]) == (640, 160)
+
+    response_mode = "out_of_range"
+    invalid = await api_client.post(url, headers=auth, files=files)
+    assert invalid.status_code == 502
+    assert invalid.json()["code"] == "invoice_ocr_failed"
+    stock = (await api_client.get("/api/v1/inventory/items")).json()
+    assert stock[0]["current_quantity"] == "10.000"
+
+    receive_url = f"/api/v1/purchase-orders/{po['id']}/receive"
+    excessive = await api_client.post(
+        receive_url, headers=auth, json={"invoice_reviewed": True, "items": [
+            {
+                "purchase_order_item_id": line_id, "quantity_received_now": "6",
+                "quantity_received_before": "0.000",
+            },
+        ]},
+    )
+    assert excessive.status_code == 409
+    received = await api_client.post(
+        receive_url, headers=auth, json={"invoice_reviewed": True, "items": draft["receipt_draft"]}
+    )
+    assert received.status_code == 200
+    assert received.json()["status"] == "partially_received"
+    repeated = await api_client.post(
+        receive_url, headers=auth, json={"invoice_reviewed": True, "items": draft["receipt_draft"]}
+    )
+    assert repeated.status_code == 409
+    stock = (await api_client.get("/api/v1/inventory/items")).json()
+    assert stock[0]["current_quantity"] == "12.500"
+    assert stock[0]["unit_cost"] == "120.00"
 
 
 @requires_live_pg

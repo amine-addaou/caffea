@@ -260,11 +260,11 @@ export function OwnerProfileWorkspace() {
             fill
             sizes="1200px"
             aria-hidden="true"
-            className="object-cover object-center opacity-22 animate-ken-burns"
+            className="object-cover object-center opacity-45 animate-ken-burns"
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-linear-to-r from-[#170803]/97 via-[#2B1208]/90 to-[#130602]/94"
+            className="absolute inset-0 bg-linear-to-r from-[#140703]/92 via-[#240F07]/78 to-[#130602]/75"
           />
           <div
             aria-hidden="true"

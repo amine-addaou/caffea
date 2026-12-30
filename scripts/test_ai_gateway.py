@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the configured AI Gateway (OpenRouter / Gemini / deterministic fallback).
+"""Verify the configured AI Gateway (Gemini / deterministic fallback).
 
 Usage (from the repository root or backend/):
     python scripts/test_ai_gateway.py
@@ -15,38 +15,11 @@ import asyncio
 import sys
 from pathlib import Path
 
-import httpx
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "backend"))
 
 from app.ai.gateway import GatewaySynthesisRequest, synthesize_via_gateway  # noqa: E402
 from app.core.config import Settings  # noqa: E402
-
-
-async def _check_openrouter_key(settings: Settings) -> None:
-    if settings.ai_gateway_provider != "openai_compatible":
-        return
-    key_obj = settings.ai_gateway_api_key
-    key = key_obj.get_secret_value().strip() if key_obj is not None else ""
-    base_url = (settings.ai_gateway_base_url or "").rstrip("/")
-    if not key or "openrouter.ai" not in base_url:
-        return
-    try:
-        async with httpx.AsyncClient(timeout=settings.ai_request_timeout_seconds) as client:
-            resp = await client.get(
-                f"{base_url}/auth/key",
-                headers={"Authorization": f"Bearer {key}"},
-            )
-        print(f"openrouter_auth_status={resp.status_code}")
-        if resp.status_code == 200:
-            data = resp.json().get("data", {})
-            print(
-                f"openrouter_key_label={data.get('label')} "
-                f"limit={data.get('limit')} usage={data.get('usage')}"
-            )
-    except Exception as exc:
-        print(f"openrouter_auth_check_error={type(exc).__name__}")
 
 
 async def _main() -> int:
@@ -61,7 +34,6 @@ async def _main() -> int:
         f"base_url={settings.ai_gateway_base_url or '-'} "
         f"model={settings.ai_gateway_model} key_len={key_len}"
     )
-    await _check_openrouter_key(settings)
 
     request = GatewaySynthesisRequest(
         user_message="Give me a short status update for the cafe.",

@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/card";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   changeSubscriptionPlan,
@@ -183,28 +184,35 @@ export function BillingWorkspace() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 p-5 sm:p-8">
+        <WorkspacePhotoBanner
+          imageSrc="/images/hero/chapter-3-olive.jpg"
+          eyebrow={<span>{t("dataSafeBadge")}</span>}
+          title={t("title")}
+          subtitle={t("subtitle")}
+        />
+
         {/* Grace-Period & Zero-Deletion Data Preservation Notice */}
         <Card className="border-sage/35 bg-sage/5">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
               <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-              <span>Commercial Governance & Data Preservation</span>
+              <span>Protection de vos données &amp; Abonnement</span>
             </CardTitle>
-            <CardDescription>{t("subtitle")}</CardDescription>
+            <CardDescription>
+              Vos données commerciales restent protégées à tout moment.
+            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-xs text-muted-foreground md:grid-cols-2">
             <div className="rounded-xl border border-border bg-card p-3.5">
-              <p className="font-semibold text-foreground">Zero Silent Deletion Policy</p>
+              <p className="font-semibold text-foreground">Aucune suppression automatique</p>
               <p className="mt-1">
-                {summary?.data_preservation_notice ??
-                  "CAFFÉA never silently deletes customer business data when a subscription expires."}
+                CAFFÉA ne supprime jamais vos commandes, clients ou rapports si un abonnement arrive à échéance.
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-3.5">
-              <p className="font-semibold text-foreground">Transparent Commercial Pricing</p>
+              <p className="font-semibold text-foreground">Tarification claire et évolutive</p>
               <p className="mt-1">
-                {catalog?.pricing_notice ??
-                  "Final subscription prices remain configurable pending Moroccan pilot telemetry and market validation."}
+                Activez uniquement les options dont votre établissement a besoin, sans frais cachés.
               </p>
             </div>
           </CardContent>

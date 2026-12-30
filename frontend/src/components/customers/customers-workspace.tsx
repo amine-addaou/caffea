@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   adjustCustomerLoyalty,
@@ -264,9 +265,9 @@ export function CustomersWorkspace() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/dashboard"
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              Dashboard
+              Tableau de bord
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -275,7 +276,12 @@ export function CustomersWorkspace() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-        <p className="max-w-3xl text-sm text-muted-foreground">{t("subtitle")}</p>
+        <WorkspacePhotoBanner
+          imageSrc="/images/hero/chapter-2-espresso.jpg"
+          eyebrow={<span>{t("eyebrow")}</span>}
+          title={t("title")}
+          subtitle={t("subtitle")}
+        />
 
         {banner && (
           <div className="flex items-center gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm">
@@ -295,7 +301,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Loyalty Members
+                  Membres fidélité
                 </p>
                 <p className="font-serif text-3xl font-semibold">{customers.length}</p>
               </CardContent>
@@ -303,7 +309,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Average Rating
+                  Note moyenne
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {fbSummary.average_rating ?? "—"} / 5

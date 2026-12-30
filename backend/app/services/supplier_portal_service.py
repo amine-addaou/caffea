@@ -51,13 +51,14 @@ from app.schemas.phase5 import (
     SupplierPortalSelfProfileUpdateRequest,
     SupplierResponse,
 )
-from app.security.file_storage import (
-    read_private_object,
-    validate_invoice_document,
-    write_private_object,
-)
+from app.security.file_storage import validate_invoice_document
 from app.security.tokens import hash_token
 from app.services.audit_service import record_audit_event
+from app.services.storage_service import (
+    PrivateFileDownload,
+    resolve_private_download,
+    store_private_upload,
+)
 
 TWO_DP = Decimal("0.01")
 THREE_DP = Decimal("0.001")
@@ -535,13 +536,25 @@ async def upload_portal_invoice_attachment(
     *,
     data: bytes,
     filename: str | None,
+    declared_content_type: str | None = None,
     principal: AuthPrincipal,
 ) -> SupplierInvoiceResponse:
     _, org_id = await _resolve_active_supplier_access(principal, supplier_id=supplier_id)
-    validated = validate_invoice_document(data, organization_id=org_id, original_filename=filename)
+    validated = validate_invoice_document(
+        data,
+        organization_id=org_id,
+        original_filename=filename,
+        declared_content_type=declared_content_type,
+    )
     async with supplier_scoped_session(supplier_id, user_id=principal.user_id) as db:
         inv = (
-            await db.execute(select(SupplierInvoice).where(SupplierInvoice.id == invoice_id))
+            await db.execute(
+                select(SupplierInvoice).where(
+                    SupplierInvoice.id == invoice_id,
+                    SupplierInvoice.organization_id == org_id,
+                    SupplierInvoice.supplier_id == supplier_id,
+                )
+            )
         ).scalar_one_or_none()
         if inv is None:
             raise AppError(
@@ -550,19 +563,14 @@ async def upload_portal_invoice_attachment(
                 detail="Invoice does not belong to your supplier account.",
                 status_code=404,
             )
-        write_private_object(validated.storage_key, data)
-        fm = FileMetadata(
+        fm = await store_private_upload(
+            db,
             organization_id=org_id,
-            uploaded_by_user_id=principal.user_id,
+            user_id=principal.user_id,
             category="supplier_invoice",
-            storage_key=validated.storage_key,
-            original_filename_sanitized=validated.sanitized_filename,
-            content_type=validated.content_type,
-            size_bytes=validated.size_bytes,
-            sha256_checksum=validated.sha256_checksum,
+            upload=validated,
+            data=data,
         )
-        db.add(fm)
-        await db.flush()
         inv.file_id = fm.id
         await db.flush()
         return SupplierInvoiceResponse.model_validate(inv)
@@ -573,11 +581,17 @@ async def download_portal_invoice_attachment(
     invoice_id: uuid.UUID,
     *,
     principal: AuthPrincipal,
-) -> tuple[bytes, str, str]:
-    await _resolve_active_supplier_access(principal, supplier_id=supplier_id)
+) -> PrivateFileDownload:
+    _, org_id = await _resolve_active_supplier_access(principal, supplier_id=supplier_id)
     async with supplier_scoped_session(supplier_id, user_id=principal.user_id) as db:
         inv = (
-            await db.execute(select(SupplierInvoice).where(SupplierInvoice.id == invoice_id))
+            await db.execute(
+                select(SupplierInvoice).where(
+                    SupplierInvoice.id == invoice_id,
+                    SupplierInvoice.organization_id == org_id,
+                    SupplierInvoice.supplier_id == supplier_id,
+                )
+            )
         ).scalar_one_or_none()
         if inv is None or inv.file_id is None:
             raise AppError(
@@ -596,15 +610,17 @@ async def download_portal_invoice_attachment(
                 detail="Invoice file metadata is missing.",
                 status_code=404,
             )
-        content = read_private_object(fm.storage_key)
-        if content is None:
+        download = await resolve_private_download(
+            fm, organization_id=org_id, category="supplier_invoice"
+        )
+        if download is None:
             raise AppError(
                 code="invoice_file_missing",
                 title="Invoice File Unavailable",
                 detail="Stored invoice file could not be read.",
                 status_code=404,
             )
-        return content, fm.content_type, fm.original_filename_sanitized
+        return download
 
 
 async def list_portal_messages(

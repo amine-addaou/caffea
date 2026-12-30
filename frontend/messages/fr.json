@@ -208,10 +208,22 @@
     },
     "securityShortcut": "Gérer mon profil, mes établissements et ma double protection",
     "kpis": {
-      "revenue": { "label": "Chiffre d'affaires (7j)", "badge": "En direct" },
-      "orders": { "label": "Commandes (7j)", "badge": "En direct" },
-      "basket": { "label": "Panier moyen", "badge": "En direct" },
-      "margin": { "label": "Marge estimée", "badge": "Estimé" }
+      "revenue": {
+        "label": "Chiffre d'affaires (7j)",
+        "badge": "En direct"
+      },
+      "orders": {
+        "label": "Commandes (7j)",
+        "badge": "En direct"
+      },
+      "basket": {
+        "label": "Panier moyen",
+        "badge": "En direct"
+      },
+      "margin": {
+        "label": "Marge estimée",
+        "badge": "Estimé"
+      }
     },
     "chart": {
       "title": "Évolution de vos ventes",
@@ -503,6 +515,21 @@
     },
     "openPublicMenu": "Voir la Carte Client",
     "importCsv": "Importer CSV",
+    "posImport": {
+      "title": "Import des ventes de caisse",
+      "description": "Importez uniquement les tickets déjà encaissés. Utilisez la même référence de caisse à chaque export.",
+      "branch": "Site",
+      "register": "Référence de la caisse",
+      "file": "Fichier CSV",
+      "preview": "Vérifier le fichier",
+      "importReady": "Importer les tickets valides ({count})",
+      "template": "Télécharger le modèle CSV",
+      "working": "Traitement du fichier en cours…",
+      "failure": "Impossible de traiter cet export de caisse.",
+      "previewResult": "{count} à importer · {duplicates} doublons · {rejected} rejetés",
+      "importResult": "{count} importés · {duplicates} doublons ignorés · {rejected} rejetés",
+      "rowError": "Ligne {row} · Ticket {sale} · {detail}"
+    },
     "publicMenu": {
       "allCategories": "Toute la carte",
       "addToOrder": "Ajouter",
@@ -512,7 +539,29 @@
       "submitOrder": "Envoyer la commande",
       "trackingTitle": "Suivi en direct",
       "bookTable": "Réserver une table"
-    }
+    },
+    "tabPos": "Connecteur POS",
+    "tabPosActive": "Actif",
+    "liveCamerasLink": "Caméras & Salle en direct",
+    "printQr": "Imprimer QR",
+    "posTitle": "Connecteur POS Universel (Temps réel + Z-Caisse CSV)",
+    "posSubtitle": "Reliez votre logiciel de caisse actuel à CAFFÉA en 2 minutes : chaque ticket encaissé met à jour vos commandes, déduit votre stock et calibre vos caméras IA.",
+    "posAutoDeduct": "Déduction automatique du stock & calibration IA Caméra",
+    "posSave": "Enregistrer la configuration POS",
+    "posActivate": "Activer le Connecteur POS",
+    "posRotate": "Régénérer la clé secrète",
+    "posWebhookLabel": "URL Webhook Temps Réel (à coller dans votre POS / Zapier / Make)",
+    "posCsvTitle": "Import Rapide Z-Caisse / CSV (Toutes caisses)",
+    "posCsvBtn": "Choisir un fichier CSV de caisse (.csv)",
+    "posTestTitle": "Tester la liaison POS → Stock → Caméras",
+    "posTestBtn": "Envoyer un ticket POS test en direct",
+    "posViewStock": "Voir le Stock",
+    "posViewVision": "Voir Calibration IA Caméras",
+    "addCategory": "Ajouter une catégorie",
+    "addProduct": "Ajouter un produit",
+    "createTable": "Créer une table",
+    "generateQr": "Générer un code QR",
+    "newReservation": "Nouvelle réservation / Liste d'attente"
   },
   "inventory": {
     "eyebrow": "STOCKS, FOURNISSEURS & ACHATS",
@@ -530,6 +579,28 @@
     "approvePo": "Valider le bon",
     "rejectPo": "Refuser",
     "receiveGoods": "Réceptionner la livraison",
+    "invoiceOcr": {
+      "title": "Préparer la réception depuis une facture",
+      "uploadHelp": "PDF, JPEG, PNG ou WebP de 5 Mo maximum. L’extraction transmet ce fichier à Gemini.",
+      "file": "Fichier de la facture fournisseur",
+      "tooLarge": "La facture doit faire au maximum 5 Mo.",
+      "extract": "Extraire la facture",
+      "extracting": "Extraction de la facture…",
+      "extractFailed": "L’extraction de la facture a échoué.",
+      "confirmFailed": "La réception n’a pas pu être enregistrée.",
+      "supplier": "Fournisseur détecté",
+      "number": "Numéro de facture",
+      "date": "Date de facture",
+      "unknown": "Illisible",
+      "extractedItems": "Articles extraits de la facture",
+      "reviewHelp": "Vérifiez la facture et la livraison, puis saisissez les quantités reçues. Les quantités laissées vides sont ignorées.",
+      "remaining": "{quantity} {unit} en attente",
+      "invalidQuantity": "Saisissez des quantités dans la limite du solde, avec trois décimales au maximum.",
+      "reviewed": "J’ai vérifié ces quantités par rapport à la livraison physique.",
+      "confirm": "Confirmer la réception",
+      "supplierMismatch": "Le fournisseur détecté ne correspond pas au bon de commande. Vérifiez la facture avant de poursuivre.",
+      "receiptSaved": "Réception enregistrée pour {order}."
+    },
     "portal": {
       "eyebrow": "ESPACE FOURNISSEUR DÉDIÉ",
       "title": "Portail Fournisseur Privé",
@@ -537,7 +608,24 @@
       "acceptInvite": "Activer mon accès fournisseur",
       "confirmPo": "Confirmer la commande",
       "submitInvoice": "Envoyer une facture"
-    }
+    },
+    "syncBadge": "Stock ↔ POS ↔ IA Caméra",
+    "coherence": "de cohérence",
+    "ordersToday": "Commandes POS/QR du jour",
+    "camPassages": "Passages caméra",
+    "reconcileAi": "Réajuster & Calibrer l'IA Caméra",
+    "reconcilingAi": "Ajustement IA...",
+    "posConnector": "Connecteur POS",
+    "camerasAi": "Caméras IA",
+    "branchInventory": "Stock par établissement",
+    "addItemTitle": "Ajouter un article au stock",
+    "addItemBtn": "Ajouter l'article",
+    "storagePlaceholder": "Zone / Emplacement (ex: Comptoir, Réserve)",
+    "packsPlaceholder": "Nb paquets / Réappro",
+    "linkedProductLabel": "Produit menu lié (déduction auto POS)",
+    "noLinkedProduct": "Aucun produit lié (estimation IA)",
+    "unusualChanges": "Variations inhabituelles (7j)",
+    "dashboardLink": "Tableau de bord"
   },
   "workforceEquipment": {
     "eyebrow": "ÉQUIPES & MATÉRIEL",
@@ -552,7 +640,12 @@
     "clockIn": "Pointer arrivée",
     "clockOut": "Pointer départ",
     "acknowledge": "Valider la passation",
-    "maintenanceDue": "Entretien à faire"
+    "maintenanceDue": "Entretien à faire",
+    "shiftZoneLabel": "Zone occupée (ex: Salle Principale, Terrasse, Comptoir)",
+    "shiftReplacementLabel": "Remplaçant prévu (optionnel)",
+    "noReplacement": "Aucun remplaçant assigné",
+    "liveCamerasLink": "Voir ponctualité & zones en direct",
+    "dashboardLink": "Tableau de bord"
   },
   "analytics": {
     "eyebrow": "PILOTAGE & RAPPORTS",
@@ -589,7 +682,23 @@
     "dryRun": "Tester sans envoyer",
     "runLive": "Lancer maintenant",
     "approve": "Valider",
-    "reject": "Refuser"
+    "reject": "Refuser",
+    "retry": "Relancer",
+    "retrying": "Relance en cours…",
+    "retrySucceeded": "L’exécution relancée a réussi.",
+    "retryFailed": "La relance a échoué.",
+    "whatsappConsent": "J’accepte de recevoir les alertes CAFFÉA par WhatsApp sur le numéro international de mon compte.",
+    "whatsappTemplates": {
+      "daily_report": "Notifier le rapport quotidien par WhatsApp",
+      "critical_stock": "Envoyer l’alerte de stock critique par WhatsApp",
+      "purchase_approval": "Notifier la demande d’approbation d’achat par WhatsApp"
+    },
+    "retryBlocked": {
+      "outside_branch": "Vous n’avez pas accès à la relance pour ce site.",
+      "not_failed": "Cette exécution ne peut plus être relancée.",
+      "workflow_inactive": "Réactivez le workflow pour relancer cette exécution.",
+      "unsafe_action": "Cette action ne peut pas être répétée sans risque de doublon."
+    }
   },
   "customers": {
     "eyebrow": "FIDÉLITÉ & RELATION CLIENT",
@@ -620,7 +729,59 @@
     "activateCamera": "Activer le suivi",
     "pauseCamera": "Mettre en pause",
     "rotateToken": "Renouveler la clé d'accès",
-    "submitReview": "Enregistrer ma vérification"
+    "submitReview": "Enregistrer ma vérification",
+    "backDashboard": "Tableau de bord",
+    "resetZero": "Remettre à 0",
+    "view24h": "Voir 24h",
+    "cndpPoster": "Affiche CNDP (FR/AR)",
+    "heroTitle": "Pilotage Salle & Caméras",
+    "heroSubtitle": "Supervisez votre salle, vos tables QR, vos réservations, vos commandes comptoir, votre stock et votre équipe en un seul coup d'œil.",
+    "badgeLaw": "Conforme Loi 09-08 · Zéro reconnaissance faciale",
+    "badgeSync": "Synchronisé avec POS, Tables QR, Stock & Équipe",
+    "addCamera": "Ajouter une caméra",
+    "closeAdd": "Fermer l'ajout",
+    "legalPoster": "Affiche légale",
+    "kpiActiveCameras": "Caméras actives",
+    "kpiClients24h": "Clients comptés (24h)",
+    "kpiOccupancy": "Occupation & attente",
+    "kpiTillReviews": "Vérifications caisse",
+    "anonymous": "Anonyme",
+    "waiting": "En attente",
+    "humanReview": "Revue humaine",
+    "tabCameras": "Caméras & Direct",
+    "tabTables": "Tables, QR & Réservations",
+    "tabCounter": "Comptoir & Commandes POS",
+    "tabStock": "Stock & Consommation IA",
+    "tabStaff": "Équipe & Ponctualité",
+    "tabTraffic": "Courbe Affluence",
+    "tabReviews": "Contrôle Caisse",
+    "calibrateAi": "Calibrer par IA",
+    "calibratingAi": "Calibration IA...",
+    "reconcileAi": "Réajuster & Calibrer l'IA Caméra",
+    "reconcilingAi": "Ajustement IA...",
+    "connectPos": "Connecter mon POS",
+    "manageInventory": "Gérer articles, paquets & photos",
+    "printQr": "Imprimer QR",
+    "alertServer": "Alerter serveur",
+    "sending": "Envoi...",
+    "stockCardTitle": "Stock & Consommation Estimée IA (Comptoir + POS)",
+    "stockCurrent": "Stock actuel",
+    "stockConsumedToday": "Consommé (aujourd'hui)",
+    "packsApprox": "paquets",
+    "autonomyApprox": "Autonomie",
+    "minThreshold": "Seuil min",
+    "tablesTitle": "Tables, Codes QR, Réservations & Délais de Service",
+    "tablesFree": "Tables libres",
+    "tablesOccupied": "Tables occupées",
+    "tablesReserved": "Tables réservées",
+    "tablesWithQr": "Tables avec QR actif",
+    "serverZone": "Serveur zone",
+    "backupServer": "Relève",
+    "staffTitle": "Équipe du Jour & Ponctualité",
+    "counterTitle": "Commandes POS & QR actives au Comptoir",
+    "deleteCam": "Supprimer",
+    "phoneQrBtn": "QR Code Téléphone",
+    "aiAccuracyBadge": "Précision IA Caméra vs POS"
   },
   "billing": {
     "eyebrow": "ABONNEMENT & FACTURATION",
@@ -642,10 +803,22 @@
     "currencyLabel": "Devise de simulation",
     "profileLabel": "Profil simulé",
     "profiles": {
-      "neighborhood": { "name": "Café Express / Quartier", "hint": "Volume quotidien · 1 site" },
-      "specialty": { "name": "Coffee Shop Spécialité", "hint": "Barista & pâtisserie · 1 site" },
-      "bistro": { "name": "Café-Resto & Terrasse", "hint": "Cuisine, salle & réservations" },
-      "chain": { "name": "Réseau Multi-Cafés", "hint": "3 sites & pilotage centralisé" }
+      "neighborhood": {
+        "name": "Café Express / Quartier",
+        "hint": "Volume quotidien · 1 site"
+      },
+      "specialty": {
+        "name": "Coffee Shop Spécialité",
+        "hint": "Barista & pâtisserie · 1 site"
+      },
+      "bistro": {
+        "name": "Café-Resto & Terrasse",
+        "hint": "Cuisine, salle & réservations"
+      },
+      "chain": {
+        "name": "Réseau Multi-Cafés",
+        "hint": "3 sites & pilotage centralisé"
+      }
     },
     "tabsAria": "Sections de paramètres du simulateur",
     "tabs": {

@@ -23,6 +23,7 @@ import httpx
 from edge.camera.stream import FrameSource, OpenCVRTSPFrameSource, SyntheticFrameSource
 from edge.config import EdgeCameraConfig, EdgeNodeConfig, load_edge_config
 from edge.monitoring.health import EdgeHealthMonitor
+from edge.monitoring.live_preview import EdgeLivePreviewHub
 from edge.processing.detector import (
     CAFFEA_FINETUNED_CLASS_MAP,
     COCO_CLASS_MAP,
@@ -42,7 +43,10 @@ logger = logging.getLogger("caffea.edge.runner")
 
 
 def _build_camera_pipeline(
-    cam: EdgeCameraConfig, *, dry_run: bool
+    cam: EdgeCameraConfig,
+    *,
+    dry_run: bool,
+    preview_hub: EdgeLivePreviewHub | None = None,
 ) -> tuple[FrameSource, EdgeDetector]:
     if dry_run or not cam.rtsp_url or not cam.model_path:
         source: FrameSource = SyntheticFrameSource(privacy_masks=cam.privacy_masks)
@@ -67,11 +71,17 @@ def _build_camera_pipeline(
         if cam.model_class_profile == "caffea_finetuned"
         else COCO_CLASS_MAP
     )
+    on_live_frame = (
+        (lambda buf: preview_hub.update_frame(cam.camera_id, buf))
+        if preview_hub is not None
+        else None
+    )
     return (
         OpenCVRTSPFrameSource(
             rtsp_url=cam.rtsp_url,
             target_fps=cam.target_fps,
             privacy_masks=cam.privacy_masks,
+            on_live_frame=on_live_frame,
         ),
         ONNXCafeDetector(model_path=cam.model_path, class_map=class_map),
     )
@@ -85,6 +95,7 @@ def run_camera_cycle(
     dry_run: bool = False,
     max_frames: int = 0,
     http_client: httpx.Client | None = None,
+    preview_hub: EdgeLivePreviewHub | None = None,
 ) -> dict[str, Any]:
     """Execute one camera's complete 24/7 pipeline (capture -> analytics -> SQLite -> HTTPS)."""
     outbox_path = Path(node_cfg.sqlite_outbox_path)
@@ -101,7 +112,7 @@ def run_camera_cycle(
         edge_node_id=f"{node_cfg.edge_node_id}:{cam.camera_id}",
         software_version=node_cfg.software_version,
     )
-    source, detector = _build_camera_pipeline(cam, dry_run=dry_run)
+    source, detector = _build_camera_pipeline(cam, dry_run=dry_run, preview_hub=preview_hub)
     analytics = CafeZoneAnalytics(zones=cam.zones, model_name=detector.model_name)
 
     last_sync = 0.0
@@ -114,6 +125,8 @@ def run_camera_cycle(
             break
 
         dets = detector.detect(frame)
+        if preview_hub is not None:
+            preview_hub.update_detections(cam.camera_id, dets)
         emitted_now: list[dict[str, object]] = []
         if "occupancy_intelligence" in enabled:
             emitted_now.extend(analytics.analyze_occupancy(frame, dets))
@@ -182,6 +195,11 @@ def run_edge_node(
         signal.signal(signal.SIGTERM, _handle_stop)
         signal.signal(signal.SIGINT, _handle_stop)
 
+    preview_hub: EdgeLivePreviewHub | None = None
+    if not dry_run and max_frames == 0:
+        preview_hub = EdgeLivePreviewHub()
+        preview_hub.start_background(port=8765)
+
     def _worker(cam: EdgeCameraConfig) -> None:
         res = run_camera_cycle(
             node_cfg,
@@ -190,6 +208,7 @@ def run_edge_node(
             dry_run=dry_run,
             max_frames=max_frames,
             http_client=http_client,
+            preview_hub=preview_hub,
         )
         with lock:
             results.append(res)
@@ -199,6 +218,8 @@ def run_edge_node(
         t.start()
     for t in threads:
         t.join()
+    if preview_hub is not None:
+        preview_hub.stop()
     return results
 
 
