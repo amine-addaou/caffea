@@ -24,6 +24,7 @@ from app.ai.forecasting import build_seasonal_forecast, format_seasonal_forecast
 from app.ai.gateway import (
     GatewaySynthesisRequest,
     GatewaySynthesisResult,
+    _external_prompt,
     select_gemini_tools,
     stream_via_gateway,
     synthesize_via_gateway,
@@ -42,7 +43,7 @@ from app.models.ai import AIConversation, AIRequestReservation, AIUsageLedger
 from app.models.audit import AuditLog
 from app.models.operations import Order
 from app.schemas.phase7 import DailySalesPoint
-from app.schemas.phase8 import AIAssistantAskRequest
+from app.schemas.phase8 import AIAssistantAskRequest, AILocale
 from app.services.analytics_service import ForecastSalesHistory
 
 requires_live_pg = pytest.mark.skipif(
@@ -141,27 +142,35 @@ async def test_gemini_planner_retries_temporary_errors_once(
 
 
 @pytest.mark.parametrize(
-    ("question", "locale"),
+    ("question", "current", "planned", "expected"),
     [
-        ("Quel stock est bas actuellement ?", None),
-        ("Combien de café arabica reste-t-il ?", None),
-        ("Jawbni b darija: chno kandir f la page Stock?", "ary"),
-        ("Réponds en anglais", "en"),
-        ("أجب بالعربية", "ar"),
-        ("جاوبني بالدارجة", "ary"),
+        ("Quel stock est bas actuellement ?", "fr", "ary", "fr"),
+        ("Combien de café arabica reste-t-il ?", "fr", "ary", "fr"),
+        ("شنو ناقص فالسطوك؟", "ary", "fr", "ary"),
+        ("Jawbni b darija: chno kandir f la page Stock?", "fr", "ary", "ary"),
+        ("Réponds en anglais", "fr", "en", "en"),
+        ("أجب بالعربية", "fr", "ar", "ar"),
+        ("جاوبني بالدارجة", "fr", "ary", "ary"),
+        ("ما هي المنتجات الناقصة؟", "fr", "ar", "ar"),
+        ("Quel stock est bas actuellement ?", "ar", "ar", "fr"),
+        ("Donne-moi les étapes pour ajouter un produit.", "ary", "ary", "fr"),
+        ("Which stock items are low?", "ary", "ary", "en"),
+        ("ch7al 3ndi f la page Stock?", "ary", "ary", "ary"),
+        ("Stock ?", "ary", "ary", "ary"),
     ],
 )
-async def test_planner_changes_language_only_when_the_question_names_one(
-    monkeypatch: pytest.MonkeyPatch, question: str, locale: str | None,
+async def test_planner_language_must_fit_the_question(
+    monkeypatch: pytest.MonkeyPatch, question: str, current: AILocale,
+    planned: str, expected: str,
 ) -> None:
     def provider(_: Request) -> Response:
-        return _planner_reply("set_reply_language", {"locale": locale or "ary"})
+        return _planner_reply("set_reply_language", {"locale": planned})
 
     monkeypatch.setattr(
         "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
     )
     selection = await select_gemini_tools(
-        question, {"get_low_stock_items": "Low stock"}, locale="fr",
+        question, {"get_low_stock_items": "Low stock"}, locale=current,
         settings=Settings(
             _env_file=None, app_env="test",
             assistant_gemini_api_key=SecretStr("assistant-test-key"),
@@ -169,7 +178,23 @@ async def test_planner_changes_language_only_when_the_question_names_one(
         provider_calls=[], assistant_key_only=True,
     )
     assert selection is not None
-    assert selection.reply_locale == locale
+    assert (selection.reply_locale or current) == expected
+
+
+@pytest.mark.parametrize(
+    ("locale", "language"),
+    [("ar", "Modern Standard Arabic"), ("ary", "Moroccan Darija"), ("fr", "French")],
+)
+def test_assistant_prompt_names_the_reply_language(locale: AILocale, language: str) -> None:
+    prompt, _ = _external_prompt(
+        GatewaySynthesisRequest(
+            user_message="?", agent_name="owner_assistant", locale=locale, currency="MAD",
+            facts={"general_chat": True}, denied_permissions=[], security_flags=[],
+            assistant_key_only=True,
+        ),
+        "v1.1",
+    )
+    assert f"Reply only in {language}" in prompt
 
 
 async def test_gemini_stream_handles_final_sse_frame_without_trailing_blank_line(
