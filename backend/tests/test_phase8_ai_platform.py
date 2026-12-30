@@ -172,6 +172,47 @@ async def test_planner_changes_language_only_when_the_question_names_one(
     assert selection.reply_locale == locale
 
 
+async def test_gemini_stream_handles_final_sse_frame_without_trailing_blank_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sse_payload = (
+        'data: {"candidates":[{"content":{"parts":[{"text":"Bonjour, tout est prêt."}]},'
+        '"finishReason":"STOP"}],'
+        '"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":6}}'
+    )
+
+    def provider(_: Request) -> Response:
+        return Response(
+            200,
+            content=sse_payload.encode(),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    monkeypatch.setattr(
+        "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
+    )
+    request = GatewaySynthesisRequest(
+        user_message="Bonjour",
+        agent_name="business_advisor",
+        locale="fr",
+        currency="MAD",
+        facts={"page_help": {"page": "dashboard"}},
+        denied_permissions=[],
+        security_flags=[],
+        assistant_key_only=True,
+    )
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        assistant_gemini_api_key=SecretStr("assistant-test-key"),
+    )
+    events = [event async for event in stream_via_gateway(request, settings=settings)]
+    result = events[-1]
+    assert isinstance(result, GatewaySynthesisResult)
+    assert result.provider_name == "gemini"
+    assert result.content == "Bonjour, tout est prêt."
+
+
 @pytest.mark.parametrize(
     ("message", "days"),
     [
