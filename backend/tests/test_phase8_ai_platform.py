@@ -193,7 +193,7 @@ async def test_gemini_stream_handles_final_sse_frame_without_trailing_blank_line
     )
     request = GatewaySynthesisRequest(
         user_message="Bonjour",
-        agent_name="business_advisor",
+        agent_name="owner_assistant",
         locale="fr",
         currency="MAD",
         facts={"page_help": {"page": "dashboard"}},
