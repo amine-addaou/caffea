@@ -124,7 +124,8 @@
 ### 4.2 Restauration Neon, Domaine `caffea.ma` & 1er Café Pilote
 
 - [x] **Restauration locale PostgreSQL 18 validée** (`scripts/verify_backup_restore.sh` : 58/58 tables, 53/53 `FORCE RLS`, 64/64 policies — voir `docs/BACKUP_AND_RECOVERY.md`).
-- [ ] Effectuer un test réel de restauration **Neon Cloud** sur une branche isolée, en appel avec Amine depuis Vercel Storage, et consigner le résultat dans `docs/BACKUP_AND_RECOVERY.md`.
+- [x] **Restauration Neon Cloud testée le 30/12/2026** par Amine sur une branche isolée : 61/61 tables, 56/56 `FORCE RLS`, 73/73 policies (voir `docs/BACKUP_AND_RECOVERY.md`).
+- [ ] Avant le café pilote : prévoir une sauvegarde au-delà des 6 h d'historique de Neon Free, puis refaire le test avec des lignes fictives supprimées.
 - [ ] Relier le nom de domaine final `caffea.ma`, passer `APP_ENV=production` et vérifier `SESSION_COOKIE_SECURE=true`.
 - [ ] Sélectionner le 1er café pilote (2 à 4 semaines), consolider les retours avant l'ouverture publique.
 
@@ -136,7 +137,7 @@
 - [x] Inscription + e-mail réel Brevo vérifiés en production (confirmé le 27/12/2026).
 - [x] Gemini répond en production (`provider_used=gemini`, vérifié le 30/12/2026).
 - [ ] Réponse Gemini interrompue expliquée (1 sur 9).
-- [ ] Exercice de restauration Neon Cloud validé et documenté (local PG18 : [x]).
+- [x] Exercice de restauration Neon Cloud validé et documenté (30/12/2026).
 - [x] `.env` purgé de l'historique Git, gitignored, CI anti-`.env` + Gitleaks + Push Protection actifs.
 - [ ] Rotation des anciennes clés exposées : OpenRouter [x] révoquée ; Gmail App Password [ ] à révoquer sur https://myaccount.google.com/apppasswords.
 
