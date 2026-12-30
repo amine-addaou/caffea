@@ -2,6 +2,8 @@
 
 Configure a local PostgreSQL database ending in _test and an existing private bucket.
 For MinIO, set RUN_S3_LIVE_TEST=1, CAFFEA_S3_TEST_BUCKET and the S3 settings.
+For a hosted S3 service such as Backblaze B2, also set CAFFEA_S3_TEST_ENDPOINT to the
+same value as S3_ENDPOINT_URL to confirm that the remote bucket is intended.
 For Cloudflare R2, set RUN_R2_LIVE_TEST=1, CAFFEA_R2_TEST_BUCKET and the R2 settings.
 The test waits for a signed URL to expire and removes its synthetic object.
 """
@@ -75,8 +77,9 @@ async def test_photo_is_private_tenant_scoped_and_expires(
     else:
         bucket_name = settings.s3_bucket_name
         endpoint = settings.s3_endpoint_url
-        if urlsplit(endpoint).hostname not in {"localhost", "127.0.0.1", "::1"}:
-            pytest.fail("The S3 test endpoint must be local.")
+        is_local = urlsplit(endpoint).hostname in {"localhost", "127.0.0.1", "::1"}
+        if not is_local and endpoint != os.environ.get("CAFFEA_S3_TEST_ENDPOINT"):
+            pytest.fail("A remote S3 endpoint must match CAFFEA_S3_TEST_ENDPOINT.")
         prefix = "s3/"
     if not expected_bucket or bucket_name != expected_bucket:
         pytest.fail("The configured bucket must match the explicitly selected test bucket.")
