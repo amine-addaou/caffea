@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import text, update
 
 from app.database.session import db_session, tenant_scoped_session
@@ -198,7 +198,7 @@ async def test_concurrent_attempts_retry_one_failed_execution(api_client: AsyncC
         await db.flush()
         execution_id = execution.id
 
-    async def retry():
+    async def retry() -> Response:
         return await api_client.post(
             f"/api/v1/automations/executions/{execution_id}/retry",
             json={"expected_attempt_count": 1},

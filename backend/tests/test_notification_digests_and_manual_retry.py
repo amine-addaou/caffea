@@ -10,7 +10,8 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.dialects import postgresql
+from sqlalchemy import create_mock_engine
+from sqlalchemy.sql import ClauseElement
 
 from app.api import dependencies
 from app.api.v1.automations import router
@@ -42,7 +43,7 @@ async def test_notification_queue_preserves_critical_delivery(
     monkeypatch.setattr(svc, "_get_or_create_pref", AsyncMock(return_value=pref))
     db = Mock(flush=AsyncMock())
 
-    notification = await svc._create_notification_row(
+    notification = await svc.create_notification_row(
         db,
         organization_id=uuid4(),
         recipient_user_id=uuid4(),
@@ -87,8 +88,9 @@ async def test_digest_waits_for_quiet_hours_and_locks_recipient(frequency: str) 
     ]
     notifications = Mock()
     notifications.all.return_value = queued
+    execute = AsyncMock(return_value=result)
     db = Mock(
-        execute=AsyncMock(return_value=result),
+        execute=execute,
         get=AsyncMock(return_value=None),
         scalars=AsyncMock(return_value=notifications),
         flush=AsyncMock(),
@@ -109,8 +111,9 @@ async def test_digest_waits_for_quiet_hours_and_locks_recipient(frequency: str) 
     assert digest.channel == "in_app"
     assert digest.title == "Récapitulatif des alertes (2)"
     assert all(row.delivery_status == "included_in_digest" for row in queued)
+    statement: ClauseElement = execute.await_args_list[-1].args[0]
     assert "FOR UPDATE OF notification_preferences SKIP LOCKED" in str(
-        db.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+        statement.compile(dialect=create_mock_engine("postgresql://", Mock()).dialect)
     )
     db.get.return_value = digest
     assert await deliver(7, 15) == 0
@@ -147,7 +150,8 @@ async def test_manual_retry_checks_scope_and_version_under_execution_lock(
     )
     selected = Mock()
     selected.one_or_none.return_value = (execution, workflow)
-    db = Mock(execute=AsyncMock(return_value=selected), begin_nested=lambda: nullcontext())
+    execute = AsyncMock(return_value=selected)
+    db = Mock(execute=execute, begin_nested=lambda: nullcontext())
     monkeypatch.setattr(svc, "tenant_scoped_session", lambda *args, **kw: nullcontext(db))
     action = AsyncMock(return_value={"task_id": str(uuid4())})
     monkeypatch.setattr(svc, "_execute_workflow_action", action)
@@ -169,8 +173,9 @@ async def test_manual_retry_checks_scope_and_version_under_execution_lock(
     assert response.status == "completed"
     assert response.attempt_count == 3
     assert response.idempotency_key == "existing-key"
+    statement: ClauseElement = execute.await_args_list[-1].args[0]
     assert "FOR UPDATE OF automation_executions" in str(
-        db.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+        statement.compile(dialect=create_mock_engine("postgresql://", Mock()).dialect)
     )
     action.assert_awaited_once()
 

@@ -2,6 +2,7 @@
 
 from contextlib import nullcontext
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -149,7 +150,7 @@ async def test_sdk_upload_and_presigned_get_with_no_cloud_requests(
 
 
 async def test_legacy_photo_remains_readable_when_r2_is_enabled(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, r2_settings: Settings
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, r2_settings: Settings
 ) -> None:
     org_id = uuid4()
     upload = validate_private_image(

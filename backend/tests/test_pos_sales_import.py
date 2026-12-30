@@ -5,14 +5,16 @@ from dataclasses import replace
 from datetime import UTC
 from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.dialects import postgresql
+from sqlalchemy import create_mock_engine
+from sqlalchemy.sql import ClauseElement
 
 from app.api import dependencies
+from app.api.dependencies import AuthPrincipal
 from app.api.v1 import pos
 from app.core.errors import AppError, ForbiddenError
 from app.integrations.pos_csv import POS_CSV_HEADER, parse_pos_csv
@@ -20,7 +22,9 @@ from app.services import pos_sales_service as service
 from app.services.automation_service import _automation_principal
 
 
-def _row(sale_id="ticket-1", line_id="1", price="10.00", total="22.00") -> list[str]:
+def _row(
+    sale_id: str = "ticket-1", line_id: str = "1", price: str = "10.00", total: str = "22.00"
+) -> list[str]:
     return [
         sale_id,
         line_id,
@@ -43,7 +47,7 @@ def _csv(*rows: list[str], separator: str = ",") -> bytes:
     ).encode()
 
 
-def _principal(org_id, user_id):
+def _principal(org_id: UUID, user_id: UUID) -> AuthPrincipal:
     return replace(
         _automation_principal(org_id, user_id),
         permissions=frozenset({"orders.create", "orders.update"}),
@@ -112,23 +116,32 @@ async def test_preview_and_import_distinguish_duplicate_and_changed_tickets(
     monkeypatch.setattr(service, "_record_ticket", write)
     monkeypatch.setattr(service, "record_audit_event", audit)
     org_id, branch_id, user_id = uuid4(), uuid4(), uuid4()
-    args = {
-        "issues": issues,
-        "branch_id": branch_id,
-        "register_ref": "Till-01",
-        "principal": _principal(org_id, user_id),
-    }
-    preview = await service.import_pos_sales(tickets, dry_run=True, **args)
+    principal = _principal(org_id, user_id)
+    preview = await service.import_pos_sales(
+        tickets,
+        issues=issues,
+        branch_id=branch_id,
+        register_ref="Till-01",
+        principal=principal,
+        dry_run=True,
+    )
     assert (preview.ready, preview.imported, preview.duplicates, preview.rejected) == (1, 0, 1, 1)
     write.assert_not_awaited()
     audit.assert_not_awaited()
 
-    report = await service.import_pos_sales(tickets, dry_run=False, **args)
+    report = await service.import_pos_sales(
+        tickets,
+        issues=issues,
+        branch_id=branch_id,
+        register_ref="Till-01",
+        principal=principal,
+        dry_run=False,
+    )
     assert (report.ready, report.imported, report.duplicates, report.rejected) == (0, 1, 1, 1)
     assert report.errors[0].sale_id == "conflict"
     write.assert_awaited_once()
-    assert write.await_args.kwargs["register_ref"] == "till-01"
-    assert write.await_args.kwargs["sale"].sale_id == "new-ticket"
+    assert write.await_args_list[0].kwargs["register_ref"] == "till-01"
+    assert write.await_args_list[0].kwargs["sale"].sale_id == "new-ticket"
     audit.assert_awaited_once()
 
 
@@ -136,7 +149,8 @@ async def test_concurrent_duplicate_does_not_insert_any_lines() -> None:
     tickets, _ = parse_pos_csv(_csv(_row(total="12")))
     conflict = Mock()
     conflict.scalar_one_or_none.return_value = None
-    db = Mock(execute=AsyncMock(return_value=conflict))
+    execute = AsyncMock(return_value=conflict)
+    db = Mock(execute=execute)
     created = await service._record_ticket(
         db,
         sale=tickets[0].sale,
@@ -147,8 +161,11 @@ async def test_concurrent_duplicate_does_not_insert_any_lines() -> None:
         user_id=uuid4(),
     )
     assert created is False
-    db.execute.assert_awaited_once()
-    statement = db.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    execute.assert_awaited_once()
+    insert_statement: ClauseElement = execute.await_args_list[0].args[0]
+    statement = insert_statement.compile(
+        dialect=create_mock_engine("postgresql://", Mock()).dialect
+    )
     assert (
         "ON CONFLICT (organization_id, branch_id, pos_register_ref, pos_external_sale_id)"
         in str(statement)
@@ -198,5 +215,5 @@ async def test_pos_endpoint_defaults_to_preview(monkeypatch: pytest.MonkeyPatch)
         )
     assert response.status_code == 200
     assert response.json()["ready"] == 1
-    assert preview.await_args.kwargs["dry_run"] is True
-    assert preview.await_args.kwargs["branch_id"] == branch_id
+    assert preview.await_args_list[0].kwargs["dry_run"] is True
+    assert preview.await_args_list[0].kwargs["branch_id"] == branch_id

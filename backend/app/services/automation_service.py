@@ -64,6 +64,12 @@ HIDDEN_NOTIFICATION_STATUSES = (
     "suppressed_whatsapp_template",
     "suppressed_whatsapp_recipient",
 )
+ANOMALY_PREFERENCE_CATEGORIES = {
+    "sales_drop": "sales",
+    "waste_spike": "inventory",
+    "supplier_price_increase": "procurement",
+    "recurring_breakdown": "equipment",
+}
 DIGEST_COPY = {
     "fr": ("Récapitulatif des alertes ({count})", "Et {count} autres alertes."),
     "en": ("Alert digest ({count})", "And {count} more alerts."),
@@ -102,7 +108,7 @@ def _noncritical_suppression(
         return "suppressed_opted_out"
     if SEVERITY_RANK.get(severity, 1) < SEVERITY_RANK.get(pref.min_severity, 1):
         return "suppressed_severity"
-    if category not in pref.categories:
+    if ANOMALY_PREFERENCE_CATEGORIES.get(category, category) not in pref.categories:
         return "suppressed_category"
     return None
 

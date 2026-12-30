@@ -11,7 +11,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
-from sqlalchemy.dialects import postgresql
+from sqlalchemy import create_mock_engine
+from sqlalchemy.sql import ClauseElement
 
 from app.api.v1 import whatsapp
 from app.core.config import Settings, get_settings
@@ -23,6 +24,7 @@ from app.models.automation import (
     Notification,
     NotificationPreference,
 )
+from app.services import analytics_service
 from app.services import automation_service as workflows
 from app.services import whatsapp_delivery_service as delivery
 
@@ -91,6 +93,7 @@ async def test_webhook_authenticates_raw_payload_and_checks_sender(
 ) -> None:
     org_id, notification_id = uuid4(), uuid4()
     callback = f"caffea:{org_id.hex}:{notification_id.hex}"
+    metadata = {"phone_number_id": "5678"}
     payload = {
         "object": "whatsapp_business_account",
         "entry": [
@@ -100,7 +103,7 @@ async def test_webhook_authenticates_raw_payload_and_checks_sender(
                     {
                         "field": "messages",
                         "value": {
-                            "metadata": {"phone_number_id": "5678"},
+                            "metadata": metadata,
                             "statuses": [
                                 {
                                     "status": "delivered",
@@ -145,7 +148,7 @@ async def test_webhook_authenticates_raw_payload_and_checks_sender(
     apply.assert_awaited_once_with(
         [cloud.StatusEvent(org_id, notification_id, "wamid.fake", "delivered")]
     )
-    payload["entry"][0]["changes"][0]["value"]["metadata"]["phone_number_id"] = "9999"
+    metadata["phone_number_id"] = "9999"
     assert cloud.status_events(payload, whatsapp_settings) == []
 
 
@@ -186,15 +189,17 @@ async def test_outbox_rechecks_phone_consent_even_for_critical_notifications(
     queue.all.return_value = [notification]
     target = Mock()
     target.one_or_none.return_value = (phone, pref, Mock(all_branches=True), "owner")
-    db = Mock(execute=AsyncMock(side_effect=[None, target]), scalars=AsyncMock(return_value=queue))
+    scalars = AsyncMock(return_value=queue)
+    db = Mock(execute=AsyncMock(side_effect=[None, target]), scalars=scalars)
     monkeypatch.setattr(delivery, "tenant_scoped_session", lambda *a, **kw: nullcontext(db))
     claims = await delivery._claim_deliveries(
         whatsapp_settings, organization_id=org_id, owner_id=owner_id, local_now=now
     )
     assert notification.delivery_status == expected
     assert bool(claims) == (expected == delivery.DISPATCHING)
+    statement: ClauseElement = scalars.await_args_list[0].args[0]
     assert "FOR UPDATE SKIP LOCKED" in str(
-        db.scalars.await_args.args[0].compile(dialect=postgresql.dialect())
+        statement.compile(dialect=create_mock_engine("postgresql://", Mock()).dialect)
     )
 
 
@@ -233,7 +238,7 @@ async def test_daily_template_is_queued_only_after_report_is_generated(
     db = Mock()
     generate = AsyncMock(return_value=Mock(id=report_id))
     queue = AsyncMock()
-    monkeypatch.setattr(workflows.analytics_service, "generate_and_persist_report", generate)
+    monkeypatch.setattr(analytics_service, "generate_and_persist_report", generate)
     monkeypatch.setattr(workflows, "_queue_whatsapp_owner_template", queue)
 
     generate.side_effect = RuntimeError
@@ -254,7 +259,7 @@ async def test_daily_template_is_queued_only_after_report_is_generated(
         principal=workflows._automation_principal(org_id, user_id),
     )
     assert result["report_id"] == str(report_id)
-    assert generate.await_args.kwargs["session"] is db
+    assert generate.await_args_list[-1].kwargs["session"] is db
     queue.assert_awaited_once_with(db, organization_id=org_id, branch_id=None, kind="daily_report")
 
 

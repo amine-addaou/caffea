@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta, tzinfo
+from typing import Self
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.dialects import postgresql
+from sqlalchemy import create_mock_engine
+from sqlalchemy.sql import ClauseElement
 
 from app.models.automation import AutomationExecution, AutomationWorkflow
 from app.services import automation_service
@@ -22,8 +24,8 @@ async def test_scheduler_uses_casablanca_local_time(
 
     class FrozenDatetime(datetime):
         @classmethod
-        def now(cls, tz=None):
-            return now
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls.fromtimestamp(now.timestamp(), tz or UTC)
 
     tenant_query = Mock()
     organization_id, owner_id = uuid4(), uuid4()
@@ -45,11 +47,17 @@ async def test_scheduler_uses_casablanca_local_time(
     monkeypatch.setattr(
         automation_service, "_deliver_notification_digests", AsyncMock(return_value=0)
     )
+    monkeypatch.setattr(
+        "app.ai.anomalies.scan_organization", AsyncMock(return_value=Mock(already_scanned=True))
+    )
 
     await automation_service.run_scheduled_automation_tick()
 
-    assert emit.await_args.kwargs["scheduled_local_time"] == time(expected_hour, 15)
-    assert emit.await_args.kwargs["idempotency_key"] == f"daily:2026-{month:02d}-01"
+    scheduled_call = next(
+        call for call in emit.await_args_list if call.kwargs["trigger_type"] == "scheduled"
+    )
+    assert scheduled_call.kwargs["scheduled_local_time"] == time(expected_hour, 15)
+    assert scheduled_call.kwargs["idempotency_key"] == f"daily:2026-{month:02d}-01"
     assert automation_service._briefing_time(AutomationWorkflow(action_config={})) == time(8)
     assert automation_service._briefing_time(
         AutomationWorkflow(action_config={"local_time": "09:30"})
@@ -87,7 +95,7 @@ async def test_daily_briefing_is_due_once(
 
     assert count == attempt.await_count == expected
     if expected:
-        execution = attempt.await_args.kwargs["execution"]
+        execution = attempt.await_args_list[0].kwargs["execution"]
         assert execution.idempotency_key == f"{workflow_id.hex[:12]}:daily:2026-01-01"
 
 
@@ -139,21 +147,22 @@ async def test_retry_reuses_locked_execution_and_alerts_on_exhaustion(
     )
     selected = Mock()
     selected.all.return_value = [(execution, workflow)]
-    db = Mock(execute=AsyncMock(return_value=selected), begin_nested=lambda: nullcontext())
+    execute = AsyncMock(return_value=selected)
+    db = Mock(execute=execute, begin_nested=lambda: nullcontext())
     action = AsyncMock(
         return_value={"task_id": str(uuid4())}, side_effect=None if succeeds else RuntimeError
     )
     notify = AsyncMock()
     monkeypatch.setattr(automation_service, "_execute_workflow_action", action)
-    monkeypatch.setattr(automation_service, "_create_notification_row", notify)
+    monkeypatch.setattr(automation_service, "create_notification_row", notify)
 
     counts = await automation_service._process_failed_executions(
         db, organization_id=organization_id, owner_user_id=owner_id, now=now
     )
 
-    statement = db.execute.await_args.args[0]
+    statement: ClauseElement = execute.await_args_list[0].args[0]
     assert "FOR UPDATE OF automation_executions SKIP LOCKED" in str(
-        statement.compile(dialect=postgresql.dialect())
+        statement.compile(dialect=create_mock_engine("postgresql://", Mock()).dialect)
     )
     assert execution.attempt_count == 2
     assert execution.idempotency_key == "existing-key"
@@ -166,4 +175,4 @@ async def test_retry_reuses_locked_execution_and_alerts_on_exhaustion(
         assert counts == (1, 1)
         assert execution.status == "failed"
         assert execution.action_result["failure_alerted"] is True
-        assert notify.await_args.kwargs["recipient_user_id"] == owner_id
+        assert notify.await_args_list[0].kwargs["recipient_user_id"] == owner_id

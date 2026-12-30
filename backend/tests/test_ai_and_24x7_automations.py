@@ -19,6 +19,7 @@ from app.ai.gateway import (
 )
 from app.ai.provider_usage import ProviderCall
 from app.core.config import Settings
+from app.models.automation import AutomationWorkflow
 from app.services import automation_service
 from app.services.automation_service import _build_architecture_workflow_blueprints
 
@@ -188,13 +189,13 @@ async def test_employee_action_notifies_only_other_owners_with_branch_access(
     ]
     result = Mock()
     result.scalars.return_value.all.return_value = members
-    db = SimpleNamespace(execute=AsyncMock(return_value=result))
+    db = Mock(execute=AsyncMock(return_value=result))
     notify = AsyncMock(return_value=SimpleNamespace(id=uuid4(), delivery_status="delivered"))
-    monkeypatch.setattr(automation_service, "_create_notification_row", notify)
+    monkeypatch.setattr(automation_service, "create_notification_row", notify)
 
     await automation_service._execute_workflow_action(
         db,
-        workflow=SimpleNamespace(
+        workflow=AutomationWorkflow(
             name="Employee action",
             trigger_type="employee_action",
             action_type="notify_owner",
@@ -202,8 +203,8 @@ async def test_employee_action_notifies_only_other_owners_with_branch_access(
             branch_id=None,
         ),
         trigger_payload={"actor_user_id": str(actor_id), "branch_id": str(branch_id)},
-        principal=SimpleNamespace(organization_id=organization_id, user_id=actor_id),
+        principal=automation_service._automation_principal(organization_id, actor_id),
     )
 
     notify.assert_awaited_once()
-    assert notify.await_args.kwargs["recipient_user_id"] == owner_id
+    assert notify.await_args_list[0].kwargs["recipient_user_id"] == owner_id

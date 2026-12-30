@@ -63,8 +63,12 @@ async def test_three_whatsapp_workflows_are_dispatched_and_marked_delivered(
         )
         return httpx.Response(200, json={"messages": [{"id": message_id}]})
 
-    def meta_client(**kwargs) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(meta_response), **kwargs)
+    def meta_client(*, timeout: float, follow_redirects: bool) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(meta_response),
+            timeout=timeout,
+            follow_redirects=follow_redirects,
+        )
 
     monkeypatch.setattr(
         whatsapp_delivery_service, "httpx", SimpleNamespace(AsyncClient=meta_client)
