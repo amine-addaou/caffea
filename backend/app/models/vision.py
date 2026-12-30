@@ -230,3 +230,60 @@ class VisionAlertReview(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, B
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class VisionLiveSignal(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
+    """Ephemeral WebRTC SDP/ICE signaling channel between a phone camera and owner browser."""
+
+    __tablename__ = "vision_live_signals"
+    __table_args__ = (Index("ix_vision_live_signals_cam_status", "camera_id", "status"),)
+
+    camera_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("camera_devices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    session_code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    viewer_offer_sdp: Mapped[str | None] = mapped_column(Text, nullable=True)
+    camera_answer_sdp: Mapped[str | None] = mapped_column(Text, nullable=True)
+    viewer_ice_candidates: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    camera_ice_candidates: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="offer_ready", server_default="offer_ready"
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class VisionBridgePairing(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
+    """Zero-Docker CAFFÉA Bridge pairing (6-digit code) + ONVIF auto-discovered LAN cameras."""
+
+    __tablename__ = "vision_bridge_pairings"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("branches.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    pairing_code: Mapped[str] = mapped_column(String(12), nullable=False, unique=True)
+    bridge_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="CAFFÉA Bridge", server_default="CAFFÉA Bridge"
+    )
+    bridge_token_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True, index=True
+    )
+    bridge_token_prefix: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending"
+    )
+    discovered_cameras: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    software_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

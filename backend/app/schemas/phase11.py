@@ -103,6 +103,8 @@ class CameraCreateRequest(BaseModel):
     privacy_mask_zones: list[PrivacyMaskZone] = Field(default_factory=list, max_length=16)
     retention_days: int = Field(default=0, ge=0, le=90)
     edge_software_version: str | None = Field(default=None, max_length=64)
+    cndp_signage_confirmed: bool = False
+    cndp_declaration_reference: str | None = Field(default=None, max_length=120)
 
 
 class CameraUpdateRequest(BaseModel):
@@ -278,3 +280,263 @@ class VisionOverviewResponse(BaseModel):
     recommended_stack: dict[str, str]
     privacy_notice: str
     validation_notice: str
+
+
+# ---------------------------------------------------------------------------
+# WebRTC P2P Live Signaling (Phone QR Camera -> Owner Browser, zero cloud video)
+# ---------------------------------------------------------------------------
+
+
+class EdgeCameraConfigResponse(BaseModel):
+    camera_id: uuid.UUID
+    name: str
+    location_label: str
+    status: str
+    enabled_modules: list[str]
+    zones: list[dict[str, object]]
+    privacy_mask_zones: list[dict[str, object]]
+    cndp_ready: bool
+
+
+class WebRTCOfferCreateRequest(BaseModel):
+    offer_sdp: str = Field(min_length=20, max_length=32768)
+    ice_candidates: list[dict[str, object]] = Field(default_factory=list, max_length=64)
+
+
+class WebRTCAnswerSubmitRequest(BaseModel):
+    answer_sdp: str = Field(min_length=20, max_length=32768)
+    ice_candidates: list[dict[str, object]] = Field(default_factory=list, max_length=64)
+
+
+class WebRTCSignalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    camera_id: uuid.UUID
+    session_code: str
+    viewer_offer_sdp: str | None
+    camera_answer_sdp: str | None
+    viewer_ice_candidates: list[dict[str, object]]
+    camera_ice_candidates: list[dict[str, object]]
+    status: str
+    expires_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF Auto-Discovery + Cloud Sync)
+# ---------------------------------------------------------------------------
+
+
+class BridgePairingCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    bridge_name: str = Field(default="PC Caisse / Boîtier Café", min_length=2, max_length=120)
+
+
+class BridgePairingResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    branch_id: uuid.UUID
+    pairing_code: str
+    bridge_name: str
+    bridge_token_prefix: str | None
+    status: str
+    discovered_cameras: list[dict[str, object]]
+    software_version: str | None
+    last_seen_at: datetime | None
+    expires_at: datetime
+    created_at: datetime
+
+
+class BridgeClaimPairingRequest(BaseModel):
+    pairing_code: str = Field(min_length=6, max_length=12)
+    software_version: str = Field(default="caffea-bridge-1.0.0", max_length=64)
+
+
+class BridgeClaimPairingResponse(BaseModel):
+    bridge_id: uuid.UUID
+    branch_id: uuid.UUID
+    bridge_name: str
+    bridge_token: str
+    api_base_url: str
+
+
+class DiscoveredOnvifCamera(BaseModel):
+    ip: str = Field(min_length=7, max_length=64)
+    port: int = Field(default=554, ge=1, le=65535)
+    brand: str = Field(default="ONVIF", max_length=64)
+    model: str | None = Field(default=None, max_length=120)
+    hardware_id: str | None = Field(default=None, max_length=120)
+    suggested_rtsp_path: str = Field(default="/Streaming/Channels/101", max_length=160)
+
+
+class BridgeDiscoveredReportRequest(BaseModel):
+    cameras: list[DiscoveredOnvifCamera] = Field(default_factory=list, max_length=32)
+    software_version: str = Field(default="caffea-bridge-1.0.0", max_length=64)
+
+
+class BridgeDesiredCameraItem(BaseModel):
+    camera_id: uuid.UUID
+    name: str
+    status: str
+    rtsp_url: str | None
+    enabled_modules: list[str]
+    zones: list[dict[str, object]]
+    privacy_mask_zones: list[dict[str, object]]
+
+
+class BridgeDesiredStateResponse(BaseModel):
+    bridge_id: uuid.UUID
+    branch_id: uuid.UUID
+    server_time: datetime
+    cameras: list[BridgeDesiredCameraItem]
+
+
+# ---------------------------------------------------------------------------
+# Unified Live Cafe Operations Correlation (Vision + POS + Tables/QR + Shifts)
+# ---------------------------------------------------------------------------
+
+
+class LiveTableStatusItem(BaseModel):
+    table_id: uuid.UUID
+    table_number: str
+    zone: str
+    capacity: int
+    status: str
+    qr_linked: bool
+    qr_label: str | None = None
+    qr_public_code: str | None = None
+    qr_menu_path: str | None = None
+    active_order_number: str | None = None
+    active_order_status: str | None = None
+    active_order_source: str | None = None
+    order_wait_minutes: int | None = None
+    estimated_ready_minutes: int | None = None
+    delivery_delayed: bool = False
+    dual_verified_status: str = "libre"
+    assigned_server_name: str | None = None
+    assigned_server_phone: str | None = None
+    replacement_server_name: str | None = None
+    next_reservation_name: str | None = None
+    next_reservation_at: datetime | None = None
+    next_reservation_party_size: int | None = None
+
+
+class LiveCounterOrderItem(BaseModel):
+    order_id: uuid.UUID
+    order_number: str
+    table_number: str | None = None
+    zone: str | None = None
+    assigned_server_name: str | None = None
+    assigned_server_phone: str | None = None
+    source: str
+    status: str
+    customer_name: str | None = None
+    total_amount: str
+    currency: str
+    wait_minutes: int
+    estimated_ready_minutes: int = 8
+    is_delayed: bool = False
+
+
+class LiveStockConsumptionItem(BaseModel):
+    item_id: uuid.UUID
+    sku: str
+    name: str
+    category: str
+    unit: str
+    storage_location: str | None = None
+    current_quantity: float
+    min_stock_level: float
+    estimated_packs_remaining: float
+    estimated_consumed_today: float
+    projected_hours_left: float | None = None
+    stock_status: Literal["ok", "low_stock", "critical_stock"]
+
+
+class LiveStaffPunctualityItem(BaseModel):
+    shift_id: uuid.UUID
+    employee_name: str
+    employee_phone: str | None = None
+    role_label: str
+    assigned_zone: str | None = None
+    scheduled_start: str
+    scheduled_end: str
+    clock_in_at: datetime | None = None
+    punctuality_status: Literal["on_time", "late", "not_clocked_in", "upcoming"]
+    late_minutes: int = 0
+
+
+class LiveOperationalAlertItem(BaseModel):
+    category: Literal[
+        "table_delay", "counter_pos", "reservation", "staff", "occupancy", "stock_low"
+    ]
+    severity: Literal["info", "warning", "high"]
+    title: str
+    detail: str
+    target_server_name: str | None = None
+    target_server_phone: str | None = None
+
+
+class VisionAiCalibrationStatus(BaseModel):
+    camera_detections_today: int
+    pos_orders_today: int
+    camera_vs_pos_accuracy_pct: int
+    drift_pct: float
+    calibration_factor: float
+    calibration_status: Literal["calibrated", "drift_detected", "learning_needed"]
+    last_reconciled_at: datetime | None = None
+    recommendation_fr: str
+
+
+class VisionLiveOperationsResponse(BaseModel):
+    generated_at: datetime
+    organization_slug: str
+    tables_total: int
+    tables_available: int
+    tables_occupied: int
+    tables_reserved: int
+    tables_with_qr: int
+    delayed_orders_count: int
+    active_counter_orders_count: int
+    staff_on_time_count: int
+    staff_late_count: int
+    low_stock_count: int
+    orders_served_today: int
+    ai_calibration: VisionAiCalibrationStatus
+    tables_live: list[LiveTableStatusItem]
+    counter_orders_live: list[LiveCounterOrderItem]
+    stock_consumption_live: list[LiveStockConsumptionItem]
+    staff_punctuality_live: list[LiveStaffPunctualityItem]
+    operational_alerts: list[LiveOperationalAlertItem]
+
+
+class CameraAiCalibrateRequest(BaseModel):
+    masked_frame_jpeg_b64: str | None = Field(default=None, max_length=600_000)
+    apply_changes: bool = True
+
+
+class CameraAiCalibrateResponse(BaseModel):
+    camera_id: uuid.UUID
+    detected_role: CameraRole
+    scene_summary_fr: str
+    estimated_seat_capacity: int
+    recommended_modules: list[VisionModule]
+    provider_used: str
+    applied: bool
+
+
+class DelayAlertDispatchRequest(BaseModel):
+    table_number: str | None = Field(default=None, max_length=32)
+    order_number: str | None = Field(default=None, max_length=40)
+    wait_minutes: int = Field(default=10, ge=0, le=600)
+    server_name: str | None = Field(default=None, max_length=120)
+    server_phone: str | None = Field(default=None, max_length=40)
+    custom_note: str | None = Field(default=None, max_length=300)
+
+
+class DelayAlertDispatchResponse(BaseModel):
+    status: Literal["dispatched"]
+    alert_message_fr: str
+    whatsapp_url: str | None = None

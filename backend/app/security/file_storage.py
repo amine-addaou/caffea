@@ -15,6 +15,8 @@ from app.core.errors import AppError
 
 MAX_EMPLOYEE_PHOTO_BYTES = 2 * 1024 * 1024  # 2 MiB strict ceiling
 MAX_INVOICE_DOCUMENT_BYTES = 5 * 1024 * 1024  # 5 MiB strict ceiling
+INVOICE_OCR_ROUTE = "/inventory/invoices/extract"
+MAX_INVOICE_OCR_REQUEST_BYTES = MAX_INVOICE_DOCUMENT_BYTES + 16 * 1024
 
 _ALLOWED_IMAGE_SIGNATURES: dict[str, tuple[str, str]] = {
     "jpeg": ("image/jpeg", ".jpg"),

@@ -322,11 +322,39 @@ class PurchaseOrderDecisionRequest(BaseModel):
 class PurchaseOrderItemReceiptInput(BaseModel):
     purchase_order_item_id: uuid.UUID
     quantity_received_now: Decimal = Field(gt=Decimal("0"))
+    quantity_received_before: Decimal | None = Field(default=None, ge=0, decimal_places=3)
 
 
 class PurchaseOrderReceiveRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=500)
     items: list[PurchaseOrderItemReceiptInput] = Field(min_length=1, max_length=60)
+    invoice_reviewed: Literal[True] | None = None
+
+
+class SupplierInvoiceExtractedItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(min_length=1, max_length=160)
+    quantity: Decimal | None = Field(gt=0, max_digits=12, decimal_places=3)
+    unit: str | None = Field(min_length=1, max_length=24)
+    unit_price: Decimal | None = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class SupplierInvoiceExtractedFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    supplier_name: str | None = Field(min_length=1, max_length=180)
+    invoice_number: str | None = Field(min_length=1, max_length=64)
+    date: date | None
+    items: list[SupplierInvoiceExtractedItem] = Field(max_length=60)
+    confidence: float = Field(ge=0, le=1)
+
+
+class SupplierInvoiceExtractionResponse(SupplierInvoiceExtractedFields):
+    requires_human_review: Literal[True] = True
+    purchase_order_id: uuid.UUID | None
+    supplier_matches_purchase_order: bool | None
+    receipt_draft: list[PurchaseOrderItemReceiptInput]
 
 
 class PurchaseOrderItemResponse(BaseModel):

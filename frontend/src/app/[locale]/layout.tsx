@@ -9,6 +9,7 @@ import {
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getMessages, setRequestLocale } from "next-intl/server";
 import { ThemeProvider } from "@/components/ui/theme-provider";
+import { FloatingAssistant } from "@/components/ai/floating-assistant";
 import { isRTL, routing } from "@/i18n/routing";
 import "../globals.css";
 
@@ -81,7 +82,7 @@ export default async function LocaleLayout({
     >
       <body className="min-h-screen font-sans antialiased">
         <NextIntlClientProvider messages={messages}>
-          <ThemeProvider>{children}</ThemeProvider>
+          <ThemeProvider>{children}<FloatingAssistant /></ThemeProvider>
         </NextIntlClientProvider>
       </body>
     </html>

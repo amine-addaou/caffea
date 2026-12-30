@@ -208,10 +208,22 @@
     },
     "securityShortcut": "Manage my profile, branches, and two-step protection",
     "kpis": {
-      "revenue": { "label": "Revenue (7d)", "badge": "Live" },
-      "orders": { "label": "Orders (7d)", "badge": "Live" },
-      "basket": { "label": "Average basket", "badge": "Live" },
-      "margin": { "label": "Estimated margin", "badge": "Estimated" }
+      "revenue": {
+        "label": "Revenue (7d)",
+        "badge": "Live"
+      },
+      "orders": {
+        "label": "Orders (7d)",
+        "badge": "Live"
+      },
+      "basket": {
+        "label": "Average basket",
+        "badge": "Live"
+      },
+      "margin": {
+        "label": "Estimated margin",
+        "badge": "Estimated"
+      }
     },
     "chart": {
       "title": "Sales Performance",
@@ -527,7 +539,29 @@
       "submitOrder": "Submit order",
       "trackingTitle": "Live Order Status",
       "bookTable": "Book a table"
-    }
+    },
+    "tabPos": "POS Connector",
+    "tabPosActive": "Active",
+    "liveCamerasLink": "Live Cameras & Floor",
+    "printQr": "Print QR",
+    "posTitle": "Universal POS Connector (Live Webhook + Z-Report CSV)",
+    "posSubtitle": "Connect your existing POS register to CAFFÉA in 2 minutes: every ticket updates orders, deducts stock, and calibrates your cameras.",
+    "posAutoDeduct": "Auto-deduct stock & calibrate Camera AI",
+    "posSave": "Save POS Configuration",
+    "posActivate": "Activate POS Connector",
+    "posRotate": "Rotate Secret Key",
+    "posWebhookLabel": "Real-Time Webhook URL (paste in your POS / Zapier / Make)",
+    "posCsvTitle": "Quick CSV / Z-Report Import (Any POS)",
+    "posCsvBtn": "Choose a POS CSV file (.csv)",
+    "posTestTitle": "Test POS → Stock → Cameras Pipeline",
+    "posTestBtn": "Send Live Test POS Ticket",
+    "posViewStock": "View Inventory",
+    "posViewVision": "View Camera AI Calibration",
+    "addCategory": "Add Category",
+    "addProduct": "Add Product",
+    "createTable": "Create Table",
+    "generateQr": "Generate QR Code",
+    "newReservation": "New Reservation / Waitlist"
   },
   "inventory": {
     "eyebrow": "STOCK, SUPPLIERS & PURCHASING",
@@ -545,6 +579,28 @@
     "approvePo": "Approve Order",
     "rejectPo": "Reject",
     "receiveGoods": "Receive Delivery",
+    "invoiceOcr": {
+      "title": "Draft receipt from invoice",
+      "uploadHelp": "PDF, JPEG, PNG or WebP up to 5 MB. Extraction sends this file to Gemini.",
+      "file": "Supplier invoice file",
+      "tooLarge": "The invoice must be 5 MB or smaller.",
+      "extract": "Extract invoice",
+      "extracting": "Extracting invoice…",
+      "extractFailed": "Invoice extraction failed.",
+      "confirmFailed": "The receipt could not be saved.",
+      "supplier": "Detected supplier",
+      "number": "Invoice number",
+      "date": "Invoice date",
+      "unknown": "Unreadable",
+      "extractedItems": "Extracted invoice items",
+      "reviewHelp": "Check the invoice against the delivery and enter the quantities received. Blank quantities are skipped.",
+      "remaining": "{quantity} {unit} outstanding",
+      "invalidQuantity": "Enter quantities within the outstanding amounts, with up to three decimal places.",
+      "reviewed": "I checked these quantities against the physical delivery.",
+      "confirm": "Confirm goods receipt",
+      "supplierMismatch": "The detected supplier could not be matched to this purchase order. Check the invoice before proceeding.",
+      "receiptSaved": "Goods receipt saved for {order}."
+    },
     "portal": {
       "eyebrow": "DEDICATED SUPPLIER SPACE",
       "title": "Private Supplier Portal",
@@ -552,7 +608,24 @@
       "acceptInvite": "Activate Supplier Access",
       "confirmPo": "Confirm Order",
       "submitInvoice": "Submit Invoice"
-    }
+    },
+    "syncBadge": "Stock ↔ POS ↔ Camera AI",
+    "coherence": "alignment",
+    "ordersToday": "Today's POS/QR Orders",
+    "camPassages": "Camera Passages",
+    "reconcileAi": "Re-tune & Calibrate Camera AI",
+    "reconcilingAi": "Adjusting AI...",
+    "posConnector": "POS Connector",
+    "camerasAi": "AI Cameras",
+    "branchInventory": "Branch Inventory",
+    "addItemTitle": "Add Inventory Item",
+    "addItemBtn": "Add Inventory Item",
+    "storagePlaceholder": "Zone / Location (e.g. Counter, Stockroom)",
+    "packsPlaceholder": "Packs / Reorder Qty",
+    "linkedProductLabel": "Linked Menu Product (auto POS deduction)",
+    "noLinkedProduct": "No linked product (AI estimate)",
+    "unusualChanges": "Unusual Changes (7d)",
+    "dashboardLink": "Dashboard"
   },
   "workforceEquipment": {
     "eyebrow": "TEAM & EQUIPMENT CARE",
@@ -567,7 +640,12 @@
     "clockIn": "Clock In",
     "clockOut": "Clock Out",
     "acknowledge": "Acknowledge Handover",
-    "maintenanceDue": "Maintenance Due"
+    "maintenanceDue": "Maintenance Due",
+    "shiftZoneLabel": "Assigned Zone (e.g. Main Hall, Terrace, Counter)",
+    "shiftReplacementLabel": "Scheduled Backup / Replacement (optional)",
+    "noReplacement": "No backup assigned",
+    "liveCamerasLink": "View Live Punctuality & Zones",
+    "dashboardLink": "Dashboard"
   },
   "analytics": {
     "eyebrow": "INSIGHTS & REPORTS",
@@ -651,7 +729,59 @@
     "activateCamera": "Activate Insights",
     "pauseCamera": "Pause",
     "rotateToken": "Rotate Access Key",
-    "submitReview": "Save My Verification"
+    "submitReview": "Save My Verification",
+    "backDashboard": "Dashboard",
+    "resetZero": "Reset to 0",
+    "view24h": "View 24h",
+    "cndpPoster": "CNDP Notice (FR/AR)",
+    "heroTitle": "Floor & Camera Operations",
+    "heroSubtitle": "Monitor your dining room, QR tables, reservations, counter orders, live stock consumption, and team punctuality at a glance.",
+    "badgeLaw": "Law 09-08 Compliant · Zero Facial Recognition",
+    "badgeSync": "Synced with POS, QR Tables, Stock & Team",
+    "addCamera": "Add Camera",
+    "closeAdd": "Close Form",
+    "legalPoster": "Legal Notice",
+    "kpiActiveCameras": "Active Cameras",
+    "kpiClients24h": "Guests Counted (24h)",
+    "kpiOccupancy": "Occupancy & Wait",
+    "kpiTillReviews": "Till Verifications",
+    "anonymous": "Anonymous",
+    "waiting": "Waiting",
+    "humanReview": "Human Review",
+    "tabCameras": "Cameras & Live",
+    "tabTables": "Tables, QR & Bookings",
+    "tabCounter": "Counter & POS Orders",
+    "tabStock": "Stock & AI Consumption",
+    "tabStaff": "Team & Punctuality",
+    "tabTraffic": "Traffic Curve",
+    "tabReviews": "Till Check",
+    "calibrateAi": "AI Calibrate",
+    "calibratingAi": "Calibrating AI...",
+    "reconcileAi": "Re-tune & Calibrate Camera AI",
+    "reconcilingAi": "Adjusting AI...",
+    "connectPos": "Connect My POS",
+    "manageInventory": "Manage Items, Packs & Photos",
+    "printQr": "Print QR",
+    "alertServer": "Alert Waiter",
+    "sending": "Sending...",
+    "stockCardTitle": "Live Stock & AI Consumption (Counter + POS)",
+    "stockCurrent": "Current Stock",
+    "stockConsumedToday": "Consumed (Today)",
+    "packsApprox": "packs",
+    "autonomyApprox": "Runway",
+    "minThreshold": "Min level",
+    "tablesTitle": "Tables, QR Codes, Bookings & Service Delays",
+    "tablesFree": "Available Tables",
+    "tablesOccupied": "Occupied Tables",
+    "tablesReserved": "Reserved Tables",
+    "tablesWithQr": "QR-Linked Tables",
+    "serverZone": "Zone Server",
+    "backupServer": "Backup",
+    "staffTitle": "Today's Team & Punctuality",
+    "counterTitle": "Active POS & QR Counter Orders",
+    "deleteCam": "Delete",
+    "phoneQrBtn": "Phone QR Code",
+    "aiAccuracyBadge": "Camera AI vs POS Accuracy"
   },
   "billing": {
     "eyebrow": "PLAN & BILLING",
@@ -673,10 +803,22 @@
     "currencyLabel": "Simulation currency",
     "profileLabel": "Selected profile",
     "profiles": {
-      "neighborhood": { "name": "Express / Local Café", "hint": "High daily traffic · 1 venue" },
-      "specialty": { "name": "Specialty Coffee Shop", "hint": "Espresso & pastry · 1 venue" },
-      "bistro": { "name": "Café-Bistro & Terrace", "hint": "Kitchen, floor & bookings" },
-      "chain": { "name": "Multi-Branch Group", "hint": "3 sites & central control" }
+      "neighborhood": {
+        "name": "Express / Local Café",
+        "hint": "High daily traffic · 1 venue"
+      },
+      "specialty": {
+        "name": "Specialty Coffee Shop",
+        "hint": "Espresso & pastry · 1 venue"
+      },
+      "bistro": {
+        "name": "Café-Bistro & Terrace",
+        "hint": "Kitchen, floor & bookings"
+      },
+      "chain": {
+        "name": "Multi-Branch Group",
+        "hint": "3 sites & central control"
+      }
     },
     "tabsAria": "Simulator input sections",
     "tabs": {

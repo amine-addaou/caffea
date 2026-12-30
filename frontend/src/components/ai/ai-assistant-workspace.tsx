@@ -29,12 +29,10 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
   ApiClientError,
-  askAIAssistant,
-  fetchAIAgents,
   fetchAIConversationDetail,
   fetchAIConversations,
   fetchAIUsageSummary,
-  type AIAgentCatalogData,
+  streamAIAssistant,
   type AIConversationSummaryData,
   type AIMessageData,
   type AIToolExecutionData,
@@ -80,9 +78,7 @@ export function AIAssistantWorkspace() {
 
   const [aiLocale, setAiLocale] = React.useState<AppLocale>(uiLocale);
   const [period, setPeriod] = React.useState<"today" | "7d" | "30d">("7d");
-  const [preferredAgent, setPreferredAgent] = React.useState<string>("");
 
-  const [agents, setAgents] = React.useState<AIAgentCatalogData[]>([]);
   const [conversations, setConversations] = React.useState<AIConversationSummaryData[]>([]);
   const [activeConvId, setActiveConvId] = React.useState<string | null>(null);
   const [messages, setMessages] = React.useState<AIMessageData[]>([]);
@@ -90,23 +86,31 @@ export function AIAssistantWorkspace() {
   const [usage, setUsage] = React.useState<AIUsageSummaryData | null>(null);
 
   const [prompt, setPrompt] = React.useState("");
-  const [sending, setSending] = React.useState(false);
+  const [pending, setPending] = React.useState<{ question: string; answer: string } | null>(null);
+  const [loadingConversation, setLoadingConversation] = React.useState(false);
+  const request = React.useRef<AbortController | null>(null);
+  const pendingReply = React.useRef<HTMLDivElement>(null);
+  const busy = pending !== null || loadingConversation;
   const [error, setError] = React.useState<string | null>(null);
   const [refreshTick, setRefreshTick] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
+
+  React.useEffect(() => () => request.current?.abort(), []);
+
+  React.useEffect(() => {
+    if (pending) pendingReply.current?.scrollIntoView({ block: "end", behavior: "instant" });
+  }, [pending]);
 
   React.useEffect(() => {
     let active = true;
     const controller = new AbortController();
     async function loadBase() {
       try {
-        const [agList, convList, usageData] = await Promise.all([
-          fetchAIAgents(controller.signal),
+        const [convList, usageData] = await Promise.all([
           fetchAIConversations(controller.signal),
           fetchAIUsageSummary(controller.signal),
         ]);
         if (!active) return;
-        setAgents(agList);
         setConversations(convList);
         setUsage(usageData);
       } catch (err) {
@@ -127,38 +131,52 @@ export function AIAssistantWorkspace() {
 
   const handleSelectConversation = async (convId: string) => {
     setError(null);
-    setActiveConvId(convId);
+    setLoadingConversation(true);
     try {
       const detail = await fetchAIConversationDetail(convId);
+      setActiveConvId(convId);
+      setAiLocale(detail.conversation.response_locale as AppLocale);
       setMessages(detail.messages);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.detail : "Unable to load conversation.");
+    } finally {
+      setLoadingConversation(false);
     }
   };
 
   const handleAsk = async (textOverride?: string) => {
     const text = (textOverride ?? prompt).trim();
-    if (text.length < 2) return;
-    setSending(true);
+    if (text.length < 2 || request.current || loadingConversation) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending({ question: text, answer: "" });
     setError(null);
     try {
-      const res = await askAIAssistant({
-        message: text,
-        conversation_id: activeConvId,
-        preferred_agent: preferredAgent || null,
-        response_locale: aiLocale,
-        period_preset: period,
-      });
+      const res = await streamAIAssistant(
+        {
+          message: text,
+          conversation_id: activeConvId,
+          page_context: "assistant",
+          response_locale: aiLocale,
+          period_preset: period,
+        },
+        (delta) => setPending((current) => current && { ...current, answer: current.answer + delta }),
+        controller.signal
+      );
       setPrompt("");
-      setActiveConvId(res.conversation_id);
       setLatestTools(res.tool_executions);
-      const detail = await fetchAIConversationDetail(res.conversation_id);
-      setMessages(detail.messages);
       refresh();
+      const detail = await fetchAIConversationDetail(res.conversation_id, controller.signal);
+      setActiveConvId(res.conversation_id);
+      setAiLocale(res.reply.response_locale as AppLocale);
+      setMessages(detail.messages);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "AI assistant request failed.");
+      if (!controller.signal.aborted) {
+        setError(err instanceof ApiClientError ? err.detail : "AI assistant request failed.");
+      }
     } finally {
-      setSending(false);
+      request.current = null;
+      setPending(null);
     }
   };
 
@@ -217,6 +235,7 @@ export function AIAssistantWorkspace() {
           <div className="space-y-4 lg:col-span-3">
             <Button
               variant="secondary"
+              disabled={busy}
               className="w-full justify-center"
               onClick={() => {
                 setActiveConvId(null);
@@ -240,6 +259,7 @@ export function AIAssistantWorkspace() {
                     <button
                       key={c.id}
                       type="button"
+                      disabled={busy}
                       onClick={() => void handleSelectConversation(c.id)}
                       className={cn(
                         "w-full cursor-pointer truncate rounded-xl border px-3 py-2 text-start text-xs transition-colors",
@@ -264,9 +284,6 @@ export function AIAssistantWorkspace() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-1.5 font-mono text-xs text-muted-foreground">
-                  <p>
-                    Provider: <span className="text-foreground">{usage.active_provider}</span>
-                  </p>
                   <p>
                     Quota: {usage.monthly_request_count} / {usage.monthly_request_quota} req
                   </p>
@@ -304,25 +321,12 @@ export function AIAssistantWorkspace() {
                   <option value="7d">Last 7 days</option>
                   <option value="30d">Last 30 days</option>
                 </select>
-                <select
-                  aria-label="Specialized agent"
-                  value={preferredAgent}
-                  onChange={(e) => setPreferredAgent(e.target.value)}
-                  className="h-9 flex-1 rounded-xl border border-input bg-background px-2.5 text-xs"
-                >
-                  <option value="">Auto-Route Agent</option>
-                  {agents.map((ag) => (
-                    <option key={ag.agent_name} value={ag.agent_name}>
-                      {ag.agent_name}
-                    </option>
-                  ))}
-                </select>
               </div>
             </CardHeader>
 
             <CardContent className="flex flex-1 flex-col justify-between gap-4 pt-4">
               <div className="max-h-[460px] space-y-3 overflow-y-auto pe-1">
-                {messages.length === 0 ? (
+                {messages.length === 0 && !pending ? (
                   <div className="space-y-3 py-6">
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                       Suggested Questions ({aiLocale.toUpperCase()})
@@ -332,6 +336,7 @@ export function AIAssistantWorkspace() {
                         <button
                           key={q}
                           type="button"
+                          disabled={busy}
                           onClick={() => void handleAsk(q)}
                           className="cursor-pointer rounded-xl border border-border bg-muted/40 px-3 py-2 text-start text-xs hover:border-brass/50 hover:bg-muted"
                         >
@@ -397,6 +402,18 @@ export function AIAssistantWorkspace() {
                     </div>
                   ))
                 )}
+                {pending && (
+                  <div ref={pendingReply} className="space-y-3" aria-busy="true">
+                    <p dir="auto" className="ms-8 rounded-2xl bg-primary p-3.5 text-sm text-primary-foreground">
+                      {pending.question}
+                    </p>
+                    {pending.answer && (
+                      <p dir="auto" className="me-4 whitespace-pre-line rounded-2xl border border-border bg-card p-3.5 text-sm">
+                        {pending.answer}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <form onSubmit={handleSubmit} className="flex gap-2 border-t border-border pt-3">
@@ -404,10 +421,10 @@ export function AIAssistantWorkspace() {
                   placeholder={t("placeholder")}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
-                  disabled={sending}
+                  disabled={busy}
                   required
                 />
-                <Button type="submit" disabled={sending}>
+                <Button type="submit" disabled={busy}>
                   <Send className="h-4 w-4" aria-hidden="true" />
                   <span className="hidden sm:inline">{t("send")}</span>
                 </Button>

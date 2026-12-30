@@ -10,11 +10,13 @@ import csv
 import io
 import uuid
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -53,6 +55,15 @@ from app.services.audit_service import record_audit_event
 
 TWO_DP = Decimal("0.01")
 EXPIRY_WARNING_DAYS = 7
+FORECAST_LOOKBACK_DAYS = 30
+
+
+@dataclass(frozen=True)
+class ForecastSalesHistory:
+    business_date: date
+    timezone: str
+    currency: str
+    active_days: list[DailySalesPoint]
 
 
 def _q2(val: Decimal) -> Decimal:
@@ -123,6 +134,45 @@ def _allowed_branch_filter(
     if principal.all_branches:
         return None
     return set(principal.allowed_branch_ids)
+
+
+async def get_forecast_sales_history(
+    principal: AuthPrincipal, *, branch_id: uuid.UUID | None = None,
+) -> ForecastSalesHistory:
+    """Group fulfilled, non-refunded orders by completed café-local calendar days."""
+    assert principal.organization_id is not None
+    branch_filter = _allowed_branch_filter(principal, branch_id)
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (await db.execute(
+            select(Organization).where(Organization.id == principal.organization_id)
+        )).scalar_one()
+        try:
+            zone = ZoneInfo(org.timezone)
+        except (ValueError, ZoneInfoNotFoundError):
+            zone = ZoneInfo("UTC")
+        business_date = datetime.now(zone).date()
+        start_date = business_date - timedelta(days=FORECAST_LOOKBACK_DAYS)
+        local_day = cast(func.timezone(zone.key, Order.created_at), Date)
+        stmt = (
+            select(local_day, func.count(Order.id), func.sum(Order.total_amount))
+            .where(
+                Order.organization_id == org.id,
+                Order.currency == org.currency,
+                Order.status.in_(("served", "completed")),
+                Order.payment_status != "refunded",
+                Order.created_at >= datetime.combine(start_date, time.min, zone),
+                Order.created_at < datetime.combine(business_date, time.min, zone),
+            )
+            .group_by(local_day)
+            .order_by(local_day)
+        )
+        if branch_filter is not None:
+            stmt = stmt.where(Order.branch_id.in_(branch_filter))
+        rows = await db.execute(stmt)
+        days = [DailySalesPoint(
+            day=day, orders_count=count, revenue=revenue, average_basket=_q2(revenue / count),
+        ) for day, count, revenue in rows]
+        return ForecastSalesHistory(business_date, zone.key, org.currency, days)
 
 
 async def get_analytics_overview(

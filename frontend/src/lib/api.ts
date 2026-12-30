@@ -177,13 +177,14 @@ function readCsrfCookie(): string | null {
   return match ? decodeURIComponent(match.slice("aci_csrf=".length)) : null;
 }
 
-async function apiRequest<T>(
+async function fetchApiResponse(
   path: string,
-  options: RequestInit = {}
-): Promise<T> {
+  options: RequestInit,
+  accept: string
+): Promise<Response> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
-  headers.set("Accept", "application/json");
+  headers.set("Accept", accept);
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -213,6 +214,11 @@ async function apiRequest<T>(
     throw new ApiClientError(response.status, problem);
   }
 
+  return response;
+}
+
+async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetchApiResponse(path, options, "application/json");
   return (await response.json()) as T;
 }
 
@@ -1153,6 +1159,8 @@ export const createInventoryItem = (payload: {
   reorder_quantity?: string;
   unit_cost: string;
   expiration_date?: string | null;
+  storage_location?: string | null;
+  linked_product_id?: string | null;
   preferred_supplier_id?: string | null;
 }) =>
   apiRequest<InventoryItemData>("/inventory/items", {
@@ -1272,17 +1280,52 @@ export const confirmPurchaseOrderManually = (poId: string) =>
     method: "POST",
   });
 
+export interface PurchaseOrderReceiptLine {
+  purchase_order_item_id: string;
+  quantity_received_now: string;
+  quantity_received_before?: string;
+}
+
 export const receivePurchaseOrderGoods = (
   poId: string,
   payload: {
     notes?: string;
-    items: Array<{ purchase_order_item_id: string; quantity_received_now: string }>;
+    invoice_reviewed?: true;
+    items: PurchaseOrderReceiptLine[];
   }
 ) =>
   apiRequest<PurchaseOrderData>(`/purchase-orders/${poId}/receive`, {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export interface SupplierInvoiceExtractionData {
+  supplier_name: string | null;
+  invoice_number: string | null;
+  date: string | null;
+  confidence: number;
+  requires_human_review: true;
+  purchase_order_id: string | null;
+  supplier_matches_purchase_order: boolean | null;
+  items: Array<{
+    name: string | null;
+    quantity: string | null;
+    unit: string | null;
+    unit_price: string | null;
+  }>;
+  receipt_draft: PurchaseOrderReceiptLine[];
+}
+
+export function extractSupplierInvoice(file: File, poId: string, signal?: AbortSignal) {
+  const body = new FormData();
+  body.set("file", file);
+  const query = new URLSearchParams({ purchase_order_id: poId });
+  return apiRequest<SupplierInvoiceExtractionData>(`/inventory/invoices/extract?${query}`, {
+    method: "POST",
+    body,
+    signal,
+  });
+}
 
 export const fetchDeliveries = (signal?: AbortSignal) =>
   apiRequest<DeliveryData[]>("/deliveries", { signal });
@@ -1940,18 +1983,73 @@ export const fetchAIConversationDetail = (conversationId: string, signal?: Abort
 export const fetchAIUsageSummary = (signal?: AbortSignal) =>
   apiRequest<AIUsageSummaryData>("/ai/usage", { signal });
 
-export const askAIAssistant = (payload: {
+interface AIAssistantAskPayload {
   message: string;
   conversation_id?: string | null;
   branch_id?: string | null;
   preferred_agent?: string | null;
   response_locale?: "fr" | "en" | "ar" | "ary";
   period_preset?: "today" | "7d" | "30d";
-}) =>
+  page_context?: "dashboard" | "analytics" | "inventory" | "operations" | "workforce" |
+    "employees" | "equipment" | "customers" | "automations" | "billing" | "profile" |
+    "vision" | "supplier-portal" | "assistant" | "onboarding";
+}
+
+export const askAIAssistant = (payload: AIAssistantAskPayload) =>
   apiRequest<AIAssistantAskResponseData>("/ai/assistant/ask", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export async function streamAIAssistant(
+  payload: AIAssistantAskPayload,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal
+): Promise<AIAssistantAskResponseData> {
+  const response = await fetchApiResponse(
+    "/ai/assistant/ask/stream",
+    { method: "POST", body: JSON.stringify(payload), signal },
+    "text/event-stream"
+  );
+  if (!response.body || !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+    throw new Error("Expected an assistant event stream.");
+  }
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("Assistant stream ended before completion.");
+      buffer += value;
+
+      let boundary = /\r?\n\r?\n/.exec(buffer);
+      while (boundary) {
+        const event = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const [eventLine, dataLine] = event.split(/\r?\n/, 2);
+        if (dataLine?.startsWith("data: ")) {
+          const data = dataLine.slice("data: ".length);
+          if (eventLine === "event: complete") {
+            return JSON.parse(data) as AIAssistantAskResponseData;
+          }
+          if (eventLine === "event: error") {
+            const problem = JSON.parse(data) as ApiProblemError;
+            throw new ApiClientError(problem.status ?? 500, problem);
+          }
+          if (eventLine === "event: delta") {
+            onDelta((JSON.parse(data) as { text: string }).text);
+          }
+        }
+        boundary = /\r?\n\r?\n/.exec(buffer);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Phase 9 — Controlled Idempotent Automations & Multi-Channel Notifications
@@ -2358,9 +2456,16 @@ export interface VisionAlertReviewData {
   updated_at: string;
 }
 
-export const fetchVisionOverview = (branchId?: string, signal?: AbortSignal) => {
-  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
-  return apiRequest<VisionOverviewData>(`/vision/overview${qs}`, { signal });
+export const fetchVisionOverview = (
+  branchId?: string,
+  signal?: AbortSignal,
+  since?: string
+) => {
+  const qs = new URLSearchParams();
+  if (branchId) qs.set("branch_id", branchId);
+  if (since) qs.set("since", since);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<VisionOverviewData>(`/vision/overview${suffix}`, { signal });
 };
 
 export const fetchVisionCameras = (signal?: AbortSignal) =>
@@ -2394,6 +2499,8 @@ export const registerVisionCamera = (payload: {
     "people_counting" | "occupancy_intelligence" | "counter_eye" | "smart_till_check"
   >;
   retention_days: number;
+  cndp_signage_confirmed?: boolean;
+  cndp_declaration_reference?: string;
 }) =>
   apiRequest<CameraWithIngestTokenData>("/vision/cameras", {
     method: "POST",
@@ -2430,19 +2537,453 @@ export const rotateCameraEdgeToken = (cameraId: string) =>
     method: "POST",
   });
 
+export const deleteVisionCamera = (cameraId: string) =>
+  apiRequest<{ status: string; camera_id: string }>(`/vision/cameras/${cameraId}`, {
+    method: "DELETE",
+  });
+
 export const fetchVisionEvents = (
-  params?: { event_type?: string; limit?: number },
+  params?: { event_type?: string; limit?: number; since?: string },
   signal?: AbortSignal
 ) => {
   const qs = new URLSearchParams();
   if (params?.event_type) qs.set("event_type", params.event_type);
   if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.since) qs.set("since", params.since);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiRequest<VisionEventData[]>(`/vision/events${suffix}`, { signal });
 };
 
 export const fetchVisionReviews = (signal?: AbortSignal) =>
   apiRequest<VisionAlertReviewData[]>("/vision/reviews", { signal });
+
+export interface BrowserVisionIngestPayload {
+  event_type: "people_count" | "occupancy_snapshot" | "counter_eye" | "smart_till_check";
+  zone_id?: string;
+  zone_name?: string;
+  people_in?: number;
+  people_out?: number;
+  occupancy_count?: number;
+  occupancy_capacity?: number;
+  counter_stage?: "preparation" | "ready" | "pickup";
+  queue_length?: number;
+  avg_wait_seconds?: number;
+  observed_till_interactions?: number;
+  window_minutes?: number;
+  confidence?: number;
+  model_name?: string;
+  edge_node_id?: string;
+  metadata_json?: Record<string, unknown>;
+}
+
+export const ingestBrowserVisionEvent = (
+  cameraId: string,
+  payload: BrowserVisionIngestPayload
+) =>
+  apiRequest<{ event_id: string; captured_at: string; review_alert_created: boolean }>(
+    `/vision/cameras/${cameraId}/live-ingest`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+
+// Solution 1 — Phone QR Web Camera & WebRTC P2P Signaling (zero cloud video)
+export interface EdgeCameraConfigData {
+  camera_id: string;
+  name: string;
+  location_label: string;
+  status: string;
+  enabled_modules: string[];
+  zones: Array<Record<string, unknown>>;
+  privacy_mask_zones: Array<Record<string, unknown>>;
+  cndp_ready: boolean;
+}
+
+export interface WebRTCSignalData {
+  id: string;
+  camera_id: string;
+  session_code: string;
+  viewer_offer_sdp: string | null;
+  camera_answer_sdp: string | null;
+  viewer_ice_candidates: Array<Record<string, unknown>>;
+  camera_ice_candidates: Array<Record<string, unknown>>;
+  status: string;
+  expires_at: string;
+}
+
+export const createCameraWebRTCOffer = (
+  cameraId: string,
+  payload: { offer_sdp: string; ice_candidates?: Array<Record<string, unknown>> }
+) =>
+  apiRequest<WebRTCSignalData>(`/vision/cameras/${cameraId}/webrtc/offer`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchCameraWebRTCSignal = (
+  cameraId: string,
+  sessionCode: string,
+  signal?: AbortSignal
+) =>
+  apiRequest<WebRTCSignalData>(
+    `/vision/cameras/${cameraId}/webrtc/${encodeURIComponent(sessionCode)}`,
+    { signal }
+  );
+
+async function edgeTokenRequest<T>(
+  path: string,
+  edgeToken: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+  headers.set("X-Vision-Edge-Token", edgeToken);
+  if (options.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let problem: ApiProblemError | undefined;
+    try {
+      problem = (await response.json()) as ApiProblemError;
+    } catch {
+      problem = undefined;
+    }
+    throw new ApiClientError(response.status, problem);
+  }
+  return (await response.json()) as T;
+}
+
+export const fetchPhoneCameraConfig = (edgeToken: string) =>
+  edgeTokenRequest<EdgeCameraConfigData>("/vision/edge/config", edgeToken);
+
+export const sendPhoneCameraHeartbeat = (
+  edgeToken: string,
+  payload: {
+    edge_node_id: string;
+    edge_software_version: string;
+    frames_processed: number;
+    pending_offline_events: number;
+    zero_disk_retention_verified: boolean;
+  }
+) =>
+  edgeTokenRequest<{ status: string; camera_status: string; server_time: string }>(
+    "/vision/edge/heartbeat",
+    edgeToken,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+export const sendPhoneCameraEvent = (
+  edgeToken: string,
+  payload: BrowserVisionIngestPayload
+) =>
+  edgeTokenRequest<{ event_id: string; captured_at: string; review_alert_created: boolean }>(
+    "/vision/edge/ingest",
+    edgeToken,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+export const pollPhonePendingWebRTC = (edgeToken: string) =>
+  edgeTokenRequest<WebRTCSignalData | null>("/vision/edge/webrtc/pending", edgeToken);
+
+export const submitPhoneWebRTCAnswer = (
+  edgeToken: string,
+  sessionCode: string,
+  payload: { answer_sdp: string; ice_candidates?: Array<Record<string, unknown>> }
+) =>
+  edgeTokenRequest<WebRTCSignalData>(
+    `/vision/edge/webrtc/${encodeURIComponent(sessionCode)}/answer`,
+    edgeToken,
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+
+// Solution 2 — Zero-Docker CAFFÉA Bridge (6-Digit Pairing + ONVIF Auto-Discovery)
+export interface DiscoveredOnvifCameraData {
+  ip: string;
+  port: number;
+  brand: string;
+  model: string | null;
+  hardware_id: string | null;
+  suggested_rtsp_path: string;
+}
+
+export interface BridgePairingData {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  pairing_code: string;
+  bridge_name: string;
+  bridge_token_prefix: string | null;
+  status: string;
+  discovered_cameras: DiscoveredOnvifCameraData[];
+  software_version: string | null;
+  last_seen_at: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export const createVisionBridgePairing = (payload: {
+  branch_id: string;
+  bridge_name?: string;
+}) =>
+  apiRequest<BridgePairingData>("/vision/bridges/pairing", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchVisionBridges = (signal?: AbortSignal) =>
+  apiRequest<BridgePairingData[]>("/vision/bridges", { signal });
+
+export const revokeVisionBridge = (bridgeId: string) =>
+  apiRequest<{ status: string; bridge_id: string }>(`/vision/bridges/${bridgeId}`, {
+    method: "DELETE",
+  });
+
+export interface LiveTableStatusData {
+  table_id: string;
+  table_number: string;
+  zone: string;
+  capacity: number;
+  status: string;
+  qr_linked: boolean;
+  qr_label: string | null;
+  qr_public_code: string | null;
+  qr_menu_path: string | null;
+  active_order_number: string | null;
+  active_order_status: string | null;
+  active_order_source: string | null;
+  order_wait_minutes: number | null;
+  estimated_ready_minutes: number | null;
+  delivery_delayed: boolean;
+  dual_verified_status: string;
+  assigned_server_name: string | null;
+  assigned_server_phone: string | null;
+  replacement_server_name: string | null;
+  next_reservation_name: string | null;
+  next_reservation_at: string | null;
+  next_reservation_party_size: number | null;
+}
+
+export interface LiveCounterOrderData {
+  order_id: string;
+  order_number: string;
+  table_number: string | null;
+  zone: string | null;
+  assigned_server_name: string | null;
+  assigned_server_phone: string | null;
+  source: string;
+  status: string;
+  customer_name: string | null;
+  total_amount: string;
+  currency: string;
+  wait_minutes: number;
+  estimated_ready_minutes: number;
+  is_delayed: boolean;
+}
+
+export interface LiveStockConsumptionData {
+  item_id: string;
+  sku: string;
+  name: string;
+  category: string;
+  unit: string;
+  storage_location: string | null;
+  current_quantity: number;
+  min_stock_level: number;
+  estimated_packs_remaining: number;
+  estimated_consumed_today: number;
+  projected_hours_left: number | null;
+  stock_status: "ok" | "low_stock" | "critical_stock";
+}
+
+export interface LiveStaffPunctualityData {
+  shift_id: string;
+  employee_name: string;
+  employee_phone: string | null;
+  role_label: string;
+  assigned_zone: string | null;
+  scheduled_start: string;
+  scheduled_end: string;
+  clock_in_at: string | null;
+  punctuality_status: "on_time" | "late" | "not_clocked_in" | "upcoming";
+  late_minutes: number;
+}
+
+export interface LiveOperationalAlertData {
+  category: "table_delay" | "counter_pos" | "reservation" | "staff" | "occupancy" | "stock_low";
+  severity: "info" | "warning" | "high";
+  title: string;
+  detail: string;
+  target_server_name: string | null;
+  target_server_phone: string | null;
+}
+
+export interface VisionAiCalibrationStatusData {
+  camera_detections_today: number;
+  pos_orders_today: number;
+  camera_vs_pos_accuracy_pct: number;
+  drift_pct: number;
+  calibration_factor: number;
+  calibration_status: "calibrated" | "drift_detected" | "learning_needed";
+  last_reconciled_at: string | null;
+  recommendation_fr: string;
+}
+
+export interface VisionLiveOperationsData {
+  generated_at: string;
+  organization_slug: string;
+  tables_total: number;
+  tables_available: number;
+  tables_occupied: number;
+  tables_reserved: number;
+  tables_with_qr: number;
+  delayed_orders_count: number;
+  active_counter_orders_count: number;
+  staff_on_time_count: number;
+  staff_late_count: number;
+  low_stock_count: number;
+  orders_served_today: number;
+  ai_calibration: VisionAiCalibrationStatusData;
+  tables_live: LiveTableStatusData[];
+  counter_orders_live: LiveCounterOrderData[];
+  stock_consumption_live: LiveStockConsumptionData[];
+  staff_punctuality_live: LiveStaffPunctualityData[];
+  operational_alerts: LiveOperationalAlertData[];
+}
+
+export interface CameraAiCalibrateData {
+  camera_id: string;
+  detected_role: "entrance" | "seating" | "counter" | "till_area" | "multi_purpose";
+  scene_summary_fr: string;
+  estimated_seat_capacity: number;
+  recommended_modules: Array<
+    "people_counting" | "occupancy_intelligence" | "counter_eye" | "smart_till_check"
+  >;
+  provider_used: string;
+  applied: boolean;
+}
+
+export interface DelayAlertDispatchData {
+  status: "dispatched";
+  alert_message_fr: string;
+  whatsapp_url: string | null;
+}
+
+export const fetchVisionLiveOperations = (branchId?: string, signal?: AbortSignal) => {
+  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+  return apiRequest<VisionLiveOperationsData>(`/vision/live-operations${qs}`, { signal });
+};
+
+export const calibrateCameraWithAi = (
+  cameraId: string,
+  payload: { masked_frame_jpeg_b64?: string | null; apply_changes?: boolean }
+) =>
+  apiRequest<CameraAiCalibrateData>(`/vision/cameras/${cameraId}/ai-calibrate`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const dispatchVisionDelayAlert = (payload: {
+  table_number?: string | null;
+  order_number?: string | null;
+  wait_minutes?: number;
+  server_name?: string | null;
+  server_phone?: string | null;
+  custom_note?: string | null;
+}) =>
+  apiRequest<DelayAlertDispatchData>("/vision/alerts/notify-delay", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const reconcileVisionAiCalibration = (branchId?: string) => {
+  const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+  return apiRequest<VisionAiCalibrationStatusData>(`/vision/ai-calibration/reconcile${qs}`, {
+    method: "POST",
+  });
+};
+
+// Universal POS Connector API
+export type PosProviderKey =
+  | "loyverse"
+  | "square"
+  | "sumup"
+  | "lightspeed"
+  | "zelty"
+  | "odoo_pos"
+  | "caisse_maroc"
+  | "generic_webhook";
+
+export interface PosConnectorStatusData {
+  connected: boolean;
+  provider: PosProviderKey;
+  branch_id: string | null;
+  organization_slug: string;
+  webhook_url: string;
+  webhook_secret_prefix: string | null;
+  webhook_secret_once: string | null;
+  auto_deduct_stock: boolean;
+  last_sync_at: string | null;
+  synced_orders_count: number;
+}
+
+export interface PosTicketIngestData {
+  order_id: string;
+  order_number: string;
+  status: string;
+  items_count: number;
+  stock_items_updated: number;
+  total_amount: string;
+  currency: string;
+}
+
+export interface PosCsvImportData {
+  orders_imported: number;
+  items_imported: number;
+  stock_items_updated: number;
+  skipped_rows: number;
+}
+
+export const fetchPosConnectorStatus = (signal?: AbortSignal) =>
+  apiRequest<PosConnectorStatusData>("/operations/pos-connector", { signal });
+
+export const configurePosConnector = (payload: {
+  provider: PosProviderKey;
+  branch_id: string;
+  auto_deduct_stock?: boolean;
+  rotate_secret?: boolean;
+}) =>
+  apiRequest<PosConnectorStatusData>("/operations/pos-connector/configure", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const sendTestPosTicket = (payload: {
+  external_order_id?: string | null;
+  table_number?: string | null;
+  customer_name?: string | null;
+  status?: "pending" | "preparing" | "ready" | "served" | "completed";
+  currency?: string;
+  items: Array<{ name: string; quantity: number; unit_price: string }>;
+}) =>
+  apiRequest<PosTicketIngestData>("/operations/pos-connector/test-ticket", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const importPosOrdersCsv = (file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return apiRequest<PosCsvImportData>("/operations/pos-connector/import-csv", {
+    method: "POST",
+    body: form,
+  });
+};
 
 export const decideVisionReview = (
   reviewId: string,

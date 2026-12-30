@@ -1,0 +1,207 @@
+.badge {
+  background: #f8dfb5;
+  border: 1px solid #c89558;
+}
+
+.badge:hover {
+  background: #ffe9c7;
+}
+
+.mascot {
+  --cup: #503019;
+  --face: #fff1d6;
+  position: relative;
+  display: block;
+  inline-size: 82%;
+  block-size: 82%;
+  flex-shrink: 0;
+  isolation: isolate;
+}
+
+.cup {
+  position: absolute;
+  inset: 38% 13% 3% 5%;
+  transform-origin: center 85%;
+}
+
+.bowl {
+  position: absolute;
+  inset: 0 9% 0 0;
+  background: var(--cup);
+  border-radius: 48% 48% 44% 44% / 24% 24% 64% 64%;
+}
+
+.rim {
+  position: absolute;
+  inset: 7% 8% auto;
+  block-size: 31%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 20%, #f8d19a, #e1a76e);
+  box-shadow: inset 0 1px #fff3dbb3;
+}
+
+.handle {
+  position: absolute;
+  inset: 21% -12% auto auto;
+  inline-size: 29%;
+  block-size: 47%;
+  border: 3px solid var(--cup);
+  border-radius: 32% 60% 67% 30%;
+  rotate: 15deg;
+}
+
+.face {
+  position: absolute;
+  inset: 48% 16% 14%;
+}
+
+.eyes {
+  display: flex;
+  justify-content: center;
+  gap: 25%;
+  block-size: 42%;
+  animation: blink 380ms 1.8s both;
+}
+
+.eyes span {
+  inline-size: 15%;
+  border-radius: 50%;
+  background: var(--face);
+}
+
+.mouth {
+  position: absolute;
+  inset: auto 29% 0;
+  block-size: 57%;
+  border: 1.5px solid var(--face);
+  border-block-start: 0;
+  border-radius: 10% 10% 55% 55% / 10% 10% 90% 90%;
+}
+
+.bean {
+  position: absolute;
+  inline-size: 19%;
+  block-size: 23%;
+  border-radius: 48% 52% 48% 52%;
+  overflow: hidden;
+  background: var(--cup);
+}
+
+.bean::after {
+  position: absolute;
+  inset: -14% 19% -14% 16%;
+  content: "";
+  border-inline-end: 1px solid var(--face);
+  border-radius: 48%;
+  transform: skewY(-21deg);
+}
+
+.bean:first-child {
+  inset: 1% auto auto 32%;
+  rotate: -33deg;
+}
+
+.bean:nth-child(2) {
+  --hop-delay: 120ms;
+  inset: 17% auto auto 53%;
+  inline-size: 16%;
+  block-size: 19%;
+  rotate: 41deg;
+}
+
+.badge:is(:hover, :focus-visible) .bean,
+.mascot[data-expression="happy"] .bean {
+  animation: bean-hop 600ms ease-out var(--hop-delay, 0ms) both;
+}
+
+.badge:is(:hover, :focus-visible) .mascot[data-expression="idle"] .eyes span:first-child {
+  scale: 1 .24;
+}
+
+.mascot[data-expression="thinking"] .cup {
+  animation: lean 950ms ease-in-out 3;
+}
+
+.mascot[data-expression="thinking"] .eyes,
+.mascot[data-expression="talking"] .eyes,
+.mascot[data-expression="retry"] .eyes {
+  animation: none;
+}
+
+.mascot[data-expression="thinking"] .eyes {
+  translate: 12% -14%;
+}
+
+.mascot:is([data-expression="thinking"], [data-expression="talking"]) .mouth {
+  inset-inline: 39%;
+  block-size: 52%;
+  border: 0;
+  border-radius: 50%;
+  background: var(--face);
+}
+
+.mascot[data-expression="talking"] .mouth {
+  animation: speak 440ms ease-in-out 7 alternate;
+}
+
+.mascot[data-expression="happy"] .cup {
+  animation: cheer 480ms ease-out both;
+}
+
+.mascot[data-expression="happy"] .eyes span {
+  inline-size: 22%;
+  border: 1.5px solid var(--face);
+  border-block-end: 0;
+  border-radius: 60% 60% 0 0;
+  background: transparent;
+}
+
+.mascot[data-expression="happy"] .mouth {
+  inset-inline: 23%;
+  background: var(--face);
+}
+
+.mascot[data-expression="retry"] .mouth {
+  inset: auto 32% 3%;
+  rotate: -10deg;
+  border-block-start: 1.5px solid var(--face);
+  border-block-end: 0;
+  border-radius: 54% 54% 0 0;
+}
+
+.mascot[data-expression="retry"] .eyes span:first-child {
+  translate: 0 -20%;
+}
+
+@keyframes blink {
+  0%, 100% { scale: 1 1; }
+  48%, 55% { scale: 1 .14; }
+}
+
+@keyframes bean-hop {
+  0%, 100% { translate: 0 0; }
+  45% { translate: 0 -22%; rotate: 14deg; }
+}
+
+@keyframes lean {
+  0%, 100% { rotate: 0deg; }
+  50% { rotate: -7deg; }
+}
+
+@keyframes speak {
+  from { scale: 1 .45; }
+  to { scale: 1 1.18; }
+}
+
+@keyframes cheer {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-9%) scale(1.04, 1.1); }
+  72% { transform: translateY(0) scale(1.06, .91); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot,
+  .mascot * {
+    animation: none !important;
+  }
+}

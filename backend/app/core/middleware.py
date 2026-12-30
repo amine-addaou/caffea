@@ -12,6 +12,7 @@ from starlette.types import ASGIApp
 
 from app.core.config import Settings
 from app.core.logging import request_id_ctx
+from app.security.file_storage import INVOICE_OCR_ROUTE, MAX_INVOICE_OCR_REQUEST_BYTES
 
 
 class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -32,7 +33,13 @@ class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
             content_length = request.headers.get("content-length")
             if content_length is not None:
                 try:
-                    if int(content_length) > self._settings.max_request_body_bytes:
+                    limit = (
+                        MAX_INVOICE_OCR_REQUEST_BYTES
+                        if request.method == "POST"
+                        and request.url.path == f"/api/v1{INVOICE_OCR_ROUTE}"
+                        else self._settings.max_request_body_bytes
+                    )
+                    if int(content_length) > limit:
                         return JSONResponse(
                             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                             content={

@@ -4,12 +4,33 @@ from __future__ import annotations
 
 import os
 import secrets
+import uuid
+from asyncio import gather
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
+from sqlalchemy import select
 
+from app.ai.anomalies import SCAN_ACTION, scan_organization
 from app.core.config import Settings
+from app.database.session import db_session, tenant_scoped_session
 from app.main import create_app
+from app.models.audit import AuditLog
+from app.models.inventory import (
+    InventoryItem,
+    PurchaseOrder,
+    PurchaseOrderItem,
+    StockMovement,
+    Supplier,
+    SupplierCatalogueItem,
+)
+from app.models.operations import Order, OrderItem, Product
+from app.models.tenant import Organization
+from app.models.workforce_equipment import EquipmentAsset, MaintenanceRecord
 
 requires_live_pg = pytest.mark.skipif(
     os.environ.get("RUN_PG_TESTS") != "1",
@@ -42,6 +63,165 @@ async def _register_cafe(client: AsyncClient, *, name: str, org_name: str) -> tu
     ).status_code == 201
     branch_id = str((await client.get("/api/v1/branches")).json()[0]["id"])
     return csrf, branch_id, str(me["user"]["id"])
+
+
+@requires_live_pg
+@pytest.mark.parametrize("via_scheduler", [False, True], ids=["manual", "scheduled"])
+async def test_daily_anomaly_scan_with_local_ledgers(
+    api_client: AsyncClient, test_settings: Settings, via_scheduler: bool,
+) -> None:
+    csrf, branch, user = await _register_cafe(
+        api_client, name="Anomaly Owner", org_name="Anomaly Local Test"
+    )
+    me = (await api_client.get("/api/v1/auth/me")).json()
+    tenant_id = uuid.UUID(me["active_organization_id"])
+    branch_id, user_id = uuid.UUID(branch), uuid.UUID(user)
+    clock = datetime.now(UTC) if via_scheduler else datetime(2026, 12, 23, 12, tzinfo=UTC)
+    before = clock - timedelta(days=10)
+    after = clock - timedelta(days=3)
+    prefs = await api_client.put(
+        "/api/v1/notifications/preferences", json={"language": "ary"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert prefs.status_code == 200
+
+    async with tenant_scoped_session(tenant_id, user_id=user_id) as db:
+        product = Product(organization_id=tenant_id, sku="SCAN-ESP", name="Espresso", price=25)
+        stock = InventoryItem(
+            organization_id=tenant_id, branch_id=branch_id, sku="BEANS", name="Beans"
+        )
+        supplier = Supplier(
+            organization_id=tenant_id, supplier_code="SCAN-SUP", company_name="Roaster"
+        )
+        asset = EquipmentAsset(
+            organization_id=tenant_id, branch_id=branch_id,
+            asset_code="SCAN-EQ", name="Espresso machine",
+        )
+        db.add_all([product, stock, supplier, asset])
+        await db.flush()
+        offer = SupplierCatalogueItem(
+            organization_id=tenant_id, supplier_id=supplier.id, supplier_sku="SCAN-BEANS",
+            item_name="Beans", unit_price=Decimal("125.00"),
+        )
+        po = PurchaseOrder(
+            organization_id=tenant_id, supplier_id=supplier.id, branch_id=branch_id,
+            po_number="SCAN-PO", status="approved", requested_by_user_id=user_id,
+            approved_at=before, subtotal_amount=100, tax_amount=0, total_amount=100,
+        )
+        db.add_all([offer, po])
+        await db.flush()
+        db.add(PurchaseOrderItem(
+            organization_id=tenant_id, supplier_id=supplier.id, purchase_order_id=po.id,
+            supplier_catalogue_item_id=offer.id, item_name="Beans", quantity_ordered=1,
+            unit_price=100, line_total=100,
+        ))
+        for label, at, sold, wasted in (("baseline", before, 30, 10), ("current", after, 9, 14)):
+            order = Order(
+                organization_id=tenant_id, branch_id=branch_id, order_number=f"SCAN-{label}",
+                status="completed", subtotal_amount=sold * 25, tax_amount=0,
+                total_amount=sold * 25, tracking_token_hash=secrets.token_hex(32), created_at=at,
+            )
+            order.items.append(OrderItem(
+                organization_id=tenant_id, product_id=product.id, product_name_snapshot="Espresso",
+                unit_price=25, quantity=sold, line_total=sold * 25,
+            ))
+            db.add(order)
+            db.add(StockMovement(
+                organization_id=tenant_id, branch_id=branch_id, inventory_item_id=stock.id,
+                movement_type="waste", quantity_delta=-wasted, quantity_before=50,
+                quantity_after=50 - wasted, unit_cost_snapshot=10, created_at=at,
+            ))
+        for offset, status in ((16, "completed"), (11, "completed"), (2, "open")):
+            db.add(MaintenanceRecord(
+                organization_id=tenant_id, branch_id=branch_id, equipment_id=asset.id,
+                record_type="incident", title="Pressure fault", status=status,
+                recorded_at=clock - timedelta(days=offset),
+            ))
+
+    dry_run = await scan_organization(tenant_id, now=clock)
+    assert (dry_run.findings, dry_run.notifications) == (4, 0)
+    assert (await api_client.get("/api/v1/notifications")).json() == []
+
+    if via_scheduler:
+        async with AsyncClient(
+            transport=ASGITransport(app=create_app(test_settings)), base_url="http://testserver"
+        ) as opted_out:
+            await _register_cafe(opted_out, name="Opted-out Owner", org_name="Anomaly Opt-out")
+            opted_out_id = uuid.UUID(
+                (await opted_out.get("/api/v1/auth/me")).json()["active_organization_id"]
+            )
+        async with tenant_scoped_session(opted_out_id) as db:
+            disabled_org = await db.get(Organization, opted_out_id)
+            assert disabled_org is not None
+            disabled_org.enabled_modules = {
+                **disabled_org.enabled_modules, "automation_engine": False,
+            }
+
+        # Scheduler discovery does not let the runtime read tenant rows directly.
+        async with db_session() as db:
+            visible_org = await db.scalar(
+                select(Organization.id).where(Organization.id == tenant_id)
+            )
+            assert visible_org is None
+
+        explicit_secret = "test-only-scheduler"
+        test_settings.cron_secret = SecretStr(explicit_secret)
+        tick_path = "/api/v1/internal/scheduler/tick"
+        assert (await api_client.post(tick_path)).status_code == 401
+        rejected = await api_client.get(tick_path, headers={"Authorization": "Bearer bad"})
+        assert rejected.status_code == 401
+        assert (await api_client.get("/api/v1/notifications")).json() == []
+
+        headers = {"Authorization": f"Bearer {explicit_secret}"}
+        tick = await api_client.post(tick_path, headers=headers)
+        assert tick.status_code == 200, tick.text
+        assert tick.json()["anomaly_scans"] >= 1
+        assert tick.json()["anomaly_findings"] >= 4
+        assert tick.json()["anomaly_notifications"] >= 4
+        assert tick.json()["anomaly_scan_errors"] == 0
+        replay = await api_client.get(tick_path, headers=headers)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["anomaly_scans_skipped"] >= 1
+        assert replay.json()["anomaly_notifications"] == 0
+        async with tenant_scoped_session(tenant_id, user_id=user_id) as db:
+            org = await db.get(Organization, tenant_id)
+            assert org is not None
+            assert await db.scalar(
+                select(AuditLog.resource_id).where(AuditLog.action == SCAN_ACTION)
+            ) == clock.astimezone(ZoneInfo(org.timezone)).date().isoformat()
+        async with tenant_scoped_session(opted_out_id) as db:
+            scan_id = await db.scalar(select(AuditLog.id).where(AuditLog.action == SCAN_ACTION))
+            assert scan_id is None
+    else:
+        first, duplicate = await gather(*(
+            scan_organization(tenant_id, now=clock, publish=True) for _ in range(2)
+        ))
+        assert sorted((first.notifications, duplicate.notifications)) == [0, 4]
+        assert first.already_scanned or duplicate.already_scanned
+        next_day = await scan_organization(tenant_id, now=clock + timedelta(days=1), publish=True)
+        assert (next_day.findings, next_day.notifications) == (4, 0)
+
+    inbox = (await api_client.get("/api/v1/notifications")).json()
+    by_kind = {item["category"]: item for item in inbox}
+    assert len(inbox) == 4
+    assert set(by_kind) == {
+        "waste_spike", "sales_drop", "supplier_price_increase", "recurring_breakdown"
+    }
+    assert all(item["is_confidential"] and item["channel"] == "in_app" for item in inbox)
+    assert by_kind["waste_spike"]["title"] == "طلع الضياع فالسطوك"
+    assert "100.00 → 140.00 MAD" in by_kind["waste_spike"]["body"]
+    assert "30 → 9" in by_kind["sales_drop"]["body"]
+    assert "SCAN-PO" in by_kind["supplier_price_increase"]["body"]
+    assert "3/90 · 1" in by_kind["recurring_breakdown"]["body"]
+
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(test_settings)), base_url="http://testserver"
+    ) as other:
+        await _register_cafe(other, name="Other Owner", org_name="Other Anomaly Local Test")
+        other_org = uuid.UUID((await other.get("/api/v1/auth/me")).json()["active_organization_id"])
+        isolated = await scan_organization(other_org, now=clock, publish=True)
+        assert (isolated.findings, isolated.notifications) == (0, 0)
+        assert (await other.get("/api/v1/notifications")).json() == []
 
 
 @requires_live_pg

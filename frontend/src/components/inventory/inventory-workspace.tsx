@@ -8,14 +8,17 @@ import {
   ArrowRight,
   Boxes,
   Building2,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
   FileText,
   PackageCheck,
+  PlugZap,
   Plus,
   Send,
   ShieldCheck,
+  Sparkles,
   Truck,
   XCircle,
 } from "lucide-react";
@@ -32,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
+import { InvoiceReceiptDraft } from "@/components/inventory/invoice-receipt-draft";
 import {
   ApiClientError,
   confirmPurchaseOrderManually,
@@ -45,14 +49,17 @@ import {
   fetchDeliveries,
   fetchInventoryAlerts,
   fetchInventoryItems,
+  fetchProducts,
   fetchPurchaseOrders,
   fetchStockMovements,
   fetchSupplierCatalogue,
   fetchSupplierInvoices,
   fetchSuppliers,
+  fetchVisionLiveOperations,
   getCafeInvoiceFileUrl,
   inviteSupplierPortal,
   receivePurchaseOrderGoods,
+  reconcileVisionAiCalibration,
   recordStockMovement,
   transferStockBetweenBranches,
   updateSupplierInvoiceStatus,
@@ -61,11 +68,13 @@ import {
   type DeliveryData,
   type InventoryAlertsData,
   type InventoryItemData,
+  type ProductData,
   type PurchaseOrderData,
   type StockMovementData,
   type SupplierCatalogueItemData,
   type SupplierData,
   type SupplierInvoiceData,
+  type VisionLiveOperationsData,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -87,6 +96,9 @@ export function InventoryWorkspace() {
   const [purchaseOrders, setPurchaseOrders] = React.useState<PurchaseOrderData[]>([]);
   const [deliveries, setDeliveries] = React.useState<DeliveryData[]>([]);
   const [invoices, setInvoices] = React.useState<SupplierInvoiceData[]>([]);
+  const [menuProducts, setMenuProducts] = React.useState<ProductData[]>([]);
+  const [visionOps, setVisionOps] = React.useState<VisionLiveOperationsData | null>(null);
+  const [reconcilingAi, setReconcilingAi] = React.useState(false);
 
   const [loading, setLoading] = React.useState(true);
   const [banner, setBanner] = React.useState<string | null>(null);
@@ -103,6 +115,9 @@ export function InventoryWorkspace() {
   const [invQty, setInvQty] = React.useState("10.000");
   const [invMin, setInvMin] = React.useState("4.000");
   const [invCost, setInvCost] = React.useState("160.00");
+  const [invReorderPacks, setInvReorderPacks] = React.useState("5.000");
+  const [invStorageLocation, setInvStorageLocation] = React.useState("");
+  const [invLinkedProductId, setInvLinkedProductId] = React.useState("");
   const [invExpiry, setInvExpiry] = React.useState("");
 
   // Form: Stock Movement (waste / adjustment)
@@ -157,17 +172,29 @@ export function InventoryWorkspace() {
           setLoading(false);
           return;
         }
-        const [brList, itList, movList, alertData, supList, poList, delList, invList] =
-          await Promise.all([
-            fetchBranches(controller.signal),
-            fetchInventoryItems(undefined, controller.signal),
-            fetchStockMovements(40, controller.signal),
-            fetchInventoryAlerts(controller.signal),
-            fetchSuppliers(controller.signal),
-            fetchPurchaseOrders(controller.signal),
-            fetchDeliveries(controller.signal),
-            fetchSupplierInvoices(controller.signal),
-          ]);
+        const [
+          brList,
+          itList,
+          movList,
+          alertData,
+          supList,
+          poList,
+          delList,
+          invList,
+          visOpsData,
+          prodList,
+        ] = await Promise.all([
+          fetchBranches(controller.signal),
+          fetchInventoryItems(undefined, controller.signal),
+          fetchStockMovements(40, controller.signal),
+          fetchInventoryAlerts(controller.signal),
+          fetchSuppliers(controller.signal),
+          fetchPurchaseOrders(controller.signal),
+          fetchDeliveries(controller.signal),
+          fetchSupplierInvoices(controller.signal),
+          fetchVisionLiveOperations(undefined, controller.signal).catch(() => null),
+          fetchProducts(controller.signal).catch(() => [] as ProductData[]),
+        ]);
         if (!active) return;
         setBranches(brList);
         setItems(itList);
@@ -177,6 +204,8 @@ export function InventoryWorkspace() {
         setPurchaseOrders(poList);
         setDeliveries(delList);
         setInvoices(invList);
+        setVisionOps(visOpsData);
+        setMenuProducts(prodList);
 
         const firstBranch = brList[0];
         const secondBranch = brList[1];
@@ -253,11 +282,16 @@ export function InventoryWorkspace() {
         unit: invUnit,
         initial_quantity: invQty,
         min_stock_level: invMin,
+        reorder_quantity: invReorderPacks || "0.000",
         unit_cost: invCost,
+        storage_location: invStorageLocation.trim() || null,
+        linked_product_id: invLinkedProductId || null,
         expiration_date: invExpiry || null,
       });
       setInvSku("");
       setInvName("");
+      setInvStorageLocation("");
+      setInvLinkedProductId("");
       setInvExpiry("");
       setBanner("Inventory item created with initial stock ledger entry.");
       refresh();
@@ -493,7 +527,7 @@ export function InventoryWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              Dashboard
+              {t("dashboardLink")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -554,7 +588,7 @@ export function InventoryWorkspace() {
               <CardContent className="flex items-center justify-between pt-5">
                 <div>
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Unusual Changes (7d)
+                    {t("unusualChanges")}
                   </p>
                   <p className="font-serif text-3xl font-semibold">
                     {alerts.unusual_change_count}
@@ -599,10 +633,99 @@ export function InventoryWorkspace() {
           <>
             {/* TAB 1: STOCK & ALERTS */}
             {tab === "stock" && (
+              <div className="space-y-6">
+                {visionOps?.ai_calibration ? (
+                  <Card
+                    className={
+                      visionOps.ai_calibration.calibration_status === "drift_detected"
+                        ? "border-terracotta/55 bg-terracotta/8"
+                        : "border-sage/45 bg-sage/8"
+                    }
+                  >
+                    <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5 text-xs">
+                      <div className="space-y-1.5 max-w-2xl">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            variant={
+                              visionOps.ai_calibration.calibration_status === "drift_detected"
+                                ? "terracotta"
+                                : "sage"
+                            }
+                          >
+                            {t("syncBadge")} :{" "}
+                            {visionOps.ai_calibration.camera_vs_pos_accuracy_pct} %{" "}
+                            {t("coherence")}
+                          </Badge>
+                          <Badge variant="outline">
+                            {t("ordersToday")} : {visionOps.orders_served_today} ·{" "}
+                            {t("camPassages")} :{" "}
+                            {visionOps.ai_calibration.camera_detections_today}
+                          </Badge>
+                        </div>
+                        <p className="text-foreground">
+                          {visionOps.ai_calibration.recommendation_fr}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant={
+                            visionOps.ai_calibration.calibration_status === "drift_detected"
+                              ? "primary"
+                              : "secondary"
+                          }
+                          type="button"
+                          disabled={reconcilingAi}
+                          onClick={() => {
+                            setReconcilingAi(true);
+                            setError(null);
+                            void reconcileVisionAiCalibration()
+                              .then((res) => {
+                                setBanner(
+                                  `IA Caméra réajustée avec votre stock & POS (facteur x${res.calibration_factor}, précision ${res.camera_vs_pos_accuracy_pct} %).`
+                                );
+                                refresh();
+                              })
+                              .catch((err) => {
+                                setError(
+                                  err instanceof ApiClientError
+                                    ? err.detail
+                                    : "Impossible de recalibrer l'IA Caméra."
+                                );
+                              })
+                              .finally(() => setReconcilingAi(false));
+                          }}
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {reconcilingAi ? t("reconcilingAi") : t("reconcileAi")}
+                          </span>
+                        </Button>
+                        <Link
+                          href="/operations?tab=pos"
+                          className={buttonVariants({ variant: "secondary", size: "sm" })}
+                        >
+                          <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t("posConnector")}</span>
+                        </Link>
+                        <Link
+                          href="/vision"
+                          className={buttonVariants({ variant: "secondary", size: "sm" })}
+                        >
+                          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t("camerasAi")}</span>
+                        </Link>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
+
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Branch Inventory ({items.length})</CardTitle>
+                    <CardTitle>
+                      {t("branchInventory")} ({items.length})
+                    </CardTitle>
                     <CardDescription>
                       Live tenant-isolated ingredient and supply levels across your branches.
                     </CardDescription>
@@ -734,18 +857,44 @@ export function InventoryWorkspace() {
                           />
                         </div>
                         <Input
-                          type="date"
-                          aria-label="Expiration date"
-                          value={invExpiry}
-                          onChange={(e) => setInvExpiry(e.target.value)}
+                          placeholder={t("storagePlaceholder")}
+                          value={invStorageLocation}
+                          onChange={(e) => setInvStorageLocation(e.target.value)}
                         />
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            placeholder={t("packsPlaceholder")}
+                            value={invReorderPacks}
+                            onChange={(e) => setInvReorderPacks(e.target.value)}
+                          />
+                          <Input
+                            type="date"
+                            aria-label="Expiration date"
+                            value={invExpiry}
+                            onChange={(e) => setInvExpiry(e.target.value)}
+                          />
+                        </div>
+                        <select
+                          aria-label={t("linkedProductLabel")}
+                          value={invLinkedProductId}
+                          onChange={(e) => setInvLinkedProductId(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                        >
+                          <option value="">{t("noLinkedProduct")}</option>
+                          {menuProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.price} {p.currency})
+                            </option>
+                          ))}
+                        </select>
                         <Button type="submit" className="w-full">
-                          Add Inventory Item
+                          {t("addItemBtn")}
                         </Button>
                       </form>
                     </CardContent>
                   </Card>
                 )}
+              </div>
               </div>
             )}
 
@@ -1138,6 +1287,9 @@ export function InventoryWorkspace() {
                       ) : (
                         purchaseOrders.map((po) => {
                           const deliv = deliveries.find((d) => d.purchase_order_id === po.id);
+                          const canDraftReceipt = canUpdateInventory && [
+                            "approved", "sent_to_supplier", "supplier_confirmed", "in_transit", "partially_received",
+                          ].includes(po.status);
                           return (
                             <div
                               key={po.id}
@@ -1236,6 +1388,12 @@ export function InventoryWorkspace() {
                                     </Button>
                                   )}
                               </div>
+                              {canDraftReceipt && (
+                                <InvoiceReceiptDraft order={po} onReceived={(receipt) => {
+                                  setBanner(t("invoiceOcr.receiptSaved", { order: receipt.po_number }));
+                                  refresh();
+                                }} />
+                              )}
                             </div>
                           );
                         })

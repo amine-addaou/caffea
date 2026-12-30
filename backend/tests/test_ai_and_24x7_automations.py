@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
+from httpx import AsyncClient, MockTransport, Request, Response
 from pydantic import SecretStr
 
 from app.ai.gateway import (
@@ -15,12 +17,14 @@ from app.ai.gateway import (
     _resolve_model_for_agent,
     synthesize_via_gateway,
 )
+from app.ai.provider_usage import ProviderCall
 from app.core.config import Settings
 from app.services import automation_service
 from app.services.automation_service import _build_architecture_workflow_blueprints
 
 
-def test_ai_gateway_provider_and_model_routing() -> None:
+def test_ai_gateway_provider_and_model_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AI_GATEWAY_PROVIDER", raising=False)
     local_settings = Settings(_env_file=None, app_env="test")
     assert _resolve_active_provider_and_key(local_settings) == ("deterministic_local", None)
 
@@ -37,8 +41,12 @@ def test_ai_gateway_provider_and_model_routing() -> None:
         _resolve_model_for_agent(
             provider="gemini", agent_name="sales_analyst", settings=gemini_settings
         )
-        == "gemini-2.5-flash"
+        == "gemini-3.5-flash-lite"
     )
+    offline_settings = gemini_settings.model_copy(
+        update={"ai_gateway_provider": "deterministic_local"}
+    )
+    assert _resolve_active_provider_and_key(offline_settings) == ("deterministic_local", None)
     assert (
         _resolve_model_for_agent(
             provider="gemini", agent_name="finance_agent", settings=gemini_settings
@@ -65,6 +73,48 @@ async def test_ai_gateway_blocks_external_call_on_security_flag() -> None:
     assert result.provider_name == "deterministic_local"
     assert result.fallback_used is False
     assert "politique de sécurité" in result.content
+
+
+@pytest.mark.parametrize("provider_text", ["Check the stock.", "Stock fell by 99 units."])
+async def test_native_gemini_json_reply_is_grounded_and_metered(
+    monkeypatch: pytest.MonkeyPatch, provider_text: str
+) -> None:
+    settings = Settings(
+        _env_file=None, app_env="test", ai_gateway_provider="gemini",
+        gemini_api_key=SecretStr("mock"),
+    )
+    calls: list[ProviderCall] = []
+
+    def provider(request: Request) -> Response:
+        assert request.url.path.endswith(":generateContent")
+        assert request.headers["x-goog-api-key"] == "mock"
+        return Response(200, json={
+            "candidates": [{
+                "finishReason": "STOP", "content": {"parts": [{"text": provider_text}]},
+            }],
+            "usageMetadata": {"promptTokenCount": 60, "candidatesTokenCount": 16},
+        })
+
+    monkeypatch.setattr(
+        "app.ai.gateway.httpx.AsyncClient", partial(AsyncClient, transport=MockTransport(provider))
+    )
+    reply = await synthesize_via_gateway(
+        GatewaySynthesisRequest(
+            "Summarize stock", "inventory_agent", "en", "MAD",
+            {"inventory": {
+                "low_stock_count": 7, "expiring_soon_count": 0, "unusual_change_count": 0,
+            }},
+            [], [],
+        ),
+        settings=settings,
+        provider_calls=calls,
+    )
+    assert len(calls) == 1
+    assert calls[0].provider == "gemini"
+    assert calls[0].counts() == (60, 16)
+    assert "7 low-stock item(s)" in reply.content
+    assert ("99" in provider_text) == reply.fallback_used
+    assert "99" not in reply.content
 
 
 def test_architecture_workflows_tailored_for_no_camera_cafe() -> None:

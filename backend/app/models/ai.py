@@ -144,6 +144,21 @@ class AIToolExecution(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
     )
 
 
+class AIRequestReservation(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
+    """Short-lived quota slot held while an assistant turn is in flight."""
+
+    __tablename__ = "ai_request_reservations"
+    __table_args__ = (
+        Index("ix_ai_request_reservations_org_expiry", "organization_id", "expires_at"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class AIUsageLedger(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin):
     """Append-only AI Gateway token, latency, fallback, and cost meter per organization."""
 
