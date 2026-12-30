@@ -10,6 +10,7 @@ Security & cost invariants:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -40,6 +41,16 @@ _AI_REPLY_UNAVAILABLE: dict[AILocale, str] = {
     "ar": "رد الذكاء الاصطناعي غير متاح حالياً. حاول لاحقاً.",
     "ary": "Jawab dyal l-AI ma khddamch daba. 3awed jerrab men b3d.",
 }
+# Gemini overload and gateway errors usually clear on a second attempt. Quota errors (429) do not.
+_RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
+_RETRY_DELAY_SECONDS = 0.5
+# The planner may only switch languages when the question names one.
+_LANGUAGE_NAME = re.compile(
+    r"\b(?:english|anglais|ingli[sz]\w*|n?gli[sz]i\w*|french|fran[cç]ais|frans?[ae]wi\w*|"
+    r"arabic|arabe|3arbi\w*|3arabi\w*|dari?ja|derija)\b|"
+    r"نجليزي|نݣليزي|نكليزي|فرنسي|فرنساوي|عربي|دارجة|داريجة",
+    re.IGNORECASE,
+)
 _QUALITATIVE_ONLY = (
     "Provide short qualitative guidance only. The application displays verified figures "
     "separately. Do not write amounts, counts, dates, or percentages, even in words."
@@ -103,6 +114,26 @@ class GeminiToolSelection:
     target_page: str | None = None
 
 
+async def _send_gemini(
+    client: httpx.AsyncClient, url: str, *, stream: bool = False, **request_options: Any,
+) -> httpx.Response:
+    """POST to Gemini, retrying once when the service reports a temporary error."""
+    request = client.build_request("POST", url, **request_options)
+    response = await client.send(request, stream=stream)
+    if response.status_code in _RETRYABLE_STATUS_CODES:
+        await response.aclose()
+        await asyncio.sleep(_RETRY_DELAY_SECONDS)
+        response = await client.send(request, stream=stream)
+    return response
+
+
+def _error_context(exc: Exception) -> dict[str, Any]:
+    context: dict[str, Any] = {"error_type": type(exc).__name__}
+    if isinstance(exc, httpx.HTTPStatusError):
+        context["status_code"] = exc.response.status_code
+    return context
+
+
 async def select_gemini_tools(
     question: str, tools: dict[str, str], *, locale: AILocale, settings: Settings,
     provider_calls: list[ProviderCall],
@@ -148,7 +179,9 @@ async def select_gemini_tools(
             "question": question, "context": chat_context,
         }, ensure_ascii=False)) + "</untrusted_data>"
         for name, description, argument, values in (
-            ("set_reply_language", "Set the language of this conversation.",
+            ("set_reply_language",
+             "Set the language of this conversation, only when the latest question asks "
+             "for a reply in another language.",
              "locale", ("en", "fr", "ar", "ary")),
             ("link_workspace", "Offer a link to a workspace page.", "page", workspace_pages),
         ):
@@ -166,7 +199,8 @@ async def select_gemini_tools(
         async with httpx.AsyncClient(timeout=settings.ai_request_timeout_seconds) as client:
             call = ProviderCall("gemini", model)
             provider_calls.append(call)
-            response = await client.post(
+            response = await _send_gemini(
+                client,
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{quote(model, safe='')}:generateContent",
                 headers={"x-goog-api-key": api_key},
@@ -203,6 +237,7 @@ async def select_gemini_tools(
                 if (
                     name == "set_reply_language" and set(args) == {"locale"}
                     and locale_arg in ("en", "fr", "ar", "ary")
+                    and _LANGUAGE_NAME.search(question)
                 ):
                     reply_locale = cast(AILocale, locale_arg)
                 if (
@@ -220,7 +255,7 @@ async def select_gemini_tools(
                 selected.append(name)
         call.finished = True
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
-        logger.warning("ai_gateway_tool_selection_failed", extra={"error_type": type(exc).__name__})
+        logger.warning("ai_gateway_tool_selection_failed", extra=_error_context(exc))
         return None
 
     return GeminiToolSelection(
@@ -658,7 +693,8 @@ async def synthesize_via_gateway(
                 call = ProviderCall("gemini", selected_model)
                 if provider_calls is not None:
                     provider_calls.append(call)
-                resp = await client.post(
+                resp = await _send_gemini(
+                    client,
                     endpoint,
                     headers={
                         "x-goog-api-key": api_key,
@@ -704,7 +740,7 @@ async def synthesize_via_gateway(
         ) as exc:
             logger.warning(
                 "ai_gateway_provider_fallback",
-                extra={"provider": "gemini", "error_type": type(exc).__name__},
+                extra={"provider": "gemini", **_error_context(exc)},
             )
 
     if provider == "openai_compatible" and settings.ai_gateway_base_url:
@@ -837,8 +873,8 @@ async def stream_via_gateway(
             )
             if provider_calls is not None:
                 provider_calls.append(call)
-            response = await stack.enter_async_context(client.stream(
-                "POST",
+            response = await _send_gemini(
+                client,
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{quote(model, safe='')}:streamGenerateContent",
                 params={"alt": "sse"},
@@ -851,7 +887,9 @@ async def stream_via_gateway(
                     "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
                     "generationConfig": {"candidateCount": 1, "maxOutputTokens": 2048},
                 },
-            ))
+                stream=True,
+            )
+            stack.push_async_callback(response.aclose)
             response.raise_for_status()
             async for frame in _gemini_frames(response):
                 call.observe(frame.get("usageMetadata"))
@@ -875,7 +913,7 @@ async def stream_via_gateway(
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
         logger.warning(
             "ai_gateway_gemini_stream_failed",
-            extra={"error_type": type(exc).__name__, "partial_reply": bool(deltas)},
+            extra={**_error_context(exc), "partial_reply": bool(deltas)},
         )
         if deltas:
             raise AppError(

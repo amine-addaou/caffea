@@ -162,7 +162,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_input_usd_per_million: Decimal = Field(default=Decimal("0.30"), ge=0)
     gemini_output_usd_per_million: Decimal = Field(default=Decimal("2.50"), ge=0)
-    ai_request_timeout_seconds: float = Field(default=12.0, ge=1.0, le=60.0)
+    ai_request_timeout_seconds: float = Field(default=20.0, ge=1.0, le=60.0)
 
     # 24/7 Scheduled Automation Runner Secret (Vercel Schedules / QStash Authorization: Bearer)
     cron_secret: SecretStr | None = None
