@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: Literal["json", "text"] = "json"
 
+    # Error monitoring stays off while this is empty.
+    sentry_dsn: SecretStr = Field(default=SecretStr(""))
+
     # Database URLs (runtime MUST use non-superuser app_runtime role with NOBYPASSRLS)
     database_url: str = "postgresql+asyncpg://app_runtime:CHANGE_ME_APP_RUNTIME_PASSWORD@127.0.0.1:5432/ai_cafe_intelligence"
     app_runtime_database_url: str | None = None

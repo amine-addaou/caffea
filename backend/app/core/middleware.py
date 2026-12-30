@@ -28,6 +28,7 @@ class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
         incoming_id = request.headers.get("X-Request-ID", "").strip()
         req_id = incoming_id[:64] if incoming_id and incoming_id.isascii() else str(uuid.uuid4())
         token = request_id_ctx.set(req_id)
+        request.state.request_id = req_id
 
         try:
             content_length = request.headers.get("content-length")
