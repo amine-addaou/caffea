@@ -53,7 +53,9 @@ _LANGUAGE_NAME = re.compile(
 )
 _QUALITATIVE_ONLY = (
     "Provide short qualitative guidance only. The application displays verified figures "
-    "separately. Do not write amounts, counts, dates, or percentages, even in words."
+    "separately. Do not write amounts, counts, dates, or percentages, even in words. "
+    "Use plain bullets (- ) instead of numbered lists (1., 2.) and avoid number words "
+    "such as one, two, deux, trois."
 )
 _NUMBER_WORD = re.compile(
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
@@ -132,6 +134,18 @@ def _error_context(exc: Exception) -> dict[str, Any]:
     context: dict[str, Any] = {"error_type": type(exc).__name__}
     if isinstance(exc, httpx.HTTPStatusError):
         context["status_code"] = exc.response.status_code
+    elif isinstance(exc, ValueError):
+        msg = str(exc)
+        if "figures" in msg or "number" in msg:
+            context["error_reason"] = "unverified_figures"
+        elif "Incomplete Gemini stream" in msg or isinstance(exc, json.JSONDecodeError):
+            context["error_reason"] = "incomplete_stream"
+        elif "Invalid Gemini stream" in msg:
+            context["error_reason"] = "invalid_stream_event"
+        elif "finish" in msg:
+            context["error_reason"] = "unexpected_finish_reason"
+        elif "complete reply" in msg:
+            context["error_reason"] = "incomplete_reply"
     return context
 
 
@@ -830,7 +844,13 @@ async def _gemini_frames(response: httpx.Response) -> AsyncIterator[dict[str, An
             yield frame
             data.clear()
     if data:
-        raise ValueError("Incomplete Gemini stream event")
+        try:
+            frame = json.loads("\n".join(data))
+        except json.JSONDecodeError as exc:
+            raise ValueError("Incomplete Gemini stream event") from exc
+        if not isinstance(frame, dict) or "error" in frame:
+            raise ValueError("Invalid Gemini stream event")
+        yield frame
 
 
 async def stream_via_gateway(
