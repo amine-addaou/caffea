@@ -128,6 +128,7 @@ async def _send_gemini(
 
 
 def _error_context(exc: Exception) -> dict[str, Any]:
+    """Safe details for the log formatter, which prints only the "context" field."""
     context: dict[str, Any] = {"error_type": type(exc).__name__}
     if isinstance(exc, httpx.HTTPStatusError):
         context["status_code"] = exc.response.status_code
@@ -255,7 +256,9 @@ async def select_gemini_tools(
                 selected.append(name)
         call.finished = True
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
-        logger.warning("ai_gateway_tool_selection_failed", extra=_error_context(exc))
+        logger.warning(
+            "ai_gateway_tool_selection_failed", extra={"context": _error_context(exc)}
+        )
         return None
 
     return GeminiToolSelection(
@@ -740,7 +743,7 @@ async def synthesize_via_gateway(
         ) as exc:
             logger.warning(
                 "ai_gateway_provider_fallback",
-                extra={"provider": "gemini", **_error_context(exc)},
+                extra={"context": {"provider": "gemini", **_error_context(exc)}},
             )
 
     if provider == "openai_compatible" and settings.ai_gateway_base_url:
@@ -799,7 +802,7 @@ async def synthesize_via_gateway(
         ) as exc:
             logger.warning(
                 "ai_gateway_provider_fallback",
-                extra={"provider": provider, "error_type": type(exc).__name__},
+                extra={"context": {"provider": provider, **_error_context(exc)}},
             )
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -913,7 +916,7 @@ async def stream_via_gateway(
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
         logger.warning(
             "ai_gateway_gemini_stream_failed",
-            extra={**_error_context(exc), "partial_reply": bool(deltas)},
+            extra={"context": {**_error_context(exc), "partial_reply": bool(deltas)}},
         )
         if deltas:
             raise AppError(

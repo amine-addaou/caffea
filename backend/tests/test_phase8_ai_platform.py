@@ -35,6 +35,7 @@ from app.ai.provider_usage import ProviderCall
 from app.api.dependencies import AuthPrincipal
 from app.api.v1.ai import stream_ai_assistant
 from app.core.config import Settings, get_settings
+from app.core.logging import JsonFormatter
 from app.database.session import tenant_scoped_session
 from app.main import create_app
 from app.models.ai import AIConversation, AIRequestReservation, AIUsageLedger
@@ -108,7 +109,8 @@ def _planner_reply(name: str, args: dict[str, str]) -> Response:
     [([503, 200], 2, True), ([503, 503], 2, False), ([429, 200], 1, False)],
 )
 async def test_gemini_planner_retries_temporary_errors_once(
-    monkeypatch: pytest.MonkeyPatch, statuses: list[int], calls_made: int, succeeds: bool,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    statuses: list[int], calls_made: int, succeeds: bool,
 ) -> None:
     calls: list[Request] = []
 
@@ -131,6 +133,11 @@ async def test_gemini_planner_retries_temporary_errors_once(
     )
     assert len(calls) == calls_made
     assert (selection is not None and selection.names == ("get_low_stock_items",)) is succeeds
+    logged = [json.loads(JsonFormatter().format(record)) for record in caplog.records
+              if record.name == "app.ai.gateway"]
+    assert [entry["context"]["status_code"] for entry in logged] == (
+        [] if succeeds else [statuses[-1] if calls_made == 2 else statuses[0]]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1122,7 +1129,8 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
             headers=auth,
         )
         assert "144.00" in local_finance.text
-        assert len(captured) == 5
+        # Four earlier calls, plus the unavailable one and its single retry.
+        assert len(captured) == 6
 
         before_plan = (await mgr_a.get("/api/v1/ai/usage")).json()
         combined = await mgr_a.post(
