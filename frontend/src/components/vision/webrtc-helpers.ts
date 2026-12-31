@@ -15,8 +15,8 @@ export const FREE_STUN_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
-const TARGET_MAX_BITRATE_BPS = 3_000_000;
-const TARGET_MAX_BITRATE_KBPS = 3000;
+const TARGET_MAX_BITRATE_BPS = 4_500_000;
+const TARGET_MAX_BITRATE_KBPS = 4500;
 
 /**
  * Hint Chrome/Safari WebRTC SDP to start in high definition (1.5 -> 3.0 Mbps)
@@ -50,7 +50,7 @@ function boostVideoSdpBitrate(sdp: string, maxKbps = TARGET_MAX_BITRATE_KBPS): s
       const hasStart = line.includes("x-google-start-bitrate");
       if (!hasStart) {
         out.push(
-          `${line};x-google-min-bitrate=900;x-google-start-bitrate=1800;x-google-max-bitrate=${maxKbps}`
+          `${line};x-google-min-bitrate=1500;x-google-start-bitrate=2800;x-google-max-bitrate=${maxKbps}`
         );
         continue;
       }

@@ -2932,6 +2932,7 @@ export interface VisionHdSceneSummaryData {
 export interface VisionHdFrameAnalyzePayload {
   masked_frame_jpeg_b64: string;
   auto_ingest?: boolean;
+  deep_scan?: boolean;
   previous_occupancy?: number | null;
   previous_drinks_on_counter?: number | null;
 }

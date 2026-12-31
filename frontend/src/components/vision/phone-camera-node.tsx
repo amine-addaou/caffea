@@ -379,6 +379,7 @@ export function PhoneCameraNode() {
         const res = await analyzePhoneCameraFrameHd(edgeToken, {
           masked_frame_jpeg_b64: captured.jpegBase64,
           auto_ingest: true,
+          deep_scan: forceScan,
           previous_occupancy: c.committed,
           previous_drinks_on_counter: c.prevDrinksOnCounter,
         });

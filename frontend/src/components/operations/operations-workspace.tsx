@@ -54,6 +54,7 @@ import {
   fetchQrCodes,
   fetchReservations,
   fetchTables,
+  fetchVisionLiveOperations,
   importPosOrdersCsv,
   importProductsCsv,
   sendTestPosTicket,
@@ -75,6 +76,7 @@ import {
   type ReservationData,
   type TableData,
   type TableStatus,
+  type VisionLiveOperationsData,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -150,6 +152,7 @@ export function OperationsWorkspace() {
   const [qrCodes, setQrCodes] = React.useState<QRCodeData[]>([]);
   const [orders, setOrders] = React.useState<OrderData[]>([]);
   const [reservations, setReservations] = React.useState<ReservationData[]>([]);
+  const [visionLive, setVisionLive] = React.useState<VisionLiveOperationsData | null>(null);
   const [posStatus, setPosStatus] = React.useState<PosConnectorStatusData | null>(null);
   const [posProvider, setPosProvider] = React.useState<PosProviderKey>("loyverse");
   const [posAutoDeduct, setPosAutoDeduct] = React.useState(true);
@@ -198,22 +201,35 @@ export function OperationsWorkspace() {
         if (!me.active_organization_id) return;
 
         const perms = new Set(me.permissions);
-        const [orgData, brList, catList, prodList, tblList, qrList, ordList, resList, posRes] =
-          await Promise.all([
-            fetchCurrentOrganization(controller.signal),
-            perms.has("branches.read") ? fetchBranches(controller.signal) : Promise.resolve([]),
-            perms.has("products.read") ? fetchCategories(controller.signal) : Promise.resolve([]),
-            perms.has("products.read") ? fetchProducts(controller.signal) : Promise.resolve([]),
-            perms.has("tables.manage") ? fetchTables(controller.signal) : Promise.resolve([]),
-            perms.has("menus.manage") ? fetchQrCodes(controller.signal) : Promise.resolve([]),
-            perms.has("orders.read") ? fetchOrders(controller.signal) : Promise.resolve([]),
-            perms.has("reservations.manage")
-              ? fetchReservations(controller.signal)
-              : Promise.resolve([]),
-            perms.has("orders.manage")
-              ? fetchPosConnectorStatus(controller.signal).catch(() => null)
-              : Promise.resolve(null),
-          ]);
+        const [
+          orgData,
+          brList,
+          catList,
+          prodList,
+          tblList,
+          qrList,
+          ordList,
+          resList,
+          posRes,
+          visOps,
+        ] = await Promise.all([
+          fetchCurrentOrganization(controller.signal),
+          perms.has("branches.read") ? fetchBranches(controller.signal) : Promise.resolve([]),
+          perms.has("products.read") ? fetchCategories(controller.signal) : Promise.resolve([]),
+          perms.has("products.read") ? fetchProducts(controller.signal) : Promise.resolve([]),
+          perms.has("tables.manage") ? fetchTables(controller.signal) : Promise.resolve([]),
+          perms.has("menus.manage") ? fetchQrCodes(controller.signal) : Promise.resolve([]),
+          perms.has("orders.read") ? fetchOrders(controller.signal) : Promise.resolve([]),
+          perms.has("reservations.manage")
+            ? fetchReservations(controller.signal)
+            : Promise.resolve([]),
+          perms.has("orders.manage")
+            ? fetchPosConnectorStatus(controller.signal).catch(() => null)
+            : Promise.resolve(null),
+          perms.has("vision.manage")
+            ? fetchVisionLiveOperations(undefined, controller.signal).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (!active) return;
         setOrg(orgData);
         setBranches(brList);
@@ -223,6 +239,7 @@ export function OperationsWorkspace() {
         setQrCodes(qrList);
         setOrders(ordList);
         setReservations(resList);
+        if (visOps) setVisionLive(visOps);
         if (posRes) {
           setPosStatus(posRes);
           setPosProvider(posRes.provider);
@@ -239,6 +256,24 @@ export function OperationsWorkspace() {
       controller.abort();
     };
   }, [refreshTick]);
+
+  // Silent real-time camera fusion sync every 8s so Tables & Orders stay live
+  React.useEffect(() => {
+    if (!authMe?.permissions.includes("vision.manage")) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void fetchVisionLiveOperations()
+        .then((v) => {
+          if (!cancelled) setVisionLive(v);
+        })
+        .catch(() => undefined);
+    }, 8000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authMe]);
 
   const primaryBranchId = branches[0]?.id ?? "";
   const canImportPosSales = authMe?.permissions.includes("orders.create")
@@ -571,6 +606,30 @@ export function OperationsWorkspace() {
             {/* TAB 2: LIVE ORDERS QUEUE */}
             {tab === "orders" ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {visionLive ? (
+                  <Card className="md:col-span-2 border-brass/35 bg-card/85">
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
+                      <div className="flex items-center gap-2 font-semibold text-foreground">
+                        <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
+                        <span>Suivi Caméra IA · Comptoir & Commandes en direct</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="brass">
+                          Comptoir : {visionLive.live_camera_fusion.clients_at_counter_now} client(s)
+                        </Badge>
+                        <Badge variant="sage">
+                          Commandes prêtes : {visionLive.live_camera_fusion.drinks_on_counter_now}
+                        </Badge>
+                        <Badge variant="outline">
+                          Boissons salle : {visionLive.live_camera_fusion.drinks_in_room_now}
+                        </Badge>
+                        <Badge variant="outline">
+                          Employés poste : {visionLive.live_camera_fusion.staff_at_counter_now}
+                        </Badge>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
                 {canImportPosSales ? (
                   <div className="md:col-span-2">
                     <PosSalesImport branches={branches} onImported={triggerRefresh} />
@@ -656,6 +715,42 @@ export function OperationsWorkspace() {
             {/* TAB 3: INTERACTIVE TABLE FLOOR PLAN & QR CODES */}
             {tab === "tablesQr" ? (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {visionLive ? (
+                  <Card className="lg:col-span-12 border-brass/35 bg-card/85">
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
+                      <div className="flex items-center gap-2 font-semibold text-foreground">
+                        <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
+                        <span>Suivi Caméra IA · Salle & Tables en direct</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="sage">
+                          Clients salle : {visionLive.live_camera_fusion.clients_in_room_now}
+                        </Badge>
+                        <Badge variant="brass">
+                          Tables occupées (IA) : {visionLive.live_camera_fusion.tables_occupied_vision_now}
+                        </Badge>
+                        <Badge
+                          variant={
+                            visionLive.live_camera_fusion.tables_waiting_service_now > 0
+                              ? "terracotta"
+                              : "outline"
+                          }
+                        >
+                          À servir : {visionLive.live_camera_fusion.tables_waiting_service_now}
+                        </Badge>
+                        <Badge
+                          variant={
+                            visionLive.live_camera_fusion.tables_needing_cleanup_now > 0
+                              ? "brass"
+                              : "outline"
+                          }
+                        >
+                          À débarrasser : {visionLive.live_camera_fusion.tables_needing_cleanup_now}
+                        </Badge>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
                 <div className="lg:col-span-5 space-y-4">
                   <Card>
                     <CardHeader>

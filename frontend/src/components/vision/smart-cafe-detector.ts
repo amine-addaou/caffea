@@ -275,14 +275,31 @@ function drawHdMaskedMaster(
   source: HTMLVideoElement | HTMLImageElement,
   workspace: MultiScaleWorkspace,
   maskPolys: number[][][],
-  maxDim = MAX_HD_DIM
+  maxDim = MAX_HD_DIM,
+  coverAspect?: number
 ): { hdW: number; hdH: number; srcW: number; srcH: number } | null {
   const { w: srcW, h: srcH } = getSourceDims(source);
   if (srcW < 16 || srcH < 16) return null;
 
-  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-  const hdW = Math.max(32, Math.round(srcW * scale));
-  const hdH = Math.max(32, Math.round(srcH * scale));
+  // Compute exact center-cover crop matching CSS `object-cover` when coverAspect is set (e.g. 16/9)
+  let cropX = 0;
+  let cropY = 0;
+  let cropW = srcW;
+  let cropH = srcH;
+  if (coverAspect && coverAspect > 0) {
+    const srcAspect = srcW / srcH;
+    if (srcAspect > coverAspect + 0.01) {
+      cropW = srcH * coverAspect;
+      cropX = (srcW - cropW) / 2;
+    } else if (srcAspect < coverAspect - 0.01) {
+      cropH = srcW / coverAspect;
+      cropY = (srcH - cropH) / 2;
+    }
+  }
+
+  const outAspect = cropW / cropH;
+  const hdW = outAspect >= 1 ? Math.min(maxDim, Math.max(640, Math.round(cropW))) : Math.round(Math.min(maxDim, Math.max(640, Math.round(cropH))) * outAspect);
+  const hdH = Math.max(32, Math.round(hdW / outAspect));
 
   if (workspace.hdCanvas.width !== hdW || workspace.hdCanvas.height !== hdH) {
     workspace.hdCanvas.width = hdW;
@@ -293,13 +310,14 @@ function drawHdMaskedMaster(
   if (!hdCtx) return null;
   hdCtx.imageSmoothingEnabled = true;
   hdCtx.imageSmoothingQuality = "high";
-  hdCtx.drawImage(source, 0, 0, hdW, hdH);
+  hdCtx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, hdW, hdH);
   paintPrivacyMasks(hdCtx, hdW, hdH, maskPolys);
   return { hdW, hdH, srcW, srcH };
 }
 
 /**
- * Capture a crisp aspect-preserving HD masked JPEG in RAM (Law 09-08 compliant)
+ * Capture a crisp HD masked JPEG in RAM (Law 09-08 compliant) matching the exact
+ * rendered viewport (`coverAspect = 16/9` for edge-to-edge full-rectangle mode)
  * plus compute a lightweight visual change score vs previous captured frame.
  */
 export function captureMaskedHdFrameJpeg(
@@ -307,14 +325,15 @@ export function captureMaskedHdFrameJpeg(
   workspace: MultiScaleWorkspace,
   maskPolys: number[][][],
   maxDim = MAX_HD_DIM,
-  quality = 0.84
+  quality = 0.86,
+  coverAspect?: number
 ): {
   jpegBase64: string;
   width: number;
   height: number;
   sceneDeltaScore: number;
 } | null {
-  const drawn = drawHdMaskedMaster(source, workspace, maskPolys, maxDim);
+  const drawn = drawHdMaskedMaster(source, workspace, maskPolys, maxDim, coverAspect);
   if (!drawn) return null;
 
   // Lightweight 24×14 visual delta score (0..1) to avoid redundant API calls on frozen scenes
@@ -513,9 +532,10 @@ export async function runMultiScaleCafeInference(
   source: HTMLVideoElement | HTMLImageElement,
   model: CocoSsdModelLike,
   workspace: MultiScaleWorkspace,
-  polys: CafeZonePolygons
+  polys: CafeZonePolygons,
+  coverAspect?: number
 ): Promise<SmartCafeDetectionResult> {
-  const drawn = drawHdMaskedMaster(source, workspace, polys.maskPolys, MAX_HD_DIM);
+  const drawn = drawHdMaskedMaster(source, workspace, polys.maskPolys, MAX_HD_DIM, coverAspect);
   const lbCtx = workspace.letterboxCanvas.getContext("2d", { willReadFrequently: true });
   const tileCtx = workspace.tileCanvas.getContext("2d", { willReadFrequently: true });
   if (!drawn || !lbCtx || !tileCtx) {

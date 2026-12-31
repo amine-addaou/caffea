@@ -45,6 +45,7 @@ import {
   fetchEquipmentReminders,
   fetchMaintenanceRecords,
   fetchShiftHandovers,
+  fetchVisionLiveOperations,
   fetchWorkforceShifts,
   fetchWorkforceTasks,
   getMaintenanceAttachmentUrl,
@@ -58,6 +59,7 @@ import {
   type EquipmentRemindersData,
   type MaintenanceRecordData,
   type ShiftHandoverData,
+  type VisionLiveOperationsData,
   type WorkforceShiftData,
   type WorkforceTaskData,
 } from "@/lib/api";
@@ -85,6 +87,7 @@ export function WorkforceEquipmentWorkspace({
   const [selectedEquipmentId, setSelectedEquipmentId] = React.useState("");
   const [maintenanceLogs, setMaintenanceLogs] = React.useState<MaintenanceRecordData[]>([]);
   const [reminders, setReminders] = React.useState<EquipmentRemindersData | null>(null);
+  const [visionLive, setVisionLive] = React.useState<VisionLiveOperationsData | null>(null);
 
   const [loading, setLoading] = React.useState(true);
   const [banner, setBanner] = React.useState<string | null>(null);
@@ -145,8 +148,9 @@ export function WorkforceEquipmentWorkspace({
         const canWf = me.permissions.includes("workforce.manage");
         const canEq = me.permissions.includes("equipment.manage");
         const canEmp = me.permissions.includes("employees.read");
+        const canVis = me.permissions.includes("vision.manage");
 
-        const [brList, shList, tkList, hoList, empList, attList, eqList, remData] =
+        const [brList, shList, tkList, hoList, empList, attList, eqList, remData, visOps] =
           await Promise.all([
             fetchBranches(controller.signal),
             fetchWorkforceShifts(controller.signal),
@@ -156,6 +160,9 @@ export function WorkforceEquipmentWorkspace({
             canWf ? fetchAttendanceRecords(controller.signal) : Promise.resolve([]),
             canEq ? fetchEquipmentAssets(controller.signal) : Promise.resolve([]),
             canEq ? fetchEquipmentReminders(controller.signal) : Promise.resolve(null),
+            canVis
+              ? fetchVisionLiveOperations(undefined, controller.signal).catch(() => null)
+              : Promise.resolve(null),
           ]);
         if (!active) return;
         setBranches(brList);
@@ -166,6 +173,7 @@ export function WorkforceEquipmentWorkspace({
         setAttendance(attList);
         setEquipment(eqList);
         setReminders(remData);
+        if (visOps) setVisionLive(visOps);
 
         const firstBr = brList[0];
         if (firstBr) setBranchId((prev) => prev || firstBr.id);
@@ -191,6 +199,24 @@ export function WorkforceEquipmentWorkspace({
       controller.abort();
     };
   }, [refreshTick]);
+
+  // Silent real-time camera staff presence sync every 10s
+  React.useEffect(() => {
+    if (!authMe?.permissions.includes("vision.manage")) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void fetchVisionLiveOperations()
+        .then((v) => {
+          if (!cancelled) setVisionLive(v);
+        })
+        .catch(() => undefined);
+    }, 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authMe]);
 
   React.useEffect(() => {
     if (!selectedEquipmentId) return;
@@ -523,6 +549,31 @@ export function WorkforceEquipmentWorkspace({
             {/* TAB 1: SHIFTS & ATTENDANCE */}
             {tab === "shifts" && (
               <div className="grid gap-6 lg:grid-cols-3">
+                {visionLive ? (
+                  <Card className="lg:col-span-3 border-brass/35 bg-card/85">
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
+                      <div className="flex items-center gap-2 font-semibold text-foreground">
+                        <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
+                        <span>Présence Équipe · Synchronisation Caméra IA en direct</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="sage">
+                          Employés au poste (IA) :{" "}
+                          {visionLive.live_camera_fusion.staff_at_counter_now}
+                        </Badge>
+                        <Badge variant="outline">
+                          À l&apos;heure : {visionLive.staff_on_time_count}
+                        </Badge>
+                        <Badge variant={visionLive.staff_late_count > 0 ? "terracotta" : "outline"}>
+                          En retard : {visionLive.staff_late_count}
+                        </Badge>
+                        <Badge variant="brass">
+                          Charge salle : {visionLive.live_camera_fusion.clients_in_room_now} client(s)
+                        </Badge>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
                 <div className="space-y-6 lg:col-span-2">
                   <Card>
                     <CardHeader>

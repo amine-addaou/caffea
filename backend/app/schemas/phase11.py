@@ -606,6 +606,7 @@ class VisionHdFrameAnalyzeRequest(BaseModel):
 
     masked_frame_jpeg_b64: str = Field(min_length=100, max_length=1_200_000)
     auto_ingest: bool = True
+    deep_scan: bool = False
     previous_occupancy: int | None = Field(default=None, ge=0, le=500)
     previous_drinks_on_counter: int | None = Field(default=None, ge=0, le=200)
 
