@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Clock,
   ExternalLink,
+  MessageCircle,
   Plus,
   Wrench,
 } from "lucide-react";
@@ -37,6 +38,7 @@ import {
   createShiftHandover,
   createWorkforceShift,
   createWorkforceTask,
+  dispatchVisionDelayAlert,
   fetchAttendanceRecords,
   fetchAuthMe,
   fetchBranches,
@@ -91,6 +93,7 @@ export function WorkforceEquipmentWorkspace({
 
   const [loading, setLoading] = React.useState(true);
   const [banner, setBanner] = React.useState<string | null>(null);
+  const [alertWhatsappUrl, setAlertWhatsappUrl] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [refreshTick, setRefreshTick] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
@@ -296,6 +299,38 @@ export function WorkforceEquipmentWorkspace({
     }
   };
 
+  const handleAlertStaffLate = async (
+    employeeName: string,
+    roleName: string,
+    scheduledStart: string,
+    lateMinutes: number,
+    isNotClockedIn: boolean
+  ) => {
+    setError(null);
+    setBanner(null);
+    setAlertWhatsappUrl(null);
+    try {
+      const emp = employees.find(
+        (e) => e.full_name.trim().toLowerCase() === employeeName.trim().toLowerCase()
+      );
+      const res = await dispatchVisionDelayAlert({
+        table_number: `Équipe (${roleName})`,
+        wait_minutes: Math.max(1, lateMinutes),
+        server_name: employeeName,
+        server_phone: emp?.phone_number ?? null,
+        custom_note: isNotClockedIn
+          ? `Shift prévu à ${scheduledStart} : ${employeeName} n'a pas encore pointé (+${lateMinutes} min).`
+          : `Shift prévu à ${scheduledStart} : ${employeeName} est arrivé avec ${lateMinutes} min de retard.`,
+      });
+      setAlertWhatsappUrl(res.whatsapp_url);
+      setBanner(res.alert_message_fr);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.detail : "Impossible d'envoyer l'alerte au responsable."
+      );
+    }
+  };
+
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -455,9 +490,22 @@ export function WorkforceEquipmentWorkspace({
         <p className="max-w-3xl text-sm text-muted-foreground">{t("subtitle")}</p>
 
         {banner && (
-          <div className="flex items-center gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-sage" aria-hidden="true" />
-            <span>{banner}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-sage" aria-hidden="true" />
+              <span>{banner}</span>
+            </div>
+            {alertWhatsappUrl ? (
+              <a
+                href={alertWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "primary", size: "sm" })}
+              >
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Envoyer sur WhatsApp</span>
+              </a>
+            ) : null}
           </div>
         )}
         {error && (
@@ -574,6 +622,89 @@ export function WorkforceEquipmentWorkspace({
                     </CardContent>
                   </Card>
                 ) : null}
+                {visionLive && visionLive.staff_punctuality_live.length > 0 ? (
+                  <Card className="lg:col-span-3 border-border/80">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <Clock className="h-4 w-4 text-brass" aria-hidden="true" />
+                        <span>
+                          Ponctualité &amp; Arrivées du jour ({visionLive.staff_punctuality_live.length})
+                        </span>
+                      </CardTitle>
+                      <CardDescription>
+                        Suivi automatique des heures d&apos;arrivée et de départ face aux shifts
+                        prévus — alertez le responsable ou le serveur en 1 clic en cas de retard.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-2.5 sm:grid-cols-2">
+                      {visionLive.staff_punctuality_live.map((st) => {
+                        const isLate =
+                          st.punctuality_status === "late" ||
+                          st.punctuality_status === "not_clocked_in";
+                        return (
+                          <div
+                            key={st.shift_id}
+                            className={cn(
+                              "flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs",
+                              isLate
+                                ? "border-terracotta/55 bg-terracotta/8"
+                                : "border-border bg-background/80"
+                            )}
+                          >
+                            <div className="space-y-0.5">
+                              <p className="font-semibold text-foreground">
+                                {st.employee_name} · {st.role_label}
+                              </p>
+                              <p className="font-mono text-muted-foreground">
+                                Prévu : {st.scheduled_start}–{st.scheduled_end}
+                                {st.clock_in_at
+                                  ? ` · Arrivée : ${new Date(st.clock_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                  : " · Non pointé"}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant={
+                                  st.punctuality_status === "on_time"
+                                    ? "sage"
+                                    : st.punctuality_status === "upcoming"
+                                      ? "outline"
+                                      : "terracotta"
+                                }
+                              >
+                                {st.punctuality_status === "on_time"
+                                  ? "À l'heure"
+                                  : st.punctuality_status === "late"
+                                    ? `Retard +${st.late_minutes} min`
+                                    : st.punctuality_status === "not_clocked_in"
+                                      ? `Non pointé (+${st.late_minutes} min)`
+                                      : "À venir"}
+                              </Badge>
+                              {isLate ? (
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  onClick={() =>
+                                    void handleAlertStaffLate(
+                                      st.employee_name,
+                                      st.role_label,
+                                      st.scheduled_start,
+                                      st.late_minutes,
+                                      st.punctuality_status === "not_clocked_in"
+                                    )
+                                  }
+                                >
+                                  <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Alerter</span>
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                ) : null}
                 <div className="space-y-6 lg:col-span-2">
                   <Card>
                     <CardHeader>
@@ -627,9 +758,12 @@ export function WorkforceEquipmentWorkspace({
                             <div>
                               <p className="font-medium">{empName(a.employee_profile_id)}</p>
                               <p className="font-mono text-xs text-muted-foreground">
-                                In: {a.clock_in_at.slice(0, 16).replace("T", " ")}
+                                Arrivée : {a.clock_in_at.slice(0, 16).replace("T", " ")}
+                                {a.clock_out_at
+                                  ? ` · Départ : ${a.clock_out_at.slice(0, 16).replace("T", " ")}`
+                                  : " · En poste"}
                                 {a.worked_minutes !== null
-                                  ? ` · Worked: ${a.worked_minutes} min`
+                                  ? ` · Durée : ${a.worked_minutes} min`
                                   : ""}
                               </p>
                             </div>

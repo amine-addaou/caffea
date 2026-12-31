@@ -29,7 +29,12 @@ import {
   Trash2,
   Users,
   Video,
+  Wand2,
 } from "lucide-react";
+import {
+  CafeFloorplanMap,
+  type FloorplanTableNode,
+} from "@/components/operations/cafe-floorplan-map";
 import {
   buildZeroDockerBridgeLauncher,
   CameraQrConnectModal,
@@ -66,22 +71,27 @@ import {
   dispatchVisionDelayAlert,
   fetchAuthMe,
   fetchBranches,
+  fetchTables,
   fetchVisionBridges,
   fetchVisionCameras,
   fetchVisionEvents,
   fetchVisionLiveOperations,
   fetchVisionOverview,
   fetchVisionReviews,
+  generateAiCafeFloorplan,
   reconcileVisionAiCalibration,
   registerVisionCamera,
   revokeVisionBridge,
   rotateCameraEdgeToken,
+  updateTableStatus,
   updateVisionCamera,
   type AuthMeResponse,
   type BranchData,
   type BridgePairingData,
   type CameraAiCalibrateData,
+  type CameraAiFloorplanData,
   type CameraDeviceData,
+  type TableData,
   type VisionAlertReviewData,
   type VisionEventData,
   type VisionLiveOperationsData,
@@ -210,6 +220,11 @@ export function VisionWorkspace() {
   const [calibrationByCam, setCalibrationByCam] = React.useState<
     Record<string, CameraAiCalibrateData>
   >({});
+  const [floorplanByCam, setFloorplanByCam] = React.useState<
+    Record<string, CameraAiFloorplanData>
+  >({});
+  const [floorplanCamId, setFloorplanCamId] = React.useState<string | null>(null);
+  const [tablesMeta, setTablesMeta] = React.useState<TableData[]>([]);
   const [alertingKey, setAlertingKey] = React.useState<string | null>(null);
   const [reconcilingAi, setReconcilingAi] = React.useState(false);
   const [issuedToken, setIssuedToken] = React.useState<{
@@ -334,15 +349,19 @@ export function VisionWorkspace() {
           setLoading(false);
           return;
         }
-        const [branchList, ov, opsData, camList, bridgeList, evList, revList] = await Promise.all([
-          fetchBranches(controller.signal),
-          fetchVisionOverview(undefined, controller.signal, statsSince),
-          fetchVisionLiveOperations(undefined, controller.signal).catch(() => null),
-          fetchVisionCameras(controller.signal),
-          fetchVisionBridges(controller.signal).catch(() => [] as BridgePairingData[]),
-          fetchVisionEvents({ limit: 80, since: statsSince }, controller.signal),
-          fetchVisionReviews(controller.signal),
-        ]);
+        const [branchList, ov, opsData, camList, bridgeList, evList, revList, tblList] =
+          await Promise.all([
+            fetchBranches(controller.signal),
+            fetchVisionOverview(undefined, controller.signal, statsSince),
+            fetchVisionLiveOperations(undefined, controller.signal).catch(() => null),
+            fetchVisionCameras(controller.signal),
+            fetchVisionBridges(controller.signal).catch(() => [] as BridgePairingData[]),
+            fetchVisionEvents({ limit: 80, since: statsSince }, controller.signal),
+            fetchVisionReviews(controller.signal),
+            me.permissions.includes("tables.manage")
+              ? fetchTables(controller.signal).catch(() => [] as TableData[])
+              : Promise.resolve([] as TableData[]),
+          ]);
         if (!active) return;
         setBranches(branchList);
         setOverview(ov);
@@ -351,6 +370,7 @@ export function VisionWorkspace() {
         setBridges(bridgeList);
         setEvents(evList);
         setReviews(revList);
+        setTablesMeta(tblList);
         if (camList.length === 0) {
           setShowAddForm(true);
         }
@@ -540,6 +560,65 @@ export function VisionWorkspace() {
     }
   };
 
+  const handleAiFloorplanPhotoForCam = async (camera: CameraDeviceData, file: File) => {
+    setError(null);
+    setNotice(null);
+    setFloorplanCamId(camera.id);
+    try {
+      const b64 = await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const maxW = 1280;
+            const scale = img.width > maxW ? maxW / img.width : 1;
+            const w = Math.max(320, Math.round(img.width * scale));
+            const h = Math.max(240, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              URL.revokeObjectURL(objectUrl);
+              reject(new Error("Canvas indisponible."));
+              return;
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+            URL.revokeObjectURL(objectUrl);
+            resolve(dataUrl);
+          } catch (e) {
+            URL.revokeObjectURL(objectUrl);
+            reject(e);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Image illisible."));
+        };
+        img.src = objectUrl;
+      });
+      const res = await generateAiCafeFloorplan(camera.id, {
+        masked_frame_jpeg_b64: b64,
+        apply_to_cafe: true,
+        auto_create_qr: true,
+      });
+      setFloorplanByCam((prev) => ({ ...prev, [camera.id]: res }));
+      setNotice(
+        `Plan 2D IA généré depuis « ${camera.name} » : ${res.detected_tables.length} tables détectées, ${res.tables_created} créées, ${res.tables_updated} positionnées, ${res.qr_codes_created} QR Codes générés !`
+      );
+      refresh();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.detail
+          : "Impossible de cartographier automatiquement la salle par IA."
+      );
+    } finally {
+      setFloorplanCamId(null);
+    }
+  };
+
   const handleNotifyDelay = async (params: {
     key: string;
     tableNumber?: string | null;
@@ -547,6 +626,7 @@ export function VisionWorkspace() {
     waitMinutes: number;
     serverName?: string | null;
     serverPhone?: string | null;
+    customNote?: string | null;
   }) => {
     setError(null);
     setNotice(null);
@@ -558,6 +638,7 @@ export function VisionWorkspace() {
         wait_minutes: params.waitMinutes,
         server_name: params.serverName ?? undefined,
         server_phone: params.serverPhone ?? undefined,
+        custom_note: params.customNote ?? undefined,
       });
       setNotice(
         res.whatsapp_url
@@ -1536,6 +1617,19 @@ export function VisionWorkspace() {
                             </div>
                           ) : null}
 
+                          {floorplanByCam[cam.id] ? (
+                            <div className="rounded-xl border border-brass/45 bg-brass/10 p-3 text-xs space-y-1">
+                              <p className="font-semibold text-foreground">
+                                Plan 2D IA appliqué · {floorplanByCam[cam.id]!.detected_tables.length}{" "}
+                                tables détectées ({floorplanByCam[cam.id]!.tables_created} créées ·{" "}
+                                {floorplanByCam[cam.id]!.qr_codes_created} QR générés)
+                              </p>
+                              <p className="text-muted-foreground">
+                                {floorplanByCam[cam.id]!.layout_summary_fr}
+                              </p>
+                            </div>
+                          ) : null}
+
                           {!cam.cndp_review_acknowledged || !cam.public_signage_confirmed ? (
                             <div className="space-y-2 rounded-lg border border-brass/35 bg-brass/5 p-3">
                               <p className="text-xs font-medium text-foreground">
@@ -1633,6 +1727,28 @@ export function VisionWorkspace() {
                                   : t("calibrateAi")}
                               </span>
                             </Button>
+                            <label
+                              className={`${buttonVariants({ variant: "secondary", size: "sm" })} cursor-pointer ${
+                                floorplanCamId === cam.id ? "pointer-events-none opacity-60" : ""
+                              }`}
+                            >
+                              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {floorplanCamId === cam.id
+                                  ? "Cartographie IA..."
+                                  : "Plan 2D IA (Photo)"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleAiFloorplanPhotoForCam(cam, f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
                             <Button
                               size="sm"
                               variant="secondary"
@@ -1703,9 +1819,74 @@ export function VisionWorkspace() {
                   {!liveOps || liveOps.tables_live.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                       Aucune table configurée dans cet établissement. Ajoutez vos tables et codes QR
-                      dans l&apos;onglet Opérations.
+                      dans l&apos;onglet Opérations ou utilisez « Plan 2D IA (Photo) » sur une
+                      caméra.
                     </p>
                   ) : (
+                    <>
+                      <CafeFloorplanMap
+                        tables={liveOps.tables_live.map((lt): FloorplanTableNode => {
+                          const meta = tablesMeta.find((tm) => tm.id === lt.table_id);
+                          return {
+                            id: lt.table_id,
+                            tableNumber: lt.table_number,
+                            zone: lt.zone,
+                            capacity: lt.capacity,
+                            status: lt.status,
+                            posX: meta?.pos_x ?? 0,
+                            posY: meta?.pos_y ?? 0,
+                            qrCode: lt.qr_public_code ?? null,
+                            activeOrderNumber: lt.active_order_number ?? null,
+                            activeOrderStatus: lt.active_order_status ?? null,
+                            waitMinutes: lt.order_wait_minutes ?? null,
+                            deliveryDelayed: lt.delivery_delayed,
+                            assignedServerName: lt.assigned_server_name ?? null,
+                            assignedServerPhone: lt.assigned_server_phone ?? null,
+                            nextReservationName: lt.next_reservation_name ?? null,
+                            nextReservationAt: lt.next_reservation_at ?? null,
+                          };
+                        })}
+                        counterOrdersCount={liveOps.active_counter_orders_count}
+                        drinksOnCounterCount={liveOps.live_camera_fusion.drinks_on_counter_now}
+                        onStatusChange={
+                          authMe?.permissions.includes("tables.manage")
+                            ? (tableId, nextStatus) => {
+                                void updateTableStatus(tableId, nextStatus)
+                                  .then(() => {
+                                    setNotice("Statut de la table mis à jour.");
+                                    refresh();
+                                  })
+                                  .catch((err) =>
+                                    setError(
+                                      err instanceof ApiClientError
+                                        ? err.detail
+                                        : "Impossible de modifier la table."
+                                    )
+                                  );
+                              }
+                            : undefined
+                        }
+                        onOpenQr={(node) => {
+                          const match = liveOps.tables_live.find((x) => x.table_id === node.id);
+                          setTableQrModal({
+                            tableNumber: node.tableNumber,
+                            zone: node.zone,
+                            menuPath:
+                              match?.qr_menu_path ??
+                              `/fr/menu/${liveOps.organization_slug}?table=${encodeURIComponent(node.tableNumber)}`,
+                          });
+                        }}
+                        onAlertDelay={(node) =>
+                          void handleNotifyDelay({
+                            key: `map-${node.id}`,
+                            tableNumber: node.tableNumber,
+                            orderNumber: node.activeOrderNumber,
+                            waitMinutes: node.waitMinutes ?? 10,
+                            serverName: node.assignedServerName,
+                            serverPhone: node.assignedServerPhone,
+                          })
+                        }
+                      />
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {liveOps.tables_live.map((tbl) => (
                         <div
@@ -1843,6 +2024,7 @@ export function VisionWorkspace() {
                         </div>
                       ))}
                     </div>
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -2061,6 +2243,30 @@ export function VisionWorkspace() {
                                   ? `Non pointé (+${st.late_minutes} min)`
                                   : "À venir"}
                           </Badge>
+                          {st.punctuality_status === "late" ||
+                          st.punctuality_status === "not_clocked_in" ? (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              type="button"
+                              disabled={alertingKey === `staff-${st.shift_id}`}
+                              onClick={() =>
+                                void handleNotifyDelay({
+                                  key: `staff-${st.shift_id}`,
+                                  tableNumber: `Poste ${st.role_label}`,
+                                  waitMinutes: Math.max(1, st.late_minutes),
+                                  serverName: st.employee_name,
+                                  customNote:
+                                    st.punctuality_status === "not_clocked_in"
+                                      ? `Shift ${st.scheduled_start}-${st.scheduled_end} : non pointé (${st.late_minutes} min après le début).`
+                                      : `Shift ${st.scheduled_start}-${st.scheduled_end} : arrivée avec ${st.late_minutes} min de retard.`,
+                                })
+                              }
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Alerter responsable</span>
+                            </Button>
+                          ) : null}
                         </div>
                       </div>
                     ))

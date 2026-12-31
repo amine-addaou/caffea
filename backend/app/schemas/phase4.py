@@ -208,10 +208,15 @@ class StaffOrderCreateRequest(BaseModel):
 
 
 class PublicOrderCreateRequest(BaseModel):
-    qr_code: str = Field(min_length=12, max_length=128)
+    qr_code: str | None = Field(default=None, min_length=12, max_length=128)
+    org_slug: str | None = Field(default=None, min_length=2, max_length=120)
+    table_number: str | None = Field(default=None, max_length=32)
+    order_mode: OrderMode = "dine_in"
     payment_method: PaymentMethod = "pay_at_counter"
     customer_name: str | None = Field(default=None, max_length=120)
     customer_notes: str | None = Field(default=None, max_length=500)
+    loyalty_identifier: str | None = Field(default=None, max_length=160)
+    join_loyalty: bool = False
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
 
 
@@ -241,6 +246,7 @@ class OrderResponse(BaseModel):
     organization_id: uuid.UUID
     branch_id: uuid.UUID
     table_id: uuid.UUID | None
+    table_number: str | None = None
     order_number: str
     order_mode: str
     source: str
@@ -262,11 +268,17 @@ class PublicOrderCreatedResponse(BaseModel):
     order_number: str
     status: str
     order_mode: str
+    table_number: str | None = None
     subtotal_amount: Decimal
+    discount_amount: Decimal = Decimal("0.00")
     tax_amount: Decimal
     total_amount: Decimal
     currency: str
     tracking_token: str
+    loyalty_applied: bool = False
+    loyalty_tier: str | None = None
+    points_earned: int = 0
+    new_points_balance: int | None = None
     items: list[OrderItemResponse]
     created_at: datetime
 
@@ -277,6 +289,7 @@ class PublicOrderTrackingResponse(BaseModel):
     order_number: str
     status: str
     order_mode: str
+    table_number: str | None = None
     payment_status: str
     subtotal_amount: Decimal
     tax_amount: Decimal
@@ -294,9 +307,25 @@ class PublicCafeInfo(BaseModel):
     city: str | None
     currency: str
     opening_hours: dict[str, object]
+    qr_code: str | None = None
     qr_label: str | None = None
     order_mode: str | None = None
     table_number: str | None = None
+    available_tables: list[str] = Field(default_factory=list)
+    loyalty_enabled: bool = True
+
+
+class PublicLoyaltyLookupRequest(BaseModel):
+    identifier: str = Field(min_length=4, max_length=160)
+
+
+class PublicLoyaltyLookupResponse(BaseModel):
+    found: bool
+    masked_name: str | None = None
+    loyalty_tier: str | None = None
+    loyalty_points: int = 0
+    discount_percent: int = 0
+    benefit_label_fr: str
 
 
 class PublicMenuResponse(BaseModel):
@@ -341,6 +370,7 @@ class ReservationResponse(BaseModel):
     organization_id: uuid.UUID
     branch_id: uuid.UUID
     table_id: uuid.UUID | None
+    table_number: str | None = None
     customer_name: str
     customer_phone: str | None
     customer_email: str | None
@@ -358,6 +388,12 @@ class PublicReservationConfirmedResponse(BaseModel):
     status: str
     party_size: int
     reserved_for: datetime
+
+
+class ReservationLateAlertResponse(BaseModel):
+    status: Literal["dispatched"]
+    alert_message_fr: str
+    whatsapp_url: str | None = None
 
 
 # ---------------------------------------------------------------------------

@@ -3,15 +3,22 @@
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
+  AlertTriangle,
   ArrowLeft,
+  BellRing,
+  BookOpen,
   CalendarClock,
   Camera,
   Check,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Coffee,
   Copy,
+  Edit3,
   ExternalLink,
+  LayoutGrid,
+  MessageCircle,
   PlugZap,
   Plus,
   Printer,
@@ -19,8 +26,13 @@ import {
   Sparkles,
   Upload,
   UtensilsCrossed,
+  Wand2,
 } from "lucide-react";
 import { TableQrPrintModal } from "@/components/vision/vision-edge-tools";
+import {
+  CafeFloorplanMap,
+  type FloorplanTableNode,
+} from "@/components/operations/cafe-floorplan-map";
 import { Link } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -38,12 +50,14 @@ import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
+  alertLateReservation,
   configurePosConnector,
   createCategory,
   createProduct,
   createQrCode,
   createReservation,
   createTable,
+  dispatchVisionDelayAlert,
   fetchAuthMe,
   fetchBranches,
   fetchCategories,
@@ -54,17 +68,23 @@ import {
   fetchQrCodes,
   fetchReservations,
   fetchTables,
+  fetchVisionCameras,
   fetchVisionLiveOperations,
+  generateAiCafeFloorplan,
   importPosOrdersCsv,
   importProductsCsv,
   sendTestPosTicket,
   toggleProductAvailability,
   toggleQrCodeActive,
+  updateCategory,
   updateOrderStatus,
+  updateProduct,
   updateReservationStatus,
   updateTableStatus,
   type AuthMeResponse,
   type BranchData,
+  type CameraAiFloorplanData,
+  type CameraDeviceData,
   type CategoryData,
   type CsvImportReport,
   type OrderData,
@@ -92,6 +112,76 @@ const POS_PROVIDERS: ReadonlyArray<{ key: PosProviderKey; label: string; hint: s
   { key: "caisse_maroc", label: "Caisse Maroc (Ciel/EBP/Sage)", hint: "Import Z-Caisse CSV 1-clic" },
   { key: "generic_webhook", label: "Autre logiciel POS", hint: "Webhook JSON universel" },
 ];
+
+const TABLE_STATUS_LABELS: Record<TableStatus, string> = {
+  available: "Libre",
+  occupied: "Occupée",
+  reserved: "Réservée",
+  needs_cleaning: "À débarrasser",
+  out_of_service: "Hors service",
+};
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending: "En attente",
+  confirmed: "Confirmée",
+  preparing: "En préparation",
+  ready: "Prête",
+  served: "Servie",
+  completed: "Terminée",
+  cancelled: "Annulée",
+};
+
+const RESERVATION_STATUS_LABELS: Record<string, string> = {
+  pending: "En attente",
+  confirmed: "Confirmée",
+  seated: "Installée",
+  completed: "Terminée",
+  cancelled: "Annulée",
+  no_show: "Absent",
+  waitlist: "Liste d'attente",
+};
+
+function defaultDateTimeLocalPlusOneHour(): string {
+  const dt = new Date(Date.now() + 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+async function compressImageFileToJpegB64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const maxW = 1280;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const w = Math.max(320, Math.round(img.width * scale));
+        const h = Math.max(240, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Canvas unavailable"));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const b64 = canvas.toDataURL("image/jpeg", 0.84);
+        URL.revokeObjectURL(objectUrl);
+        resolve(b64);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Impossible de lire cette image."));
+    };
+    img.src = objectUrl;
+  });
+}
 
 const TABLE_STATUSES: TableStatus[] = [
   "available",
@@ -152,7 +242,11 @@ export function OperationsWorkspace() {
   const [qrCodes, setQrCodes] = React.useState<QRCodeData[]>([]);
   const [orders, setOrders] = React.useState<OrderData[]>([]);
   const [reservations, setReservations] = React.useState<ReservationData[]>([]);
+  const [cameras, setCameras] = React.useState<CameraDeviceData[]>([]);
   const [visionLive, setVisionLive] = React.useState<VisionLiveOperationsData | null>(null);
+  const [floorplanResult, setFloorplanResult] = React.useState<CameraAiFloorplanData | null>(null);
+  const [floorplanCamId, setFloorplanCamId] = React.useState<string>("");
+  const [floorplanRunning, setFloorplanRunning] = React.useState(false);
   const [posStatus, setPosStatus] = React.useState<PosConnectorStatusData | null>(null);
   const [posProvider, setPosProvider] = React.useState<PosProviderKey>("loyverse");
   const [posAutoDeduct, setPosAutoDeduct] = React.useState(true);
@@ -163,22 +257,36 @@ export function OperationsWorkspace() {
     zone: string;
     menuPath: string;
   } | null>(null);
+  const [lastWhatsappUrl, setLastWhatsappUrl] = React.useState<string | null>(null);
+  const [nowTickMs, setNowTickMs] = React.useState<number>(() => Date.now());
 
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
   const [csvReport, setCsvReport] = React.useState<CsvImportReport | null>(null);
 
-  // Quick-create state
+  // Pro Menu Builder & Editor state
+  const [menuViewMode, setMenuViewMode] = React.useState<"manage" | "preview">("manage");
+  const [editingCatId, setEditingCatId] = React.useState<string | null>(null);
   const [catName, setCatName] = React.useState("");
+  const [catDesc, setCatDesc] = React.useState("");
+
+  const [editingProdId, setEditingProdId] = React.useState<string | null>(null);
   const [prodSku, setProdSku] = React.useState("");
   const [prodName, setProdName] = React.useState("");
   const [prodPrice, setProdPrice] = React.useState("28.00");
+  const [prodPromoPrice, setProdPromoPrice] = React.useState("");
+  const [prodPromoLabel, setProdPromoLabel] = React.useState("");
   const [prodCatId, setProdCatId] = React.useState("");
+  const [prodDescription, setProdDescription] = React.useState("");
+  const [prodIngredients, setProdIngredients] = React.useState("");
   const [prodAllergens, setProdAllergens] = React.useState("");
+  const [prodPrepNotes, setProdPrepNotes] = React.useState("");
+
+  const [orderFilter, setOrderFilter] = React.useState<"all" | "active" | "qr" | "delayed">("all");
 
   const [tableNum, setTableNum] = React.useState("");
   const [tableCap, setTableCap] = React.useState("4");
-  const [tableZone, setTableZone] = React.useState("Main Hall");
+  const [tableZone, setTableZone] = React.useState("Salle Principale");
 
   const [qrLabel, setQrLabel] = React.useState("");
   const [qrTableId, setQrTableId] = React.useState("");
@@ -187,7 +295,15 @@ export function OperationsWorkspace() {
   const [resName, setResName] = React.useState("");
   const [resPhone, setResPhone] = React.useState("");
   const [resParty, setResParty] = React.useState("2");
+  const [resTableId, setResTableId] = React.useState("");
+  const [resSlot, setResSlot] = React.useState<string>(defaultDateTimeLocalPlusOneHour);
+  const [resNotes, setResNotes] = React.useState("");
   const [resWaitlist, setResWaitlist] = React.useState(false);
+
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowTickMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -212,6 +328,7 @@ export function OperationsWorkspace() {
           resList,
           posRes,
           visOps,
+          camList,
         ] = await Promise.all([
           fetchCurrentOrganization(controller.signal),
           perms.has("branches.read") ? fetchBranches(controller.signal) : Promise.resolve([]),
@@ -229,6 +346,9 @@ export function OperationsWorkspace() {
           perms.has("vision.manage")
             ? fetchVisionLiveOperations(undefined, controller.signal).catch(() => null)
             : Promise.resolve(null),
+          perms.has("vision.manage")
+            ? fetchVisionCameras(controller.signal).catch(() => [])
+            : Promise.resolve([]),
         ]);
         if (!active) return;
         setOrg(orgData);
@@ -239,6 +359,11 @@ export function OperationsWorkspace() {
         setQrCodes(qrList);
         setOrders(ordList);
         setReservations(resList);
+        setCameras(camList);
+        const firstCam = camList[0];
+        if (firstCam) {
+          setFloorplanCamId((prev) => prev || firstCam.id);
+        }
         if (visOps) setVisionLive(visOps);
         if (posRes) {
           setPosStatus(posRes);
@@ -282,12 +407,134 @@ export function OperationsWorkspace() {
   const runAction = async (fn: () => Promise<void>, successMessage?: string) => {
     setErr(null);
     setMsg(null);
+    setLastWhatsappUrl(null);
     try {
       await fn();
       if (successMessage) setMsg(successMessage);
       triggerRefresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.detail : "Operation failed.");
+      setErr(e instanceof ApiClientError ? e.detail : "Opération impossible.");
+    }
+  };
+
+  const resetProductForm = () => {
+    setEditingProdId(null);
+    setProdSku("");
+    setProdName("");
+    setProdPrice("28.00");
+    setProdPromoPrice("");
+    setProdPromoLabel("");
+    setProdCatId("");
+    setProdDescription("");
+    setProdIngredients("");
+    setProdAllergens("");
+    setProdPrepNotes("");
+  };
+
+  const startEditProduct = (p: ProductData) => {
+    setEditingProdId(p.id);
+    setProdSku(p.sku);
+    setProdName(p.name);
+    setProdPrice(String(p.price));
+    setProdPromoPrice(p.promotion_price ? String(p.promotion_price) : "");
+    setProdPromoLabel(p.promotion_label ?? "");
+    setProdCatId(p.category_id ?? "");
+    setProdDescription(p.description ?? "");
+    setProdIngredients((p.ingredients ?? []).join(", "));
+    setProdAllergens((p.allergens ?? []).join(", "));
+    setProdPrepNotes(p.preparation_notes ?? "");
+    setMenuViewMode("manage");
+  };
+
+  const categoryNameMap = React.useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
+
+  const floorplanNodes: FloorplanTableNode[] = React.useMemo(() => {
+    const liveByTable = new Map(
+      (visionLive?.tables_live ?? []).map((lt) => [lt.table_id, lt])
+    );
+    const qrByTable = new Map(
+      qrCodes.filter((q) => q.table_id && q.is_active).map((q) => [q.table_id as string, q])
+    );
+    return tables.map((tb) => {
+      const live = liveByTable.get(tb.id);
+      const qr = qrByTable.get(tb.id);
+      return {
+        id: tb.id,
+        tableNumber: tb.table_number,
+        zone: tb.zone,
+        capacity: tb.capacity,
+        status: live?.status ?? tb.status,
+        posX: tb.pos_x,
+        posY: tb.pos_y,
+        qrCode: qr?.public_code ?? live?.qr_public_code ?? null,
+        activeOrderNumber: live?.active_order_number ?? null,
+        activeOrderStatus: live?.active_order_status ?? null,
+        waitMinutes: live?.order_wait_minutes ?? null,
+        deliveryDelayed: live?.delivery_delayed ?? false,
+        assignedServerName: live?.assigned_server_name ?? null,
+        assignedServerPhone: live?.assigned_server_phone ?? null,
+        nextReservationName: live?.next_reservation_name ?? null,
+        nextReservationAt: live?.next_reservation_at ?? null,
+      };
+    });
+  }, [tables, visionLive, qrCodes]);
+
+  const counterPolygonFromCam = React.useMemo(() => {
+    if (floorplanResult?.counter_zone_polygon?.length) {
+      return floorplanResult.counter_zone_polygon;
+    }
+    for (const cam of cameras) {
+      for (const z of cam.zones ?? []) {
+        if (
+          z &&
+          typeof z === "object" &&
+          (z as Record<string, unknown>).zone_type === "counter_pickup" &&
+          Array.isArray((z as Record<string, unknown>).polygon)
+        ) {
+          return (z as Record<string, unknown>).polygon as number[][];
+        }
+      }
+    }
+    return null;
+  }, [floorplanResult, cameras]);
+
+  const openTableQrModal = (tableId: string, tableNumber: string, zone: string) => {
+    if (!org) return;
+    const linkedQr = qrCodes.find((q) => q.table_id === tableId && q.is_active);
+    const path = linkedQr
+      ? `/${locale}/menu/${org.slug}?qr=${encodeURIComponent(linkedQr.public_code)}&table=${encodeURIComponent(tableNumber)}`
+      : `/${locale}/menu/${org.slug}?table=${encodeURIComponent(tableNumber)}`;
+    setTableQrPrint({ tableNumber, zone, menuPath: path });
+  };
+
+  const handleAiFloorplanPhoto = async (file: File) => {
+    const targetCamId = floorplanCamId || cameras[0]?.id;
+    if (!targetCamId) {
+      setErr("Enregistrez d'abord une caméra dans /vision pour lancer la cartographie IA.");
+      return;
+    }
+    setFloorplanRunning(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const b64 = await compressImageFileToJpegB64(file);
+      const res = await generateAiCafeFloorplan(targetCamId, {
+        masked_frame_jpeg_b64: b64,
+        apply_to_cafe: true,
+        auto_create_qr: true,
+      });
+      setFloorplanResult(res);
+      setMsg(
+        `Plan IA généré (${res.detected_tables.length} tables détectées, ${res.tables_created} créées, ${res.tables_updated} positionnées, ${res.qr_codes_created} QR générés). ${res.layout_summary_fr}`
+      );
+      triggerRefresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.detail : "Échec de la cartographie IA.");
+    } finally {
+      setFloorplanRunning(false);
     }
   };
 
@@ -341,8 +588,19 @@ export function OperationsWorkspace() {
         ) : (
           <>
             {msg ? (
-              <div className="rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
-                {msg}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
+                <span>{msg}</span>
+                {lastWhatsappUrl ? (
+                  <a
+                    href={lastWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Envoyer sur WhatsApp</span>
+                  </a>
+                ) : null}
               </div>
             ) : null}
             {err ? (
@@ -415,110 +673,263 @@ export function OperationsWorkspace() {
               </Link>
             </div>
 
-            {/* TAB 1: CATALOGUE & CSV */}
+            {/* TAB 1: PRO CAFÉ MENU STUDIO & CSV */}
             {tab === "catalogue" ? (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="lg:col-span-5 space-y-4">
                   <Card>
                     <CardHeader>
-                      <CardTitle>{t("addCategory")}</CardTitle>
+                      <CardTitle className="flex items-center justify-between gap-2 text-base">
+                        <span>
+                          {editingCatId ? "Modifier la catégorie" : t("addCategory")}
+                        </span>
+                        {editingCatId ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            onClick={() => {
+                              setEditingCatId(null);
+                              setCatName("");
+                              setCatDesc("");
+                            }}
+                          >
+                            Annuler
+                          </Button>
+                        ) : null}
+                      </CardTitle>
                     </CardHeader>
-                    <CardContent>
+                    <CardContent className="space-y-3">
                       <form
-                        className="flex gap-2"
+                        className="space-y-2.5"
                         onSubmit={(e) => {
                           e.preventDefault();
                           void runAction(async () => {
-                            await createCategory({ name: catName });
+                            if (editingCatId) {
+                              await updateCategory(editingCatId, {
+                                name: catName,
+                                description: catDesc.trim() || null,
+                              });
+                              setEditingCatId(null);
+                            } else {
+                              await createCategory({
+                                name: catName,
+                                description: catDesc.trim() || undefined,
+                              });
+                            }
                             setCatName("");
-                          }, "Category added.");
+                            setCatDesc("");
+                          }, editingCatId ? "Catégorie mise à jour." : "Catégorie ajoutée au menu.");
                         }}
                       >
+                        <div className="flex gap-2">
+                          <Input
+                            required
+                            placeholder="Boissons chaudes, Pâtisseries, Brunch..."
+                            value={catName}
+                            onChange={(e) => setCatName(e.target.value)}
+                            className="flex-1"
+                          />
+                          <Button type="submit" variant="primary" size="md">
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </div>
                         <Input
-                          required
-                          placeholder="Hot Drinks / Desserts"
-                          value={catName}
-                          onChange={(e) => setCatName(e.target.value)}
-                          className="flex-1"
+                          placeholder="Sous-titre de section (ex. Torréfaction maison 100% Arabica)"
+                          value={catDesc}
+                          onChange={(e) => setCatDesc(e.target.value)}
                         />
-                        <Button type="submit" variant="primary" size="md">
-                          <Plus className="h-4 w-4" aria-hidden="true" />
-                        </Button>
                       </form>
+                      {categories.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {categories.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => {
+                                setEditingCatId(c.id);
+                                setCatName(c.name);
+                                setCatDesc(c.description ?? "");
+                              }}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors",
+                                editingCatId === c.id
+                                  ? "border-primary bg-primary/15 text-foreground"
+                                  : "border-border bg-background text-muted-foreground hover:border-brass/60 hover:text-foreground"
+                              )}
+                            >
+                              <span>{c.name}</span>
+                              <Edit3 className="h-2.5 w-2.5 opacity-70" />
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
                     </CardContent>
                   </Card>
 
                   <Card>
                     <CardHeader>
-                      <CardTitle>{t("addProduct")}</CardTitle>
+                      <CardTitle className="flex items-center justify-between gap-2 text-base">
+                        <span>
+                          {editingProdId ? "Modifier le produit du menu" : t("addProduct")}
+                        </span>
+                        {editingProdId ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            onClick={resetProductForm}
+                          >
+                            Annuler
+                          </Button>
+                        ) : null}
+                      </CardTitle>
+                      <CardDescription>
+                        Composition, prix, promotions et allergènes synchronisés en direct avec la
+                        carte QR et les commandes.
+                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <form
                         className="space-y-3"
                         onSubmit={(e) => {
                           e.preventDefault();
+                          const cleanIngredients = prodIngredients
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const cleanAllergens = prodAllergens
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const promoNum = prodPromoPrice.trim()
+                            ? Number(prodPromoPrice)
+                            : null;
                           void runAction(async () => {
-                            await createProduct({
-                              sku: prodSku,
-                              name: prodName,
-                              price: Number(prodPrice),
-                              category_id: prodCatId || null,
-                              currency: org?.currency ?? "MAD",
-                              allergens: prodAllergens
-                                .split(",")
-                                .map((s) => s.trim())
-                                .filter(Boolean),
-                            });
-                            setProdSku("");
-                            setProdName("");
-                            setProdAllergens("");
-                          }, "Product saved to digital menu.");
+                            if (editingProdId) {
+                              await updateProduct(editingProdId, {
+                                name: prodName,
+                                price: Number(prodPrice),
+                                category_id: prodCatId || null,
+                                description: prodDescription.trim() || null,
+                                ingredients: cleanIngredients,
+                                allergens: cleanAllergens,
+                                preparation_notes: prodPrepNotes.trim() || null,
+                                promotion_label: prodPromoLabel.trim() || null,
+                                promotion_price: promoNum,
+                              });
+                            } else {
+                              const autoSku =
+                                prodSku.trim() ||
+                                `${prodName
+                                  .replace(/[^A-Za-z0-9]/g, "")
+                                  .slice(0, 4)
+                                  .toUpperCase() || "PRD"}-${Math.floor(100 + Math.random() * 900)}`;
+                              await createProduct({
+                                sku: autoSku,
+                                name: prodName,
+                                price: Number(prodPrice),
+                                category_id: prodCatId || null,
+                                currency: org?.currency ?? "MAD",
+                                description: prodDescription.trim() || undefined,
+                                ingredients: cleanIngredients,
+                                allergens: cleanAllergens,
+                                preparation_notes: prodPrepNotes.trim() || null,
+                                promotion_label: prodPromoLabel.trim() || null,
+                                promotion_price: promoNum,
+                              });
+                            }
+                            resetProductForm();
+                          }, editingProdId ? "Produit mis à jour dans la carte." : "Produit ajouté au menu professionnel.");
                         }}
                       >
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="SKU"
+                            label="Nom du produit"
                             required
-                            placeholder="ESP-01"
+                            placeholder="Spanish Latte Signature"
+                            value={prodName}
+                            onChange={(e) => setProdName(e.target.value)}
+                          />
+                          <Input
+                            label="Code SKU (auto si vide)"
+                            disabled={Boolean(editingProdId)}
+                            placeholder="LAT-01"
                             value={prodSku}
                             onChange={(e) => setProdSku(e.target.value.toUpperCase())}
                           />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label={`Price (${org?.currency ?? "MAD"})`}
+                            label={`Prix (${org?.currency ?? "MAD"})`}
                             type="number"
-                            step="0.01"
+                            step="0.50"
                             required
                             value={prodPrice}
                             onChange={(e) => setProdPrice(e.target.value)}
                           />
+                          <select
+                            value={prodCatId}
+                            onChange={(e) => setProdCatId(e.target.value)}
+                            className="mt-6 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                          >
+                            <option value="">Sans catégorie</option>
+                            {categories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                         <Input
-                          label="Product Name"
-                          required
-                          placeholder="Spanish Latte"
-                          value={prodName}
-                          onChange={(e) => setProdName(e.target.value)}
+                          label="Description appétissante (affichée aux clients)"
+                          placeholder="Double espresso équilibré, lait velouté et touche de lait concentré"
+                          value={prodDescription}
+                          onChange={(e) => setProdDescription(e.target.value)}
                         />
-                        <select
-                          value={prodCatId}
-                          onChange={(e) => setProdCatId(e.target.value)}
-                          className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                        >
-                          <option value="">Uncategorized</option>
-                          {categories.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
                         <Input
-                          label="Allergens (comma separated)"
-                          placeholder="milk, gluten, nuts"
-                          value={prodAllergens}
-                          onChange={(e) => setProdAllergens(e.target.value)}
+                          label="Composition / Ingrédients (séparés par virgule)"
+                          placeholder="Espresso 100% Arabica, lait frais, lait concentré, cannelle"
+                          value={prodIngredients}
+                          onChange={(e) => setProdIngredients(e.target.value)}
                         />
-                        <Button type="submit" variant="primary" className="w-full">
-                          Save Product
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <Input
+                            label="Allergènes (virgule)"
+                            placeholder="lait, gluten, fruits à coque"
+                            value={prodAllergens}
+                            onChange={(e) => setProdAllergens(e.target.value)}
+                          />
+                          <Input
+                            label="Note préparation (Bar / Cuisine)"
+                            placeholder="Servir à 65°C · 3 min"
+                            value={prodPrepNotes}
+                            onChange={(e) => setProdPrepNotes(e.target.value)}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <Input
+                            label="Prix promo (optionnel)"
+                            type="number"
+                            step="0.50"
+                            placeholder="24.00"
+                            value={prodPromoPrice}
+                            onChange={(e) => setProdPromoPrice(e.target.value)}
+                          />
+                          <Input
+                            label="Badge promo (optionnel)"
+                            placeholder="Offre Matin · Best-seller"
+                            value={prodPromoLabel}
+                            onChange={(e) => setProdPromoLabel(e.target.value)}
+                          />
+                        </div>
+                        <Button type="submit" variant="gold" className="w-full">
+                          <Sparkles className="h-4 w-4" aria-hidden="true" />
+                          <span>
+                            {editingProdId
+                              ? "Mettre à jour ce produit"
+                              : "Ajouter à la carte professionnelle"}
+                          </span>
                         </Button>
                       </form>
                     </CardContent>
@@ -526,15 +937,15 @@ export function OperationsWorkspace() {
 
                   <Card>
                     <CardHeader>
-                      <CardTitle>{t("importCsv")}</CardTitle>
+                      <CardTitle className="text-base">{t("importCsv")}</CardTitle>
                       <CardDescription>
-                        Headers: sku, name, price, category, allergens, available
+                        Colonnes : sku, name, price, category, ingredients, allergens, available
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
-                      <label className={cn(buttonVariants({ variant: "secondary" }), "w-full")}>
+                      <label className={cn(buttonVariants({ variant: "secondary" }), "w-full cursor-pointer")}>
                         <Upload className="h-4 w-4" aria-hidden="true" />
-                        <span>Upload UTF-8 CSV</span>
+                        <span>Importer un catalogue CSV (UTF-8)</span>
                         <input
                           type="file"
                           accept=".csv,text/csv"
@@ -545,19 +956,19 @@ export function OperationsWorkspace() {
                             void runAction(async () => {
                               const rep = await importProductsCsv(f);
                               setCsvReport(rep);
-                            }, "CSV import processed.");
+                            }, "Import CSV traité.");
                           }}
                         />
                       </label>
                       {csvReport ? (
                         <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
                           <p className="font-mono">
-                            Created: {csvReport.created_count} · Updated: {csvReport.updated_count} ·
-                            Errors: {csvReport.error_count}
+                            Créés : {csvReport.created_count} · Mis à jour : {csvReport.updated_count} ·
+                            Erreurs : {csvReport.error_count}
                           </p>
                           {csvReport.errors.map((eRow) => (
                             <p key={eRow.row_number} className="text-terracotta">
-                              Row {eRow.row_number}: {eRow.error}
+                              Ligne {eRow.row_number} : {eRow.error}
                             </p>
                           ))}
                         </div>
@@ -566,44 +977,250 @@ export function OperationsWorkspace() {
                   </Card>
                 </div>
 
-                <div className="lg:col-span-7 space-y-3">
-                  {products.map((p) => (
-                    <Card key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold">{p.name}</span>
-                          <span className="font-mono text-xs text-muted-foreground">{p.sku}</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          <Badge variant="brass">
-                            {p.price} {p.currency}
-                          </Badge>
-                          {p.allergens.map((a) => (
-                            <Badge key={a} variant="default">
-                              {a}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
+                <div className="lg:col-span-7 space-y-4">
+                  {/* View Mode Switcher + Global Menu QR Action */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card/80 p-3">
+                    <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
-                        variant={p.is_available ? "secondary" : "primary"}
-                        onClick={() =>
-                          void runAction(
-                            () => toggleProductAvailability(p.id, !p.is_available).then(() => {}),
-                            "Availability updated."
-                          )
-                        }
+                        type="button"
+                        variant={menuViewMode === "manage" ? "primary" : "ghost"}
+                        onClick={() => setMenuViewMode("manage")}
                       >
-                        {p.is_available ? "Available" : "Unavailable"}
+                        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Gestion produits ({products.length})</span>
                       </Button>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant={menuViewMode === "preview" ? "gold" : "ghost"}
+                        onClick={() => setMenuViewMode("preview")}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Aperçu Carte Pro</span>
+                      </Button>
+                    </div>
+                    {org ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          type="button"
+                          variant="secondary"
+                          onClick={() =>
+                            setTableQrPrint({
+                              tableNumber: "Menu Général",
+                              zone: "Carte Digitale & Commande",
+                              menuPath: `/${locale}/menu/${org.slug}`,
+                            })
+                          }
+                        >
+                          <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>QR Menu Global</span>
+                        </Button>
+                        <Link
+                          href={`/menu/${org.slug}`}
+                          className={cn(buttonVariants({ variant: "editorial", size: "sm" }))}
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Voir côté client</span>
+                        </Link>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {menuViewMode === "preview" ? (
+                    <Card className="overflow-hidden border-brass/40 bg-gradient-to-b from-card via-card to-muted/20 shadow-lg">
+                      <div className="border-b border-brass/30 bg-gradient-to-r from-espresso via-espresso/95 to-espresso/90 px-6 py-6 text-center text-cream">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-brass-soft">
+                          La Carte Officielle
+                        </p>
+                        <h3 className="mt-1 font-editorial text-3xl font-semibold tracking-tight">
+                          {org?.name ?? "Votre Café"}
+                        </h3>
+                        {org?.description ? (
+                          <p className="mx-auto mt-1.5 max-w-md text-xs text-cream/75">
+                            {org.description}
+                          </p>
+                        ) : null}
+                      </div>
+                      <CardContent className="space-y-6 p-6">
+                        {(categories.length > 0
+                          ? [
+                              ...categories.map((c) => ({
+                                id: c.id,
+                                name: c.name,
+                                description: c.description,
+                                items: products.filter(
+                                  (p) => p.category_id === c.id && p.is_available
+                                ),
+                              })),
+                              {
+                                id: "uncat",
+                                name: "Sélection Maison",
+                                description: null,
+                                items: products.filter((p) => !p.category_id && p.is_available),
+                              },
+                            ]
+                          : [
+                              {
+                                id: "all",
+                                name: "Notre Carte",
+                                description: null,
+                                items: products.filter((p) => p.is_available),
+                              },
+                            ]
+                        )
+                          .filter((sec) => sec.items.length > 0)
+                          .map((sec) => (
+                            <section key={sec.id} className="space-y-3">
+                              <div className="border-b border-brass/30 pb-1.5">
+                                <h4 className="font-editorial text-xl font-semibold text-foreground">
+                                  {sec.name}
+                                </h4>
+                                {sec.description ? (
+                                  <p className="text-xs italic text-muted-foreground">
+                                    {sec.description}
+                                  </p>
+                                ) : null}
+                              </div>
+                              <div className="space-y-3">
+                                {sec.items.map((p) => (
+                                  <div key={p.id} className="space-y-1">
+                                    <div className="flex items-baseline gap-2">
+                                      <span className="font-semibold text-sm text-foreground">
+                                        {p.name}
+                                      </span>
+                                      {p.promotion_label ? (
+                                        <Badge variant="brass">{p.promotion_label}</Badge>
+                                      ) : null}
+                                      <span className="flex-1 border-b border-dotted border-border/80" />
+                                      <span className="font-mono text-sm font-bold text-primary">
+                                        {p.promotion_price ? (
+                                          <>
+                                            <span className="mr-1.5 text-xs font-normal text-muted-foreground line-through">
+                                              {p.price}
+                                            </span>
+                                            {p.promotion_price} {p.currency}
+                                          </>
+                                        ) : (
+                                          `${p.price} ${p.currency}`
+                                        )}
+                                      </span>
+                                    </div>
+                                    {p.description ? (
+                                      <p className="text-xs text-muted-foreground">
+                                        {p.description}
+                                      </p>
+                                    ) : null}
+                                    {p.ingredients && p.ingredients.length > 0 ? (
+                                      <p className="text-[11px] text-foreground/80">
+                                        <span className="font-semibold text-brass">
+                                          Composition :
+                                        </span>{" "}
+                                        {p.ingredients.join(" · ")}
+                                      </p>
+                                    ) : null}
+                                    {p.allergens.length > 0 ? (
+                                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                        Allergènes : {p.allergens.join(", ")}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            </section>
+                          ))}
+                        {products.filter((p) => p.is_available).length === 0 ? (
+                          <p className="py-8 text-center text-sm text-muted-foreground">
+                            Ajoutez vos premiers produits à gauche pour voir votre carte
+                            professionnelle prendre forme instantanément.
+                          </p>
+                        ) : null}
+                      </CardContent>
                     </Card>
-                  ))}
+                  ) : (
+                    <div className="space-y-3">
+                      {products.map((p) => (
+                        <Card
+                          key={p.id}
+                          className={cn(
+                            "p-4 flex flex-wrap items-start justify-between gap-3 transition-colors",
+                            editingProdId === p.id && "border-primary ring-1 ring-primary/40"
+                          )}
+                        >
+                          <div className="space-y-1.5 flex-1 min-w-[220px]">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-foreground">{p.name}</span>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {p.sku}
+                              </span>
+                              {p.category_id && categoryNameMap.get(p.category_id) ? (
+                                <Badge variant="outline">
+                                  {categoryNameMap.get(p.category_id)}
+                                </Badge>
+                              ) : null}
+                              {p.promotion_label ? (
+                                <Badge variant="brass">{p.promotion_label}</Badge>
+                              ) : null}
+                            </div>
+                            {p.description ? (
+                              <p className="text-xs text-muted-foreground">{p.description}</p>
+                            ) : null}
+                            {p.ingredients && p.ingredients.length > 0 ? (
+                              <p className="text-xs text-foreground/85">
+                                <span className="font-semibold text-brass">Composition :</span>{" "}
+                                {p.ingredients.join(", ")}
+                              </p>
+                            ) : null}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <Badge variant="brass">
+                                {p.promotion_price
+                                  ? `${p.promotion_price} ${p.currency} (au lieu de ${p.price})`
+                                  : `${p.price} ${p.currency}`}
+                              </Badge>
+                              {p.allergens.map((a) => (
+                                <Badge key={a} variant="default">
+                                  {a}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                              onClick={() => startEditProduct(p)}
+                            >
+                              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Modifier</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant={p.is_available ? "secondary" : "primary"}
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    toggleProductAvailability(p.id, !p.is_available).then(
+                                      () => {}
+                                    ),
+                                  "Disponibilité mise à jour."
+                                )
+                              }
+                            >
+                              {p.is_available ? "Disponible" : "Indisponible"}
+                            </Button>
+                          </div>
+                        </Card>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : null}
 
-            {/* TAB 2: LIVE ORDERS QUEUE */}
+            {/* TAB 2: LIVE ORDERS QUEUE (QR + POS + DELAY ALERTS) */}
             {tab === "orders" ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {visionLive ? (
@@ -635,126 +1252,318 @@ export function OperationsWorkspace() {
                     <PosSalesImport branches={branches} onImported={triggerRefresh} />
                   </div>
                 ) : null}
-                {orders.map((ord) => {
-                  const nextStatus = NEXT_ORDER_STATUS[ord.status] ?? null;
-                  return (
-                    <Card key={ord.id}>
-                      <CardHeader className="pb-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <CardTitle className="font-mono text-sm">{ord.order_number}</CardTitle>
-                          <div className="flex gap-1.5">
-                            <Badge variant="brass">{ord.status}</Badge>
-                            <Badge variant={ord.payment_status === "paid" ? "sage" : "default"}>
-                              {ord.payment_status}
-                            </Badge>
+                <div className="md:col-span-2 flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      ["all", `Toutes (${orders.length})`],
+                      [
+                        "active",
+                        `En cours (${orders.filter((o) => !["completed", "cancelled"].includes(o.status)).length})`,
+                      ],
+                      [
+                        "qr",
+                        `Commandes QR (${orders.filter((o) => o.source === "qr_customer").length})`,
+                      ],
+                      [
+                        "delayed",
+                        `En retard ≥ 12 min (${orders.filter((o) => !["served", "completed", "cancelled"].includes(o.status) && Math.floor((nowTickMs - new Date(o.created_at).getTime()) / 60000) >= 12).length})`,
+                      ],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Button
+                      key={key}
+                      size="sm"
+                      type="button"
+                      variant={orderFilter === key ? "primary" : "secondary"}
+                      onClick={() => setOrderFilter(key)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                {orders
+                  .filter((ord) => {
+                    const wMin = Math.max(
+                      0,
+                      Math.floor((nowTickMs - new Date(ord.created_at).getTime()) / 60000)
+                    );
+                    const isActive = !["completed", "cancelled"].includes(ord.status);
+                    const isDelayed =
+                      !["served", "completed", "cancelled"].includes(ord.status) && wMin >= 12;
+                    if (orderFilter === "active") return isActive;
+                    if (orderFilter === "qr") return ord.source === "qr_customer";
+                    if (orderFilter === "delayed") return isDelayed;
+                    return true;
+                  })
+                  .map((ord) => {
+                    const nextStatus = NEXT_ORDER_STATUS[ord.status] ?? null;
+                    const waitMin = Math.max(
+                      0,
+                      Math.floor((nowTickMs - new Date(ord.created_at).getTime()) / 60000)
+                    );
+                    const isDelayed =
+                      !["served", "completed", "cancelled"].includes(ord.status) && waitMin >= 12;
+                    const matchedLive = visionLive?.counter_orders_live.find(
+                      (c) => c.order_id === ord.id
+                    );
+                    const hasLoyaltyTag = (ord.customer_notes ?? "").includes("[Fidélité");
+                    return (
+                      <Card
+                        key={ord.id}
+                        className={cn(
+                          isDelayed && "border-terracotta/70 ring-1 ring-terracotta/40"
+                        )}
+                      >
+                        <CardHeader className="pb-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <CardTitle className="font-mono text-sm">
+                                {ord.order_number}
+                              </CardTitle>
+                              {ord.table_number ? (
+                                <Badge variant="brass">Table {ord.table_number}</Badge>
+                              ) : (
+                                <Badge variant="outline">Comptoir</Badge>
+                              )}
+                              {ord.source === "qr_customer" ? (
+                                <Badge variant="sage">QR Client</Badge>
+                              ) : null}
+                              {hasLoyaltyTag ? (
+                                <Badge variant="brass">Membre Fidélité</Badge>
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isDelayed ? (
+                                <Badge variant="terracotta" className="animate-pulse">
+                                  <AlertTriangle className="mr-1 h-3 w-3" />
+                                  Retard {waitMin} min
+                                </Badge>
+                              ) : !["completed", "cancelled"].includes(ord.status) ? (
+                                <Badge variant="outline">
+                                  <Clock className="mr-1 h-3 w-3" />
+                                  {waitMin} min
+                                </Badge>
+                              ) : null}
+                              <Badge variant="brass">
+                                {ORDER_STATUS_LABELS[ord.status] ?? ord.status}
+                              </Badge>
+                              <Badge variant={ord.payment_status === "paid" ? "sage" : "default"}>
+                                {ord.payment_status === "paid" ? "Payée" : "À encaisser"}
+                              </Badge>
+                            </div>
                           </div>
-                        </div>
-                        <CardDescription>
-                          {ord.source} · {ord.order_mode}
-                          {ord.customer_name ? ` · ${ord.customer_name}` : ""}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="space-y-3 text-xs">
-                        <ul className="space-y-1">
-                          {ord.items.map((it) => (
-                            <li key={it.id} className="flex justify-between">
-                              <span>
-                                {it.quantity}× {it.product_name_snapshot}
-                                {it.selected_variant ? ` (${it.selected_variant})` : ""}
-                              </span>
-                              <span className="font-mono">
-                                {it.line_total} {ord.currency}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="flex items-center justify-between border-t border-border pt-2 font-mono text-sm font-semibold">
-                          <span>Total (incl. tax)</span>
-                          <span>
-                            {ord.total_amount} {ord.currency}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {nextStatus ? (
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              onClick={() =>
-                                void runAction(
-                                  () => updateOrderStatus(ord.id, nextStatus).then(() => {}),
-                                  `Order moved to ${nextStatus}.`
-                                )
-                              }
-                            >
-                              Advance → {nextStatus}
-                            </Button>
+                          <CardDescription>
+                            {ord.source === "qr_customer"
+                              ? "Commande QR Table"
+                              : ord.source === "pos_import"
+                                ? "Import Caisse POS"
+                                : "Comptoir / POS"}
+                            {ord.customer_name ? ` · ${ord.customer_name}` : ""}
+                            {matchedLive?.assigned_server_name
+                              ? ` · Serveur : ${matchedLive.assigned_server_name}`
+                              : ""}
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-3 text-xs">
+                          <ul className="space-y-1">
+                            {ord.items.map((it) => (
+                              <li key={it.id} className="flex justify-between">
+                                <span>
+                                  {it.quantity}× {it.product_name_snapshot}
+                                  {it.selected_variant ? ` (${it.selected_variant})` : ""}
+                                </span>
+                                <span className="font-mono">
+                                  {it.line_total} {ord.currency}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                          {ord.customer_notes ? (
+                            <p className="rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                              Note : {ord.customer_notes}
+                            </p>
                           ) : null}
-                          {ord.payment_status !== "paid" ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() =>
-                                void runAction(
-                                  () => updateOrderStatus(ord.id, ord.status, "paid").then(() => {}),
-                                  "Marked as paid."
-                                )
-                              }
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Mark Paid</span>
-                            </Button>
-                          ) : null}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+                          <div className="flex items-center justify-between border-t border-border pt-2 font-mono text-sm font-semibold">
+                            <span>Total TTC</span>
+                            <span>
+                              {ord.total_amount} {ord.currency}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {nextStatus ? (
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="primary"
+                                onClick={() =>
+                                  void runAction(
+                                    () => updateOrderStatus(ord.id, nextStatus).then(() => {}),
+                                    `Commande passée à « ${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus} ».`
+                                  )
+                                }
+                              >
+                                Passer → {ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}
+                              </Button>
+                            ) : null}
+                            {ord.payment_status !== "paid" ? (
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="secondary"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      updateOrderStatus(ord.id, ord.status, "paid").then(
+                                        () => {}
+                                      ),
+                                    "Commande marquée payée."
+                                  )
+                                }
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Encaisser</span>
+                              </Button>
+                            ) : null}
+                            {!["served", "completed", "cancelled"].includes(ord.status) ? (
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant={isDelayed ? "destructive" : "secondary"}
+                                onClick={() =>
+                                  void runAction(async () => {
+                                    const res = await dispatchVisionDelayAlert({
+                                      table_number: ord.table_number ?? null,
+                                      order_number: ord.order_number,
+                                      wait_minutes: waitMin,
+                                      server_name: matchedLive?.assigned_server_name ?? null,
+                                      server_phone: matchedLive?.assigned_server_phone ?? null,
+                                    });
+                                    setLastWhatsappUrl(res.whatsapp_url);
+                                    setMsg(res.alert_message_fr);
+                                  })
+                                }
+                              >
+                                <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Alerter serveur</span>
+                              </Button>
+                            ) : null}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
               </div>
             ) : null}
 
-            {/* TAB 3: INTERACTIVE TABLE FLOOR PLAN & QR CODES */}
+            {/* TAB 3: INTERACTIVE AI 2D FLOOR PLAN, TABLES & QR CODES */}
             {tab === "tablesQr" ? (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {visionLive ? (
-                  <Card className="lg:col-span-12 border-brass/35 bg-card/85">
-                    <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
-                      <div className="flex items-center gap-2 font-semibold text-foreground">
-                        <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
-                        <span>Suivi Caméra IA · Salle & Tables en direct</span>
+                {/* Automated AI Floorplan Generator Banner */}
+                <Card className="lg:col-span-12 border-brass/45 bg-gradient-to-br from-card via-card to-brass/5">
+                  <CardHeader className="pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                          <Wand2 className="h-4 w-4 text-brass" aria-hidden="true" />
+                          <span>Plan 2D Automatisé par IA (Comptoir, Caisse & Tables)</span>
+                        </CardTitle>
+                        <CardDescription>
+                          Importez une photo de votre salle ou utilisez une caméra : l&apos;IA
+                          détecte automatiquement le comptoir, positionne chaque table sur le plan
+                          et génère leurs QR Codes imprimables (zéro photo stockée, Loi 09-08).
+                        </CardDescription>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="sage">
-                          Clients salle : {visionLive.live_camera_fusion.clients_in_room_now}
-                        </Badge>
-                        <Badge variant="brass">
-                          Tables occupées (IA) : {visionLive.live_camera_fusion.tables_occupied_vision_now}
-                        </Badge>
-                        <Badge
-                          variant={
-                            visionLive.live_camera_fusion.tables_waiting_service_now > 0
-                              ? "terracotta"
-                              : "outline"
-                          }
-                        >
-                          À servir : {visionLive.live_camera_fusion.tables_waiting_service_now}
-                        </Badge>
-                        <Badge
-                          variant={
-                            visionLive.live_camera_fusion.tables_needing_cleanup_now > 0
-                              ? "brass"
-                              : "outline"
-                          }
-                        >
-                          À débarrasser : {visionLive.live_camera_fusion.tables_needing_cleanup_now}
-                        </Badge>
+                        {cameras.length > 0 ? (
+                          <>
+                            <select
+                              value={floorplanCamId || cameras[0]?.id || ""}
+                              onChange={(e) => setFloorplanCamId(e.target.value)}
+                              className="h-9 rounded-xl border border-border bg-background px-3 text-xs"
+                            >
+                              {cameras.map((cam) => (
+                                <option key={cam.id} value={cam.id}>
+                                  Caméra : {cam.name}
+                                </option>
+                              ))}
+                            </select>
+                            <label
+                              className={cn(
+                                buttonVariants({ variant: "gold", size: "sm" }),
+                                "cursor-pointer",
+                                floorplanRunning && "pointer-events-none opacity-60"
+                              )}
+                            >
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {floorplanRunning
+                                  ? "Cartographie IA en cours..."
+                                  : "Cartographier par photo IA"}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleAiFloorplanPhoto(f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                          </>
+                        ) : (
+                          <Link
+                            href="/vision"
+                            className={cn(buttonVariants({ variant: "gold", size: "sm" }))}
+                          >
+                            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Activer une caméra IA</span>
+                          </Link>
+                        )}
                       </div>
-                    </CardContent>
-                  </Card>
-                ) : null}
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <CafeFloorplanMap
+                      tables={floorplanNodes}
+                      counterPolygon={counterPolygonFromCam}
+                      counterOrdersCount={visionLive?.active_counter_orders_count ?? 0}
+                      drinksOnCounterCount={
+                        visionLive?.live_camera_fusion.drinks_on_counter_now ?? 0
+                      }
+                      layoutSummary={floorplanResult?.layout_summary_fr ?? null}
+                      onStatusChange={(tableId, nextSt) =>
+                        void runAction(
+                          () => updateTableStatus(tableId, nextSt).then(() => {}),
+                          `Statut de la table mis à jour (${TABLE_STATUS_LABELS[nextSt]}).`
+                        )
+                      }
+                      onOpenQr={(node) => openTableQrModal(node.id, node.tableNumber, node.zone)}
+                      onAlertDelay={(node) =>
+                        void runAction(async () => {
+                          const res = await dispatchVisionDelayAlert({
+                            table_number: node.tableNumber,
+                            order_number: node.activeOrderNumber ?? null,
+                            wait_minutes: node.waitMinutes ?? 12,
+                            server_name: node.assignedServerName ?? null,
+                            server_phone: node.assignedServerPhone ?? null,
+                          });
+                          setLastWhatsappUrl(res.whatsapp_url);
+                          setMsg(res.alert_message_fr);
+                        })
+                      }
+                    />
+                  </CardContent>
+                </Card>
+
                 <div className="lg:col-span-5 space-y-4">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Add Floor Plan Table</CardTitle>
+                      <CardTitle className="text-base">Ajouter une table manuellement</CardTitle>
+                      <CardDescription>
+                        Un code QR imprimable est généré automatiquement à la création.
+                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <form
@@ -770,31 +1579,31 @@ export function OperationsWorkspace() {
                               zone: tableZone,
                             });
                             setTableNum("");
-                          }, "Table added to floor plan.");
+                          }, "Table ajoutée au plan avec son QR Code prêt à imprimer.");
                         }}
                       >
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="Table #"
+                            label="N° Table"
                             required
                             placeholder="T-01"
                             value={tableNum}
                             onChange={(e) => setTableNum(e.target.value)}
                           />
                           <Input
-                            label="Seats"
+                            label="Places"
                             type="number"
                             value={tableCap}
                             onChange={(e) => setTableCap(e.target.value)}
                           />
                         </div>
                         <Input
-                          label="Zone"
+                          label="Zone (Salle / Terrasse / Salon)"
                           value={tableZone}
                           onChange={(e) => setTableZone(e.target.value)}
                         />
                         <Button type="submit" variant="primary" className="w-full">
-                          Create Table
+                          Créer la table + QR auto
                         </Button>
                       </form>
                     </CardContent>
@@ -802,7 +1611,7 @@ export function OperationsWorkspace() {
 
                   <Card>
                     <CardHeader>
-                      <CardTitle>Generate Signed QR Ordering Code</CardTitle>
+                      <CardTitle className="text-base">Générer un QR Code supplémentaire</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form
@@ -818,13 +1627,13 @@ export function OperationsWorkspace() {
                               order_mode: qrMode,
                             });
                             setQrLabel("");
-                          }, "Signed opaque QR ordering code created.");
+                          }, "QR Code signé créé avec succès.");
                         }}
                       >
                         <Input
-                          label="QR Label"
+                          label="Libellé du QR"
                           required
-                          placeholder="Terrace Table 1"
+                          placeholder="Terrasse Table 1 / Comptoir Emporter"
                           value={qrLabel}
                           onChange={(e) => setQrLabel(e.target.value)}
                         />
@@ -834,7 +1643,7 @@ export function OperationsWorkspace() {
                             onChange={(e) => setQrTableId(e.target.value)}
                             className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="">No specific table</option>
+                            <option value="">Menu général (sans table)</option>
                             {tables.map((tb) => (
                               <option key={tb.id} value={tb.id}>
                                 {tb.table_number} ({tb.zone})
@@ -848,13 +1657,13 @@ export function OperationsWorkspace() {
                             }
                             className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="dine_in">Dine-in</option>
-                            <option value="takeaway">Takeaway</option>
-                            <option value="delivery">Delivery</option>
+                            <option value="dine_in">Sur place</option>
+                            <option value="takeaway">À emporter</option>
+                            <option value="delivery">Livraison</option>
                           </select>
                         </div>
                         <Button type="submit" variant="gold" className="w-full">
-                          Generate QR Code
+                          Générer le QR Code
                         </Button>
                       </form>
                     </CardContent>
@@ -868,7 +1677,7 @@ export function OperationsWorkspace() {
                         <div className="flex items-center justify-between">
                           <div>
                             <p className="font-semibold">
-                              {tb.table_number} · {tb.capacity} seats
+                              Table {tb.table_number} · {tb.capacity} places
                             </p>
                             <p className="text-xs text-muted-foreground">{tb.zone}</p>
                           </div>
@@ -881,7 +1690,7 @@ export function OperationsWorkspace() {
                                   : "brass"
                             }
                           >
-                            {tb.status}
+                            {TABLE_STATUS_LABELS[tb.status]}
                           </Badge>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -900,7 +1709,7 @@ export function OperationsWorkspace() {
                                     : "border border-border text-muted-foreground hover:text-foreground"
                                 )}
                               >
-                                {st}
+                                {TABLE_STATUS_LABELS[st]}
                               </button>
                             ))}
                           </div>
@@ -909,17 +1718,7 @@ export function OperationsWorkspace() {
                               size="sm"
                               variant="secondary"
                               type="button"
-                              onClick={() => {
-                                const linkedQr = qrCodes.find((q) => q.table_id === tb.id);
-                                const path = linkedQr
-                                  ? `/${locale}/menu/${org.slug}?table=${encodeURIComponent(linkedQr.public_code)}`
-                                  : `/${locale}/menu/${org.slug}?table=${encodeURIComponent(tb.table_number)}`;
-                                setTableQrPrint({
-                                  tableNumber: tb.table_number,
-                                  zone: tb.zone,
-                                  menuPath: path,
-                                });
-                              }}
+                              onClick={() => openTableQrModal(tb.id, tb.table_number, tb.zone)}
                             >
                               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>{t("printQr")}</span>
@@ -933,7 +1732,7 @@ export function OperationsWorkspace() {
                   {qrCodes.length > 0 && org ? (
                     <Card>
                       <CardHeader>
-                        <CardTitle>Active QR Ordering Links</CardTitle>
+                        <CardTitle className="text-base">Liens QR actifs & Statistiques de scan</CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-2.5">
                         {qrCodes.map((qr) => (
@@ -943,7 +1742,7 @@ export function OperationsWorkspace() {
                           >
                             <div className="space-y-0.5">
                               <p className="font-semibold">
-                                {qr.label} ({qr.order_mode}) · Scans: {qr.scan_count}
+                                {qr.label} ({qr.order_mode}) · Scans : {qr.scan_count}
                               </p>
                               <a
                                 href={`/${locale}/menu/${org.slug}?qr=${encodeURIComponent(qr.public_code)}`}
@@ -954,6 +1753,7 @@ export function OperationsWorkspace() {
                             </div>
                             <Button
                               size="sm"
+                              type="button"
                               variant={qr.is_active ? "secondary" : "primary"}
                               onClick={() =>
                                 void runAction(() =>
@@ -961,7 +1761,7 @@ export function OperationsWorkspace() {
                                 )
                               }
                             >
-                              {qr.is_active ? "Active" : "Disabled"}
+                              {qr.is_active ? "Actif" : "Désactivé"}
                             </Button>
                           </div>
                         ))}
@@ -972,12 +1772,18 @@ export function OperationsWorkspace() {
               </div>
             ) : null}
 
-            {/* TAB 4: RESERVATIONS & WAITLIST */}
+            {/* TAB 4: PRO RESERVATIONS, TABLE ASSIGNMENT, WAITLIST & LATE ALERTS */}
             {tab === "reservations" ? (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <Card className="lg:col-span-5">
                   <CardHeader>
-                    <CardTitle>New Reservation / Walk-In Waitlist</CardTitle>
+                    <CardTitle className="text-base">
+                      Nouvelle réservation / Liste d&apos;attente
+                    </CardTitle>
+                    <CardDescription>
+                      Choisissez le créneau, la table et le nombre de personnes. Les retards
+                      supérieurs à 10 min déclenchent une alerte responsable.
+                    </CardDescription>
                   </CardHeader>
                   <CardContent>
                     <form
@@ -985,101 +1791,309 @@ export function OperationsWorkspace() {
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (!primaryBranchId) return;
+                        const isoSlot = resSlot
+                          ? new Date(resSlot).toISOString()
+                          : new Date(Date.now() + 3600_000).toISOString();
                         void runAction(async () => {
                           await createReservation({
                             branch_id: primaryBranchId,
+                            table_id: resTableId || null,
                             customer_name: resName,
                             customer_phone: resPhone || undefined,
                             party_size: Number(resParty) || 2,
-                            reserved_for: new Date(Date.now() + 3600_000).toISOString(),
+                            reserved_for: isoSlot,
                             is_waitlist: resWaitlist,
+                            special_requests: resNotes.trim() || undefined,
                           });
                           setResName("");
                           setResPhone("");
-                        }, "Reservation saved.");
+                          setResNotes("");
+                          setResTableId("");
+                        }, resWaitlist ? "Client ajouté à la liste d'attente." : "Réservation confirmée !");
                       }}
                     >
                       <Input
-                        label="Guest Name"
+                        label="Nom du client"
                         required
+                        placeholder="Salma Benali"
                         value={resName}
                         onChange={(e) => setResName(e.target.value)}
                       />
                       <div className="grid grid-cols-2 gap-2.5">
                         <Input
-                          label="Phone"
+                          label="Téléphone (WhatsApp)"
+                          placeholder="06..."
                           value={resPhone}
                           onChange={(e) => setResPhone(e.target.value)}
                         />
                         <Input
-                          label="Party Size"
+                          label="Personnes"
                           type="number"
+                          min={1}
+                          max={30}
                           value={resParty}
                           onChange={(e) => setResParty(e.target.value)}
                         />
                       </div>
-                      <label className="flex items-center gap-2 text-xs">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <Input
+                          label="Date & Heure"
+                          type="datetime-local"
+                          required
+                          value={resSlot}
+                          onChange={(e) => setResSlot(e.target.value)}
+                        />
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            Table assignée
+                          </label>
+                          <select
+                            value={resTableId}
+                            onChange={(e) => setResTableId(e.target.value)}
+                            className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                          >
+                            <option value="">Attribution libre</option>
+                            {tables.map((tb) => (
+                              <option key={tb.id} value={tb.id}>
+                                Table {tb.table_number} ({tb.capacity}p · {tb.zone})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <Input
+                        label="Demandes particulières (optionnel)"
+                        placeholder="Terrasse calme, chaise bébé, anniversaire..."
+                        value={resNotes}
+                        onChange={(e) => setResNotes(e.target.value)}
+                      />
+                      <label className="flex cursor-pointer items-center gap-2 text-xs">
                         <input
                           type="checkbox"
                           checked={resWaitlist}
                           onChange={(e) => setResWaitlist(e.target.checked)}
                         />
-                        <span>Add as Walk-In Waitlist entry</span>
+                        <span>Placer en liste d&apos;attente (si salle complète)</span>
                       </label>
-                      <Button type="submit" variant="primary" className="w-full">
-                        Save Entry
+                      <Button type="submit" variant="gold" className="w-full">
+                        Enregistrer la réservation
                       </Button>
                     </form>
                   </CardContent>
                 </Card>
 
                 <div className="lg:col-span-7 space-y-3">
-                  {reservations.map((r) => (
-                    <Card key={r.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-0.5 text-sm">
-                        <p className="font-semibold">
-                          {r.customer_name} · {r.party_size} guests{" "}
-                          <span className="font-mono text-xs text-muted-foreground">
-                            ({r.confirmation_code})
-                          </span>
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(r.reserved_for).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant={r.is_waitlist ? "brass" : "sage"}>{r.status}</Badge>
-                        {r.status !== "seated" && r.status !== "cancelled" ? (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() =>
-                              void runAction(() =>
-                                updateReservationStatus(r.id, { status: "seated" }).then(() => {})
-                              )
-                            }
-                          >
-                            Seat
-                          </Button>
-                        ) : null}
-                        {r.status !== "cancelled" ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              void runAction(() =>
-                                updateReservationStatus(r.id, { status: "cancelled" }).then(
-                                  () => {}
-                                )
-                              )
-                            }
-                          >
-                            Cancel
-                          </Button>
-                        ) : null}
-                      </div>
+                  {reservations.length === 0 ? (
+                    <Card className="p-8 text-center text-sm text-muted-foreground">
+                      Aucune réservation pour le moment. Les réservations effectuées depuis le
+                      menu QR apparaissent ici automatiquement.
                     </Card>
-                  ))}
+                  ) : null}
+                  {reservations.map((r) => {
+                    const slotMs = new Date(r.reserved_for).getTime();
+                    const lateMin = Math.floor((nowTickMs - slotMs) / 60000);
+                    const isLate =
+                      (r.status === "pending" || r.status === "confirmed") && lateMin >= 10;
+                    return (
+                      <Card
+                        key={r.id}
+                        className={cn(
+                          "p-4 space-y-3",
+                          isLate && "border-terracotta/70 ring-1 ring-terracotta/40"
+                        )}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1 text-sm">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold text-foreground">
+                                {r.customer_name} · {r.party_size} pers.
+                              </p>
+                              <span className="font-mono text-xs text-muted-foreground">
+                                ({r.confirmation_code})
+                              </span>
+                              {r.table_number ? (
+                                <Badge variant="brass">Table {r.table_number}</Badge>
+                              ) : null}
+                              {isLate ? (
+                                <Badge variant="terracotta" className="animate-pulse">
+                                  <AlertTriangle className="mr-1 h-3 w-3" />
+                                  Retard +{lateMin} min
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              {new Date(r.reserved_for).toLocaleString()}
+                              {r.customer_phone ? ` · Tél : ${r.customer_phone}` : ""}
+                            </p>
+                            {r.special_requests ? (
+                              <p className="text-xs italic text-foreground/80">
+                                Note : {r.special_requests}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={r.is_waitlist ? "brass" : "sage"}>
+                              {RESERVATION_STATUS_LABELS[r.status] ?? r.status}
+                            </Badge>
+                            {!["completed", "cancelled", "no_show"].includes(r.status) ? (
+                              <select
+                                aria-label="Assigner une table"
+                                value={r.table_id ?? ""}
+                                onChange={(e) =>
+                                  void runAction(
+                                    () =>
+                                      updateReservationStatus(r.id, {
+                                        table_id: e.target.value || null,
+                                      }).then(() => {}),
+                                    "Table assignée à la réservation."
+                                  )
+                                }
+                                className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                              >
+                                <option value="">Table...</option>
+                                {tables.map((tb) => (
+                                  <option key={tb.id} value={tb.id}>
+                                    {tb.table_number} ({tb.capacity}p)
+                                  </option>
+                                ))}
+                              </select>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5">
+                          {r.is_waitlist || r.status === "waitlist" ? (
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="gold"
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    updateReservationStatus(r.id, {
+                                      status: "confirmed",
+                                      is_waitlist: false,
+                                    }).then(() => {}),
+                                  "Client promu de la liste d'attente !"
+                                )
+                              }
+                            >
+                              Promouvoir & Confirmer
+                            </Button>
+                          ) : null}
+                          {r.status === "pending" ? (
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="primary"
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    updateReservationStatus(r.id, { status: "confirmed" }).then(
+                                      () => {}
+                                    ),
+                                  "Réservation confirmée."
+                                )
+                              }
+                            >
+                              Confirmer
+                            </Button>
+                          ) : null}
+                          {["pending", "confirmed", "waitlist"].includes(r.status) ? (
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="secondary"
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    updateReservationStatus(r.id, {
+                                      status: "seated",
+                                      is_waitlist: false,
+                                    }).then(() => {}),
+                                  "Client installé à table (Seated)."
+                                )
+                              }
+                            >
+                              Installer (Seated)
+                            </Button>
+                          ) : null}
+                          {r.status === "seated" ? (
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="primary"
+                              onClick={() =>
+                                void runAction(
+                                  () =>
+                                    updateReservationStatus(r.id, { status: "completed" }).then(
+                                      () => {}
+                                    ),
+                                  "Réservation terminée."
+                                )
+                              }
+                            >
+                              Terminer
+                            </Button>
+                          ) : null}
+                          {isLate ? (
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="destructive"
+                              onClick={() =>
+                                void runAction(async () => {
+                                  const res = await alertLateReservation(r.id);
+                                  setLastWhatsappUrl(res.whatsapp_url);
+                                  setMsg(res.alert_message_fr);
+                                })
+                              }
+                            >
+                              <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Alerter retard / WhatsApp</span>
+                            </Button>
+                          ) : null}
+                          {!["completed", "cancelled", "no_show"].includes(r.status) ? (
+                            <>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="ghost"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      updateReservationStatus(r.id, { status: "no_show" }).then(
+                                        () => {}
+                                      ),
+                                    "Marqué absent (No-Show)."
+                                  )
+                                }
+                              >
+                                Absent
+                              </Button>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="ghost"
+                                onClick={() =>
+                                  void runAction(
+                                    () =>
+                                      updateReservationStatus(r.id, { status: "cancelled" }).then(
+                                        () => {}
+                                      ),
+                                    "Réservation annulée."
+                                  )
+                                }
+                              >
+                                Annuler
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </Card>
+                    );
+                  })}
                 </div>
               </div>
             ) : null}

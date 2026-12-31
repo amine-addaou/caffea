@@ -644,6 +644,7 @@ export interface OrderData {
   organization_id: string;
   branch_id: string;
   table_id: string | null;
+  table_number?: string | null;
   order_number: string;
   order_mode: string;
   source: string;
@@ -666,6 +667,7 @@ export interface ReservationData {
   organization_id: string;
   branch_id: string;
   table_id: string | null;
+  table_number?: string | null;
   customer_name: string;
   customer_phone: string | null;
   customer_email: string | null;
@@ -678,6 +680,12 @@ export interface ReservationData {
   created_at: string;
 }
 
+export interface ReservationLateAlertData {
+  status: string;
+  alert_message_fr: string;
+  whatsapp_url: string | null;
+}
+
 export interface PublicMenuData {
   cafe: {
     name: string;
@@ -686,23 +694,42 @@ export interface PublicMenuData {
     city: string | null;
     currency: string;
     opening_hours: Record<string, unknown>;
+    qr_code?: string | null;
     qr_label: string | null;
     order_mode: string | null;
     table_number: string | null;
+    available_tables?: string[];
+    loyalty_enabled?: boolean;
   };
   categories: CategoryData[];
   products: ProductData[];
+}
+
+export interface PublicLoyaltyLookupData {
+  found: boolean;
+  customer_display_name: string | null;
+  loyalty_tier: string | null;
+  loyalty_points: number;
+  visits_count: number;
+  discount_percent: number;
+  perk_label: string | null;
 }
 
 export interface PublicOrderCreatedData {
   order_number: string;
   status: string;
   order_mode: string;
+  table_number?: string | null;
   subtotal_amount: string;
+  discount_amount?: string;
   tax_amount: string;
   total_amount: string;
   currency: string;
   tracking_token: string;
+  loyalty_applied?: boolean;
+  loyalty_tier?: string | null;
+  points_earned?: number;
+  new_points_balance?: number | null;
   items: OrderItemData[];
   created_at: string;
 }
@@ -711,6 +738,7 @@ export interface PublicOrderTrackingData {
   order_number: string;
   status: string;
   order_mode: string;
+  table_number?: string | null;
   payment_status: string;
   subtotal_amount: string;
   tax_amount: string;
@@ -734,6 +762,20 @@ export const createCategory = (payload: {
     body: JSON.stringify(payload),
   });
 
+export const updateCategory = (
+  categoryId: string,
+  payload: {
+    name?: string;
+    description?: string | null;
+    display_order?: number;
+    is_active?: boolean;
+  }
+) =>
+  apiRequest<CategoryData>(`/categories/${categoryId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export const fetchProducts = (signal?: AbortSignal) =>
   apiRequest<ProductData[]>("/products", { signal });
 
@@ -744,13 +786,37 @@ export const createProduct = (payload: {
   description?: string;
   price: number;
   currency?: string;
+  image_url?: string | null;
   allergens?: string[];
   ingredients?: string[];
-  promotion_label?: string;
+  preparation_notes?: string | null;
+  promotion_label?: string | null;
   promotion_price?: number | null;
 }) =>
   apiRequest<ProductData>("/products", {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateProduct = (
+  productId: string,
+  payload: {
+    category_id?: string | null;
+    name?: string;
+    description?: string | null;
+    price?: number;
+    image_url?: string | null;
+    ingredients?: string[];
+    allergens?: string[];
+    preparation_notes?: string | null;
+    promotion_label?: string | null;
+    promotion_price?: number | null;
+    is_available?: boolean;
+    display_order?: number;
+  }
+) =>
+  apiRequest<ProductData>(`/products/${productId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 
@@ -881,29 +947,52 @@ export const createReservation = (payload: {
 
 export const updateReservationStatus = (
   reservationId: string,
-  payload: { status?: string; table_id?: string | null }
+  payload: { status?: string; table_id?: string | null; is_waitlist?: boolean }
 ) =>
   apiRequest<ReservationData>(`/reservations/${reservationId}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
 
+export const alertLateReservation = (reservationId: string) =>
+  apiRequest<ReservationLateAlertData>(`/reservations/${reservationId}/alert-late`, {
+    method: "POST",
+  });
+
 export const fetchPublicMenu = (
   slug: string,
   qrCode?: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  tableParam?: string | null
 ) => {
-  const query = qrCode ? `?qr_code=${encodeURIComponent(qrCode)}` : "";
+  const params = new URLSearchParams();
+  if (qrCode) params.set("qr_code", qrCode);
+  if (tableParam) params.set("table", tableParam);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return apiRequest<PublicMenuData>(`/public/menu/${encodeURIComponent(slug)}${query}`, {
     signal,
   });
 };
 
+export const lookupPublicLoyalty = (slug: string, identifier: string) =>
+  apiRequest<PublicLoyaltyLookupData>(
+    `/public/menu/${encodeURIComponent(slug)}/loyalty-lookup`,
+    {
+      method: "POST",
+      body: JSON.stringify({ identifier }),
+    }
+  );
+
 export const placePublicQrOrder = (payload: {
-  qr_code: string;
+  qr_code?: string | null;
+  org_slug?: string | null;
+  table_number?: string | null;
+  order_mode?: "dine_in" | "takeaway" | "delivery";
   payment_method: "pay_at_counter" | "card_terminal" | "online_pending";
   customer_name?: string;
   customer_notes?: string;
+  loyalty_identifier?: string;
+  join_loyalty?: boolean;
   items: Array<{
     product_id: string;
     quantity: number;
@@ -2977,6 +3066,44 @@ export const calibrateCameraWithAi = (
   payload: { masked_frame_jpeg_b64?: string | null; apply_changes?: boolean }
 ) =>
   apiRequest<CameraAiCalibrateData>(`/vision/cameras/${cameraId}/ai-calibrate`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export interface CameraAiFloorplanTableData {
+  table_number: string;
+  zone: string;
+  capacity: number;
+  pos_x: number;
+  pos_y: number;
+  detected_status: "available" | "occupied" | "needs_cleaning";
+}
+
+export interface CameraAiFloorplanData {
+  camera_id: string;
+  provider_used: string;
+  model_used: string;
+  layout_summary_fr: string;
+  counter_detected: boolean;
+  counter_zone_polygon: number[][];
+  seating_zone_polygon: number[][];
+  till_zone_polygon: number[][];
+  detected_tables: CameraAiFloorplanTableData[];
+  tables_created: number;
+  tables_updated: number;
+  qr_codes_created: number;
+  applied: boolean;
+}
+
+export const generateAiCafeFloorplan = (
+  cameraId: string,
+  payload: {
+    masked_frame_jpeg_b64: string;
+    apply_to_cafe?: boolean;
+    auto_create_qr?: boolean;
+  }
+) =>
+  apiRequest<CameraAiFloorplanData>(`/vision/cameras/${cameraId}/ai-floorplan`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

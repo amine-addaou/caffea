@@ -11,6 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, cast
+from urllib.parse import quote
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_context, db_session, tenant_scoped_session
+from app.models.customers import Customer, LoyaltyTransaction
 from app.models.inventory import InventoryItem, StockMovement
 from app.models.operations import (
     CafeTable,
@@ -51,6 +53,8 @@ from app.schemas.phase4 import (
     ProductResponse,
     ProductUpdateRequest,
     PublicCafeInfo,
+    PublicLoyaltyLookupRequest,
+    PublicLoyaltyLookupResponse,
     PublicMenuResponse,
     PublicOrderCreatedResponse,
     PublicOrderCreateRequest,
@@ -61,6 +65,7 @@ from app.schemas.phase4 import (
     QRCodeResponse,
     QRCodeUpdateRequest,
     ReservationCreateRequest,
+    ReservationLateAlertResponse,
     ReservationResponse,
     ReservationUpdateRequest,
     StaffOrderCreateRequest,
@@ -70,7 +75,7 @@ from app.schemas.phase4 import (
 )
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
-from app.services.automation_service import emit_business_event
+from app.services.automation_service import create_notification_row, emit_business_event
 
 TWO_DP = Decimal("0.01")
 
@@ -96,12 +101,85 @@ def _generate_order_number() -> str:
     return f"ORD-{stamp}-{secrets.token_hex(3).upper()}"
 
 
-def _to_order_response(order: Order) -> OrderResponse:
+def _compute_loyalty_tier(points: int) -> str:
+    if points >= 700:
+        return "vip"
+    if points >= 300:
+        return "gold"
+    if points >= 100:
+        return "silver"
+    return "bronze"
+
+
+def _loyalty_discount_pct(tier: str) -> int:
+    return {"vip": 15, "gold": 10, "silver": 5}.get(tier.lower(), 0)
+
+
+def _loyalty_benefit_label(tier: str, discount_pct: int) -> str:
+    if discount_pct > 0:
+        return f"Avantage {tier.upper()} : -{discount_pct} % automatique + cumul de points"
+    return f"Membre {tier.upper()} : cumul automatique +1 pt / 10 MAD (Silver dès 100 pts = -5 %)"
+
+
+def _normalize_phone_digits(raw: str) -> str:
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if digits.startswith("00212"):
+        return f"0{digits[5:]}"
+    if digits.startswith("212") and len(digits) == 12:
+        return f"0{digits[3:]}"
+    return digits
+
+
+def _mask_customer_name(full_name: str) -> str:
+    parts = [p for p in full_name.strip().split() if p]
+    if not parts:
+        return "Client fidèle"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[1][0].upper()}."
+
+
+async def _find_customer_by_identifier(
+    db: AsyncSession, identifier: str
+) -> Customer | None:
+    cleaned = identifier.strip()
+    if not cleaned:
+        return None
+    if "@" in cleaned:
+        return (
+            await db.execute(
+                select(Customer)
+                .where(Customer.is_active.is_(True), Customer.email == cleaned.lower())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    target_digits = _normalize_phone_digits(cleaned)
+    if len(target_digits) < 6:
+        return None
+    rows = list(
+        (
+            await db.execute(
+                select(Customer)
+                .where(Customer.is_active.is_(True), Customer.phone_number.is_not(None))
+                .limit(500)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        if row.phone_number and _normalize_phone_digits(row.phone_number) == target_digits:
+            return row
+    return None
+
+
+def _to_order_response(order: Order, *, table_number: str | None = None) -> OrderResponse:
     return OrderResponse(
         id=order.id,
         organization_id=order.organization_id,
         branch_id=order.branch_id,
         table_id=order.table_id,
+        table_number=table_number,
         order_number=order.order_number,
         order_mode=order.order_mode,
         source=order.source,
@@ -118,6 +196,15 @@ def _to_order_response(order: Order) -> OrderResponse:
         created_at=order.created_at,
         updated_at=order.updated_at,
     )
+
+
+def _to_reservation_response(
+    res: Reservation, *, table_number: str | None = None
+) -> ReservationResponse:
+    base = ReservationResponse.model_validate(res)
+    if table_number is not None:
+        base.table_number = table_number
+    return base
 
 
 async def _build_verified_order_items(
@@ -583,6 +670,20 @@ async def create_table(payload: TableCreateRequest, *, principal: AuthPrincipal)
         )
         db.add(tbl)
         await db.flush()
+        # Automatically issue a signed printable QR ordering code for every new table
+        auto_code = generate_opaque_token(18)
+        db.add(
+            QRCode(
+                organization_id=principal.organization_id,
+                branch_id=payload.branch_id,
+                table_id=tbl.id,
+                label=f"Table {tbl.table_number} ({tbl.zone})"[:120],
+                order_mode="dine_in",
+                public_code=auto_code,
+                token_hash=hash_token(auto_code),
+            )
+        )
+        await db.flush()
         return TableResponse.model_validate(tbl)
 
 
@@ -716,8 +817,18 @@ async def list_orders(
             if not principal.allowed_branch_ids:
                 return []
             stmt = stmt.where(Order.branch_id.in_(principal.allowed_branch_ids))
-        rows = (await db.execute(stmt)).scalars().all()
-        return [_to_order_response(o) for o in rows]
+        rows = list((await db.execute(stmt)).scalars().all())
+        tbl_ids = {o.table_id for o in rows if o.table_id is not None}
+        tbl_map: dict[uuid.UUID, str] = {}
+        if tbl_ids:
+            tbl_rows = (
+                await db.execute(select(CafeTable).where(CafeTable.id.in_(list(tbl_ids))))
+            ).scalars().all()
+            tbl_map = {t.id: t.table_number for t in tbl_rows}
+        return [
+            _to_order_response(o, table_number=tbl_map.get(o.table_id) if o.table_id else None)
+            for o in rows
+        ]
 
 
 async def create_staff_order(
@@ -761,12 +872,15 @@ async def create_staff_order(
             items=items,
         )
         db.add(order)
-        if payload.table_id is not None and payload.order_mode == "dine_in":
+        tbl_num: str | None = None
+        if payload.table_id is not None:
             tbl = (
                 await db.execute(select(CafeTable).where(CafeTable.id == payload.table_id))
             ).scalar_one_or_none()
             if tbl is not None:
-                tbl.status = "occupied"
+                tbl_num = tbl.table_number
+                if payload.order_mode == "dine_in":
+                    tbl.status = "occupied"
         await db.flush()
         await emit_business_event(
             db,
@@ -783,7 +897,7 @@ async def create_staff_order(
                 "severity": "info",
             },
         )
-        return _to_order_response(order)
+        return _to_order_response(order, table_number=tbl_num)
 
 
 async def update_order_status(
@@ -816,8 +930,17 @@ async def update_order_status(
         order.status = payload.status
         if payload.payment_status is not None:
             order.payment_status = payload.payment_status
+        tbl_num: str | None = None
+        if order.table_id is not None:
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == order.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None:
+                tbl_num = tbl.table_number
+                if payload.status == "completed":
+                    tbl.status = "needs_cleaning"
         await db.flush()
-        return _to_order_response(order)
+        return _to_order_response(order, table_number=tbl_num)
 
 
 async def list_reservations(
@@ -831,8 +954,98 @@ async def list_reservations(
             if not principal.allowed_branch_ids:
                 return []
             stmt = stmt.where(Reservation.branch_id.in_(principal.allowed_branch_ids))
-        rows = (await db.execute(stmt)).scalars().all()
-        return [ReservationResponse.model_validate(r) for r in rows]
+        rows = list((await db.execute(stmt)).scalars().all())
+        tbl_ids = {r.table_id for r in rows if r.table_id is not None}
+        tbl_map: dict[uuid.UUID, str] = {}
+        if tbl_ids:
+            tbl_rows = (
+                await db.execute(select(CafeTable).where(CafeTable.id.in_(list(tbl_ids))))
+            ).scalars().all()
+            tbl_map = {t.id: t.table_number for t in tbl_rows}
+        return [
+            _to_reservation_response(
+                r, table_number=tbl_map.get(r.table_id) if r.table_id else None
+            )
+            for r in rows
+        ]
+
+
+async def alert_late_reservation(
+    reservation_id: uuid.UUID,
+    *,
+    principal: AuthPrincipal,
+) -> ReservationLateAlertResponse:
+    """Alert café owner in-app & generate a WhatsApp link for a delayed reservation."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        res = (
+            await db.execute(select(Reservation).where(Reservation.id == reservation_id))
+        ).scalar_one_or_none()
+        if res is None:
+            raise AppError(
+                code="reservation_not_found",
+                title="Reservation Not Found",
+                detail="Reservation does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, res.branch_id)
+        tbl_label = ""
+        if res.table_id is not None:
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == res.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None:
+                tbl_label = f" (Table {tbl.table_number})"
+
+        now = datetime.now(UTC)
+        res_ts = (
+            res.reserved_for
+            if res.reserved_for.tzinfo
+            else res.reserved_for.replace(tzinfo=UTC)
+        )
+        late_min = max(0, int((now - res_ts).total_seconds() // 60))
+        alert_msg = (
+            f"Alerte réservation CAFFÉA : {res.customer_name} ({res.party_size} pers.){tbl_label} "
+            f"prévue à {res_ts.strftime('%H:%M')} accuse {late_min} min de retard "
+            f"(code {res.confirmation_code})."
+        )
+        digits = "".join(ch for ch in (res.customer_phone or "") if ch.isdigit())
+        if digits.startswith("0") and len(digits) == 10:
+            digits = f"212{digits[1:]}"
+        guest_msg = (
+            f"Bonjour {res.customer_name}, votre table{tbl_label} vous attend toujours "
+            f"(réservation {res.confirmation_code}). Pouvez-vous nous confirmer votre arrivée ?"
+        )
+        wa_url = f"https://wa.me/{digits}?text={quote(guest_msg)}" if digits else None
+
+        await create_notification_row(
+            db,
+            organization_id=principal.organization_id,
+            recipient_user_id=principal.user_id,
+            branch_id=res.branch_id,
+            category="operations",
+            severity="warning",
+            channel="in_app",
+            title=f"Retard réservation - {res.customer_name}",
+            body=alert_msg,
+            is_confidential=False,
+            resource_route="/operations?tab=reservations",
+        )
+        await record_audit_event(
+            db,
+            action="reservation.late_alert_dispatched",
+            resource_type="reservation",
+            resource_id=str(res.id),
+            organization_id=principal.organization_id,
+            branch_id=res.branch_id,
+            actor_user_id=principal.user_id,
+            details={"late_minutes": late_min, "confirmation_code": res.confirmation_code},
+        )
+        return ReservationLateAlertResponse(
+            status="dispatched",
+            alert_message_fr=alert_msg,
+            whatsapp_url=wa_url,
+        )
 
 
 async def create_reservation(
@@ -857,9 +1070,18 @@ async def create_reservation(
             confirmation_code=code,
         )
         db.add(res)
+        tbl_num: str | None = None
+        if res.table_id is not None:
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == res.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None:
+                tbl_num = tbl.table_number
+                if not payload.is_waitlist and tbl.status == "available":
+                    tbl.status = "reserved"
         await db.flush()
         await _emit_new_reservation(db, res, actor_user_id=principal.user_id)
-        return ReservationResponse.model_validate(res)
+        return _to_reservation_response(res, table_number=tbl_num)
 
 
 async def _emit_new_reservation(
@@ -903,14 +1125,22 @@ async def update_reservation(
         _ensure_branch_scope(principal, res.branch_id)
         for k, v in updates.items():
             setattr(res, k, v)
-        if res.table_id is not None and res.status in ("confirmed", "seated"):
+        tbl_num: str | None = None
+        if res.table_id is not None:
             tbl = (
                 await db.execute(select(CafeTable).where(CafeTable.id == res.table_id))
             ).scalar_one_or_none()
             if tbl is not None:
-                tbl.status = "occupied" if res.status == "seated" else "reserved"
+                tbl_num = tbl.table_number
+                if res.status in ("confirmed", "seated"):
+                    tbl.status = "occupied" if res.status == "seated" else "reserved"
+                elif (
+                    res.status in ("completed", "cancelled", "no_show")
+                    and tbl.status == "reserved"
+                ):
+                    tbl.status = "available"
         await db.flush()
-        return ReservationResponse.model_validate(res)
+        return _to_reservation_response(res, table_number=tbl_num)
 
 
 # ---------------------------------------------------------------------------
@@ -918,7 +1148,12 @@ async def update_reservation(
 # ---------------------------------------------------------------------------
 
 
-async def get_public_menu(org_slug: str, *, qr_code: str | None = None) -> PublicMenuResponse:
+async def get_public_menu(
+    org_slug: str,
+    *,
+    qr_code: str | None = None,
+    table: str | None = None,
+) -> PublicMenuResponse:
     """Resolve an active cafe's public digital menu with zero private tenant exposure."""
     async with db_session() as db:
         await db.execute(
@@ -943,6 +1178,7 @@ async def get_public_menu(org_slug: str, *, qr_code: str | None = None) -> Publi
 
         await apply_rls_context(db, organization_id=org.id)
 
+        resolved_qr_code: str | None = None
         qr_label: str | None = None
         order_mode: str | None = None
         table_number: str | None = None
@@ -966,6 +1202,7 @@ async def get_public_menu(org_slug: str, *, qr_code: str | None = None) -> Publi
                     status_code=404,
                 )
             qr_row.scan_count += 1
+            resolved_qr_code = qr_row.public_code
             qr_label = qr_row.label
             order_mode = qr_row.order_mode
             filter_branch_id = qr_row.branch_id
@@ -975,6 +1212,74 @@ async def get_public_menu(org_slug: str, *, qr_code: str | None = None) -> Publi
                 ).scalar_one_or_none()
                 if tbl is not None:
                     table_number = tbl.table_number
+        elif table and table.strip():
+            # Support legacy/printed ?table=<public_code> OR ?table=<table_number> seamlessly!
+            cand = table.strip()
+            qr_by_hash = (
+                await db.execute(
+                    select(QRCode).where(
+                        QRCode.token_hash == hash_token(cand),
+                        QRCode.is_active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+            if qr_by_hash is not None:
+                qr_by_hash.scan_count += 1
+                resolved_qr_code = qr_by_hash.public_code
+                qr_label = qr_by_hash.label
+                order_mode = qr_by_hash.order_mode
+                filter_branch_id = qr_by_hash.branch_id
+                if qr_by_hash.table_id is not None:
+                    tbl = (
+                        await db.execute(
+                            select(CafeTable).where(CafeTable.id == qr_by_hash.table_id)
+                        )
+                    ).scalar_one_or_none()
+                    if tbl is not None:
+                        table_number = tbl.table_number
+            else:
+                tbl_match = (
+                    await db.execute(
+                        select(CafeTable)
+                        .where(
+                            CafeTable.is_active.is_(True),
+                            CafeTable.table_number.ilike(cand),
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if tbl_match is not None:
+                    table_number = tbl_match.table_number
+                    order_mode = "dine_in"
+                    filter_branch_id = tbl_match.branch_id
+                    linked_qr = (
+                        await db.execute(
+                            select(QRCode)
+                            .where(
+                                QRCode.table_id == tbl_match.id,
+                                QRCode.is_active.is_(True),
+                            )
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    if linked_qr is not None:
+                        linked_qr.scan_count += 1
+                        resolved_qr_code = linked_qr.public_code
+                        qr_label = linked_qr.label
+
+        active_tables = list(
+            (
+                await db.execute(
+                    select(CafeTable)
+                    .where(CafeTable.is_active.is_(True))
+                    .order_by(CafeTable.table_number.asc())
+                    .limit(80)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        available_tables = [t.table_number for t in active_tables]
 
         categories = (
             (
@@ -1011,12 +1316,60 @@ async def get_public_menu(org_slug: str, *, qr_code: str | None = None) -> Publi
                 city=org.city,
                 currency=org.currency,
                 opening_hours=org.opening_hours,
+                qr_code=resolved_qr_code,
                 qr_label=qr_label,
-                order_mode=order_mode,
+                order_mode=order_mode or "dine_in",
                 table_number=table_number,
+                available_tables=available_tables,
+                loyalty_enabled=True,
             ),
             categories=[CategoryResponse.model_validate(c) for c in categories],
             products=[ProductResponse.model_validate(p) for p in products],
+        )
+
+
+async def lookup_public_loyalty(
+    org_slug: str, payload: PublicLoyaltyLookupRequest
+) -> PublicLoyaltyLookupResponse:
+    """Verify if a QR guest belongs to this cafe's loyalty program without exposing full PII."""
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.public_org_slug', :slug, true)"),
+            {"slug": org_slug.strip().lower()},
+        )
+        org = (
+            await db.execute(
+                select(Organization).where(
+                    Organization.slug == org_slug.strip().lower(),
+                    Organization.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if org is None:
+            raise AppError(
+                code="menu_not_found",
+                title="Menu Not Found",
+                detail="No active cafe matches this URL.",
+                status_code=404,
+            )
+        await apply_rls_context(db, organization_id=org.id)
+        cust = await _find_customer_by_identifier(db, payload.identifier)
+        if cust is None:
+            return PublicLoyaltyLookupResponse(
+                found=False,
+                benefit_label_fr=(
+                    "Aucun compte fidélité trouvé avec cet identifiant. "
+                    "Cochez « Rejoindre la fidélité » pour cumuler des points dès cette commande !"
+                ),
+            )
+        disc_pct = _loyalty_discount_pct(cust.loyalty_tier)
+        return PublicLoyaltyLookupResponse(
+            found=True,
+            masked_name=_mask_customer_name(cust.full_name),
+            loyalty_tier=cust.loyalty_tier,
+            loyalty_points=cust.loyalty_points,
+            discount_percent=disc_pct,
+            benefit_label_fr=_loyalty_benefit_label(cust.loyalty_tier, disc_pct),
         )
 
 
@@ -1026,58 +1379,192 @@ async def place_public_qr_order(
     ip_address: str | None,
     user_agent: str | None,
 ) -> PublicOrderCreatedResponse:
-    """Create a customer order strictly from an active signed QR token and DB product prices."""
-    qr_digest = hash_token(payload.qr_code.strip())
+    """Create a customer order from a signed QR token OR active cafe menu + optional loyalty."""
     tracking_token = generate_opaque_token(24)
 
     async with db_session() as db:
-        await db.execute(
-            text("SELECT set_config('app.public_qr_token_hash', :h, true)"),
-            {"h": qr_digest},
-        )
-        qr = (
+        org: Organization | None = None
+        branch_id: uuid.UUID | None = None
+        table_id: uuid.UUID | None = None
+        table_number: str | None = None
+        qr_id: uuid.UUID | None = None
+        order_mode = payload.order_mode
+
+        if payload.qr_code and payload.qr_code.strip():
+            qr_digest = hash_token(payload.qr_code.strip())
             await db.execute(
-                select(QRCode).where(
-                    QRCode.token_hash == qr_digest,
-                    QRCode.is_active.is_(True),
-                )
+                text("SELECT set_config('app.public_qr_token_hash', :h, true)"),
+                {"h": qr_digest},
             )
-        ).scalar_one_or_none()
-        if qr is None:
+            qr = (
+                await db.execute(
+                    select(QRCode).where(
+                        QRCode.token_hash == qr_digest,
+                        QRCode.is_active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+            if qr is None:
+                raise AppError(
+                    code="invalid_qr_code",
+                    title="Invalid QR Code",
+                    detail="This QR ordering code is invalid or deactivated.",
+                    status_code=404,
+                )
+            await apply_rls_context(db, organization_id=qr.organization_id)
+            org = (
+                await db.execute(select(Organization).where(Organization.id == qr.organization_id))
+            ).scalar_one()
+            branch_id = qr.branch_id
+            table_id = qr.table_id
+            qr_id = qr.id
+            order_mode = cast(Any, qr.order_mode)
+            if table_id is not None:
+                tbl_row = (
+                    await db.execute(select(CafeTable).where(CafeTable.id == table_id))
+                ).scalar_one_or_none()
+                if tbl_row is not None:
+                    table_number = tbl_row.table_number
+        elif payload.org_slug and payload.org_slug.strip():
+            slug_clean = payload.org_slug.strip().lower()
+            await db.execute(
+                text("SELECT set_config('app.public_org_slug', :slug, true)"),
+                {"slug": slug_clean},
+            )
+            org = (
+                await db.execute(
+                    select(Organization).where(
+                        Organization.slug == slug_clean,
+                        Organization.status == "active",
+                    )
+                )
+            ).scalar_one_or_none()
+            if org is None:
+                raise AppError(
+                    code="menu_not_found",
+                    title="Cafe Not Found",
+                    detail="No active cafe matches this URL.",
+                    status_code=404,
+                )
+            await apply_rls_context(db, organization_id=org.id)
+            if payload.table_number and payload.table_number.strip():
+                tbl_match = (
+                    await db.execute(
+                        select(CafeTable)
+                        .where(
+                            CafeTable.is_active.is_(True),
+                            CafeTable.table_number.ilike(payload.table_number.strip()),
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if tbl_match is not None:
+                    table_id = tbl_match.id
+                    table_number = tbl_match.table_number
+                    branch_id = tbl_match.branch_id
+            if branch_id is None:
+                br = (
+                    await db.execute(
+                        select(Branch)
+                        .where(Branch.is_active.is_(True))
+                        .order_by(Branch.is_primary.desc(), Branch.created_at.asc())
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if br is None:
+                    raise AppError(
+                        code="no_active_branch",
+                        title="Ordering Unavailable",
+                        detail="No active branch is accepting orders.",
+                        status_code=400,
+                    )
+                branch_id = br.id
+        else:
             raise AppError(
                 code="invalid_qr_code",
-                title="Invalid QR Code",
-                detail="This QR ordering code is invalid or deactivated.",
-                status_code=404,
+                title="QR Code or Cafe Required",
+                detail="Provide a valid qr_code or org_slug to submit an order.",
+                status_code=422,
             )
 
-        await apply_rls_context(db, organization_id=qr.organization_id)
-        org = (
-            await db.execute(select(Organization).where(Organization.id == qr.organization_id))
-        ).scalar_one()
+        assert org is not None and branch_id is not None
 
-        items, subtotal, tax_amount, total_amount = await _build_verified_order_items(
+        items, raw_subtotal, _, _ = await _build_verified_order_items(
             db,
-            organization_id=qr.organization_id,
-            branch_id=qr.branch_id,
+            organization_id=org.id,
+            branch_id=branch_id,
             item_inputs=payload.items,
             tax_rate_percent=org.tax_rate_percent,
         )
 
+        # Server-verified Loyalty discount & points earning (zero client-side price trust!)
+        loyalty_cust: Customer | None = None
+        discount_amount = Decimal("0.00")
+        loyalty_applied = False
+        loyalty_tier: str | None = None
+        points_earned = 0
+        new_points_balance: int | None = None
+
+        if payload.loyalty_identifier and payload.loyalty_identifier.strip():
+            ident = payload.loyalty_identifier.strip()
+            loyalty_cust = await _find_customer_by_identifier(db, ident)
+            if loyalty_cust is None and payload.join_loyalty:
+                is_email = "@" in ident
+                loyalty_cust = Customer(
+                    organization_id=org.id,
+                    branch_id=branch_id,
+                    full_name=(payload.customer_name or "Client Fidèle").strip()[:160],
+                    email=ident.lower() if is_email else None,
+                    phone_number=None if is_email else ident[:40],
+                    preferred_locale="fr",
+                    marketing_opt_in=False,
+                    loyalty_points=0,
+                    loyalty_tier="bronze",
+                    visits_count=0,
+                    total_spent=Decimal("0.00"),
+                )
+                db.add(loyalty_cust)
+                await db.flush()
+
+        if loyalty_cust is not None:
+            loyalty_applied = True
+            loyalty_tier = loyalty_cust.loyalty_tier
+            disc_pct = _loyalty_discount_pct(loyalty_cust.loyalty_tier)
+            if disc_pct > 0:
+                discount_amount = _quantize(
+                    raw_subtotal * Decimal(disc_pct) / Decimal("100")
+                )
+
+        effective_subtotal = max(Decimal("0.00"), raw_subtotal - discount_amount)
+        tax_amount = _quantize(effective_subtotal * (org.tax_rate_percent / Decimal("100")))
+        total_amount = _quantize(effective_subtotal + tax_amount)
+
+        notes_combined = (payload.customer_notes or "").strip()
+        if loyalty_applied and loyalty_tier:
+            tag = (
+                f"[Fidélité {loyalty_tier.upper()}"
+                + (f" -{discount_amount} {org.currency}" if discount_amount > 0 else "")
+                + "]"
+            )
+            notes_combined = f"{tag} {notes_combined}".strip()[:500]
+
         order = Order(
-            organization_id=qr.organization_id,
-            branch_id=qr.branch_id,
-            table_id=qr.table_id,
-            qr_code_id=qr.id,
+            organization_id=org.id,
+            branch_id=branch_id,
+            table_id=table_id,
+            qr_code_id=qr_id,
             order_number=_generate_order_number(),
-            order_mode=qr.order_mode,
+            order_mode=order_mode,
             source="qr_menu",
             status="pending",
             payment_method=payload.payment_method,
             payment_status="unpaid",
-            customer_name=payload.customer_name,
-            customer_notes=payload.customer_notes,
-            subtotal_amount=subtotal,
+            customer_name=(
+                payload.customer_name
+                or (loyalty_cust.full_name if loyalty_cust else None)
+            ),
+            customer_notes=notes_combined or None,
+            subtotal_amount=effective_subtotal,
             tax_amount=tax_amount,
             total_amount=total_amount,
             currency=org.currency,
@@ -1086,12 +1573,82 @@ async def place_public_qr_order(
         )
         db.add(order)
 
-        if qr.table_id is not None and qr.order_mode == "dine_in":
+        if table_id is not None and order_mode == "dine_in":
             tbl = (
-                await db.execute(select(CafeTable).where(CafeTable.id == qr.table_id))
+                await db.execute(select(CafeTable).where(CafeTable.id == table_id))
             ).scalar_one_or_none()
             if tbl is not None and tbl.status == "available":
                 tbl.status = "occupied"
+
+        await db.flush()
+
+        # Credit loyalty points & visit stats directly in CRM (/customers)
+        if loyalty_cust is not None:
+            points_earned = max(1, int(total_amount // Decimal("10")))
+            before_pts = loyalty_cust.loyalty_points
+            after_pts = before_pts + points_earned
+            loyalty_cust.loyalty_points = after_pts
+            loyalty_cust.loyalty_tier = _compute_loyalty_tier(after_pts)
+            loyalty_cust.visits_count += 1
+            loyalty_cust.total_spent = _quantize(loyalty_cust.total_spent + total_amount)
+            loyalty_tier = loyalty_cust.loyalty_tier
+            new_points_balance = after_pts
+            db.add(
+                LoyaltyTransaction(
+                    organization_id=org.id,
+                    customer_id=loyalty_cust.id,
+                    order_id=order.id,
+                    transaction_type="earn",
+                    points_delta=points_earned,
+                    balance_before=before_pts,
+                    balance_after=after_pts,
+                    reason=f"Commande QR {order.order_number}",
+                )
+            )
+
+        # Auto-deduct linked inventory stock for QR orders just like POS tickets
+        qty_by_prod: dict[uuid.UUID, int] = {}
+        for it in order.items:
+            if it.product_id is not None:
+                qty_by_prod[it.product_id] = qty_by_prod.get(it.product_id, 0) + it.quantity
+        if qty_by_prod:
+            inv_rows = list(
+                (
+                    await db.execute(
+                        select(InventoryItem).where(
+                            InventoryItem.branch_id == branch_id,
+                            InventoryItem.is_active.is_(True),
+                            InventoryItem.linked_product_id.in_(list(qty_by_prod.keys())),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for inv in inv_rows:
+                if inv.linked_product_id is None:
+                    continue
+                sold_qty = Decimal(qty_by_prod.get(inv.linked_product_id, 0))
+                if sold_qty <= 0:
+                    continue
+                before_q = inv.current_quantity
+                after_q = max(Decimal("0.000"), before_q - sold_qty)
+                inv.current_quantity = after_q
+                db.add(
+                    StockMovement(
+                        organization_id=org.id,
+                        branch_id=branch_id,
+                        inventory_item_id=inv.id,
+                        movement_type="sale_consumption",
+                        quantity_delta=-sold_qty,
+                        quantity_before=before_q,
+                        quantity_after=after_q,
+                        unit_cost_snapshot=inv.unit_cost,
+                        reason=f"Commande QR {order.order_number}",
+                        reference_type="qr_order",
+                        reference_id=order.id,
+                    )
+                )
 
         await db.flush()
         await record_audit_event(
@@ -1099,37 +1656,49 @@ async def place_public_qr_order(
             action="order.qr_placed",
             resource_type="order",
             resource_id=str(order.id),
-            organization_id=qr.organization_id,
-            branch_id=qr.branch_id,
+            organization_id=org.id,
+            branch_id=branch_id,
             ip_address=ip_address,
             user_agent=user_agent,
-            details={"order_number": order.order_number, "total": str(order.total_amount)},
+            details={
+                "order_number": order.order_number,
+                "table_number": table_number,
+                "total": str(order.total_amount),
+                "loyalty_applied": loyalty_applied,
+            },
         )
 
         await emit_business_event(
             db,
-            organization_id=qr.organization_id,
+            organization_id=org.id,
             trigger_type="new_order",
             idempotency_key=f"qr_order:{order.id.hex[:16]}",
             trigger_payload={
                 "order_id": str(order.id),
                 "order_number": order.order_number,
+                "table_number": table_number,
                 "amount": str(order.total_amount),
                 "source": "qr_menu",
                 "severity": "info",
             },
-            branch_id=qr.branch_id,
+            branch_id=branch_id,
         )
 
         return PublicOrderCreatedResponse(
             order_number=order.order_number,
             status=order.status,
             order_mode=order.order_mode,
+            table_number=table_number,
             subtotal_amount=order.subtotal_amount,
+            discount_amount=discount_amount,
             tax_amount=order.tax_amount,
             total_amount=order.total_amount,
             currency=order.currency,
             tracking_token=tracking_token,
+            loyalty_applied=loyalty_applied,
+            loyalty_tier=loyalty_tier,
+            points_earned=points_earned,
+            new_points_balance=new_points_balance,
             items=[OrderItemResponse.model_validate(it) for it in order.items],
             created_at=order.created_at,
         )
@@ -1159,10 +1728,18 @@ async def track_public_order(tracking_token: str) -> PublicOrderTrackingResponse
             .scalars()
             .all()
         )
+        tbl_num: str | None = None
+        if order.table_id is not None:
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == order.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None:
+                tbl_num = tbl.table_number
         return PublicOrderTrackingResponse(
             order_number=order.order_number,
             status=order.status,
             order_mode=order.order_mode,
+            table_number=tbl_num,
             payment_status=order.payment_status,
             subtotal_amount=order.subtotal_amount,
             tax_amount=order.tax_amount,

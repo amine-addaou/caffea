@@ -28,6 +28,8 @@ from app.schemas.phase4 import (
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
+    PublicLoyaltyLookupRequest,
+    PublicLoyaltyLookupResponse,
     PublicMenuResponse,
     PublicOrderCreatedResponse,
     PublicOrderCreateRequest,
@@ -38,6 +40,7 @@ from app.schemas.phase4 import (
     QRCodeResponse,
     QRCodeUpdateRequest,
     ReservationCreateRequest,
+    ReservationLateAlertResponse,
     ReservationResponse,
     ReservationUpdateRequest,
     StaffOrderCreateRequest,
@@ -228,6 +231,17 @@ async def update_reservation(
     return await operations_service.update_reservation(reservation_id, payload, principal=principal)
 
 
+@router.post(
+    "/reservations/{reservation_id}/alert-late",
+    response_model=ReservationLateAlertResponse,
+)
+async def alert_late_reservation(
+    reservation_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
+) -> ReservationLateAlertResponse:
+    return await operations_service.alert_late_reservation(reservation_id, principal=principal)
+
+
 # --- Public Customer Digital Menu, QR Ordering & Reservations ---
 
 
@@ -235,8 +249,34 @@ async def update_reservation(
 async def get_public_menu(
     org_slug: str,
     qr_code: str | None = Query(default=None),
+    table: str | None = Query(default=None),
 ) -> PublicMenuResponse:
-    return await operations_service.get_public_menu(org_slug, qr_code=qr_code)
+    return await operations_service.get_public_menu(org_slug, qr_code=qr_code, table=table)
+
+
+@router.post(
+    "/public/menu/{org_slug}/loyalty-lookup",
+    response_model=PublicLoyaltyLookupResponse,
+)
+async def lookup_public_loyalty(
+    org_slug: str,
+    payload: PublicLoyaltyLookupRequest,
+    request: Request,
+) -> PublicLoyaltyLookupResponse:
+    ip, _ = extract_client_meta(request)
+    allowed, _ = await get_rate_limiter().check_and_increment(
+        key=f"loyalty_lookup:{ip or 'unknown'}:{org_slug.lower()}",
+        limit=15,
+        window_seconds=300,
+    )
+    if not allowed:
+        raise AppError(
+            code="rate_limit_exceeded",
+            title="Too Many Loyalty Lookups",
+            detail="Please wait a moment before checking loyalty again.",
+            status_code=429,
+        )
+    return await operations_service.lookup_public_loyalty(org_slug, payload)
 
 
 @router.post(
@@ -249,8 +289,9 @@ async def place_public_qr_order(
     request: Request,
 ) -> PublicOrderCreatedResponse:
     ip, ua = extract_client_meta(request)
+    rate_suffix = (payload.qr_code or payload.org_slug or "menu")[:12]
     allowed, _ = await get_rate_limiter().check_and_increment(
-        key=f"qr_order:{ip or 'unknown'}:{payload.qr_code[:12]}",
+        key=f"qr_order:{ip or 'unknown'}:{rate_suffix}",
         limit=15,
         window_seconds=300,
     )

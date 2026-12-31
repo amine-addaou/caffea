@@ -621,3 +621,34 @@ class VisionHdFrameAnalyzeResponse(BaseModel):
     scene: VisionHdSceneSummary
     detections: list[VisionHdDetectionBox]
     stock_observations: list[VisionHdStockObservation]
+
+
+class CameraAiFloorplanTable(BaseModel):
+    table_number: str = Field(min_length=1, max_length=32)
+    zone: str = Field(default="Salle Principale", min_length=1, max_length=64)
+    capacity: int = Field(default=4, ge=1, le=20)
+    pos_x: int = Field(default=500, ge=0, le=1000)
+    pos_y: int = Field(default=500, ge=0, le=1000)
+    detected_status: Literal["available", "occupied", "needs_cleaning"] = "available"
+
+
+class CameraAiFloorplanRequest(BaseModel):
+    masked_frame_jpeg_b64: str = Field(min_length=100, max_length=1_400_000)
+    apply_to_cafe: bool = True
+    auto_create_qr: bool = True
+
+
+class CameraAiFloorplanResponse(BaseModel):
+    camera_id: uuid.UUID
+    provider_used: str
+    model_used: str
+    layout_summary_fr: str
+    counter_detected: bool
+    counter_zone_polygon: list[list[float]]
+    seating_zone_polygon: list[list[float]]
+    till_zone_polygon: list[list[float]]
+    detected_tables: list[CameraAiFloorplanTable]
+    tables_created: int
+    tables_updated: int
+    qr_codes_created: int
+    applied: bool

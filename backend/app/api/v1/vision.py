@@ -17,6 +17,8 @@ from app.schemas.phase11 import (
     BridgePairingResponse,
     CameraAiCalibrateRequest,
     CameraAiCalibrateResponse,
+    CameraAiFloorplanRequest,
+    CameraAiFloorplanResponse,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
@@ -73,6 +75,18 @@ async def calibrate_camera_with_ai(
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> CameraAiCalibrateResponse:
     return await svc.calibrate_camera_with_ai(camera_id, payload, principal=principal)
+
+
+@router.post(
+    "/cameras/{camera_id}/ai-floorplan",
+    response_model=CameraAiFloorplanResponse,
+)
+async def generate_ai_cafe_floorplan(
+    camera_id: uuid.UUID,
+    payload: CameraAiFloorplanRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> CameraAiFloorplanResponse:
+    return await svc.generate_ai_cafe_floorplan(camera_id, payload, principal=principal)
 
 
 @router.post(

@@ -55,6 +55,9 @@ from app.schemas.phase11 import (
     BridgePairingResponse,
     CameraAiCalibrateRequest,
     CameraAiCalibrateResponse,
+    CameraAiFloorplanRequest,
+    CameraAiFloorplanResponse,
+    CameraAiFloorplanTable,
     CameraCndpAckRequest,
     CameraCreateRequest,
     CameraResponse,
@@ -1865,7 +1868,7 @@ async def get_vision_live_operations(
                 )
 
             qr_menu_path = (
-                f"/fr/menu/{org_slug}?table={qr.public_code}"
+                f"/fr/menu/{org_slug}?qr={qr.public_code}&table={quote(t.table_number)}"
                 if qr is not None
                 else f"/fr/menu/{org_slug}?table={quote(t.table_number)}"
             )
@@ -3322,4 +3325,402 @@ async def analyze_edge_frame_hd(
         await apply_rls_tenant_scope(db, camera.organization_id)
         return await _analyze_hd_frame_for_camera(
             db, camera, payload, source_tag="phone_qr_hd_vision"
+        )
+
+
+_FLOORPLAN_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "layout_summary_fr": {"type": "STRING"},
+        "counter_detected": {"type": "BOOLEAN"},
+        "counter_box_2d": {"type": "ARRAY", "items": {"type": "INTEGER"}},
+        "seating_box_2d": {"type": "ARRAY", "items": {"type": "INTEGER"}},
+        "till_box_2d": {"type": "ARRAY", "items": {"type": "INTEGER"}},
+        "tables": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "table_number": {"type": "STRING"},
+                    "zone": {"type": "STRING"},
+                    "capacity": {"type": "INTEGER"},
+                    "pos_x": {"type": "INTEGER"},
+                    "pos_y": {"type": "INTEGER"},
+                    "detected_status": {
+                        "type": "STRING",
+                        "enum": ["available", "occupied", "needs_cleaning"],
+                    },
+                },
+                "required": [
+                    "table_number",
+                    "zone",
+                    "capacity",
+                    "pos_x",
+                    "pos_y",
+                    "detected_status",
+                ],
+            },
+        },
+    },
+    "required": [
+        "layout_summary_fr",
+        "counter_detected",
+        "counter_box_2d",
+        "seating_box_2d",
+        "till_box_2d",
+        "tables",
+    ],
+}
+
+
+def _box2d_to_polygon01(
+    raw_box: object, default_poly: list[list[float]]
+) -> list[list[float]]:
+    if isinstance(raw_box, list) and len(raw_box) == 4:
+        try:
+            y1 = max(0.02, min(0.98, round(float(raw_box[0]) / 1000.0, 3)))
+            x1 = max(0.02, min(0.98, round(float(raw_box[1]) / 1000.0, 3)))
+            y2 = max(0.02, min(0.98, round(float(raw_box[2]) / 1000.0, 3)))
+            x2 = max(0.02, min(0.98, round(float(raw_box[3]) / 1000.0, 3)))
+            if x2 > x1 + 0.04 and y2 > y1 + 0.04:
+                return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+        except (TypeError, ValueError):
+            pass
+    return default_poly
+
+
+async def generate_ai_cafe_floorplan(
+    camera_id: uuid.UUID,
+    payload: CameraAiFloorplanRequest,
+    *,
+    principal: AuthPrincipal,
+) -> CameraAiFloorplanResponse:
+    """Auto-map the café's counter, till, seating zone & every table via Gemini Vision AI.
+
+    Privacy (Morocco Law 09-08): the photo/frame is analyzed in RAM only and immediately
+    discarded — zero images stored on disk, database, or object storage.
+    """
+    assert principal.organization_id is not None
+    settings = get_settings()
+
+    default_counter_poly = [[0.56, 0.22], [0.95, 0.22], [0.95, 0.62], [0.56, 0.62]]
+    default_seating_poly = [[0.05, 0.24], [0.54, 0.24], [0.54, 0.94], [0.05, 0.94]]
+    default_till_poly = [[0.62, 0.64], [0.95, 0.64], [0.95, 0.92], [0.62, 0.92]]
+
+    raw_b64 = payload.masked_frame_jpeg_b64.strip()
+    if raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[-1]
+
+    api_key_obj = settings.gemini_api_key or settings.assistant_gemini_api_key
+    configured_model = (settings.gemini_model or "gemini-3.5-flash-lite").removeprefix("models/")
+    candidate_models = list(
+        dict.fromkeys(["gemini-3.6-flash", configured_model, "gemini-3.5-flash-lite"])
+    )
+
+    counter_detected = False
+    counter_poly = default_counter_poly
+    seating_poly = default_seating_poly
+    till_poly = default_till_poly
+    detected_tables: list[CameraAiFloorplanTable] = []
+    layout_summary_fr = (
+        "Plan du café analysé automatiquement : zones comptoir, caisse et tables synchronisées."
+    )
+    provider_used = "deterministic_fallback"
+    model_used = candidate_models[0]
+
+    if api_key_obj is not None and len(raw_b64) >= 120:
+        gemini_key = api_key_obj.get_secret_value().strip()
+        prompt = (
+            "Tu es un architecte d'intérieur IA et ingénieur vision pour cafés et restaurants "
+            "(conformité Loi 09-08 : ZÉRO reconnaissance faciale). Analyse cette image réelle du "
+            "café pour cartographier automatiquement son plan 2D :\n"
+            "1. Identifie s'il y a un comptoir / bar / machine espresso (counter_detected=true) "
+            "et sa zone counter_box_2d=[ymin, xmin, ymax, xmax] (entiers 0..1000), ainsi que "
+            "till_box_2d (poste de caisse/POS) et seating_box_2d (salle des tables).\n"
+            "2. Liste CHAQUE table physique visible dans `tables` (jusqu'à 24 tables), numérotées "
+            "proprement T-01, T-02, T-03... selon leur position réelle sur le plan :\n"
+            "   - pos_x (0=gauche .. 1000=droite), pos_y (0=haut/fond .. 1000=bas/premier plan)\n"
+            "   - zone : ex. 'Salle Principale', 'Terrasse', 'Comptoir', 'Salon VIP'\n"
+            "   - capacity : nombre estimé de chaises/places (2, 4, 6, etc.)\n"
+            "   - detected_status : 'available' (vide/propre), 'occupied' (clients assis), "
+            "ou 'needs_cleaning' (vide avec tasses usagées).\n"
+            "3. Rédige layout_summary_fr en 1 ou 2 phrases claires en français décrivant la "
+            "disposition détectée (emplacement du comptoir, nombre de tables et zones)."
+        )
+
+        def _build_floorplan_body(
+            with_high_res: bool, with_minimal: bool, with_schema: bool
+        ) -> dict[str, Any]:
+            gen_cfg: dict[str, Any] = {
+                "temperature": 0.1,
+                "maxOutputTokens": 4096,
+                "responseMimeType": "application/json",
+            }
+            if with_schema:
+                gen_cfg["responseSchema"] = _FLOORPLAN_RESPONSE_SCHEMA
+            if with_high_res:
+                gen_cfg["mediaResolution"] = "MEDIA_RESOLUTION_HIGH"
+            if with_minimal:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+            return {
+                "contents": [
+                    {
+                        "parts": [
+                            {"text": prompt},
+                            {"inline_data": {"mime_type": "image/jpeg", "data": raw_b64}},
+                        ]
+                    }
+                ],
+                "generationConfig": gen_cfg,
+            }
+
+        async with httpx.AsyncClient(timeout=18.0) as client:
+            for cand_model in candidate_models:
+                url = (
+                    "https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{quote(cand_model, safe='')}:generateContent"
+                )
+                headers = {
+                    "x-goog-api-key": gemini_key,
+                    "Content-Type": "application/json",
+                }
+                resp: httpx.Response | None = None
+                for with_high_res, with_minimal, with_schema in [
+                    (True, True, True),
+                    (True, True, False),
+                    (False, False, False),
+                ]:
+                    try:
+                        resp = await client.post(
+                            url,
+                            headers=headers,
+                            json=_build_floorplan_body(with_high_res, with_minimal, with_schema),
+                        )
+                    except httpx.HTTPError:
+                        resp = None
+                        break
+                    if resp.status_code == 400 and (with_high_res or with_minimal or with_schema):
+                        continue
+                    break
+
+                if resp is None or resp.status_code != 200:
+                    continue
+
+                try:
+                    data = resp.json()
+                    parts = (
+                        data.get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [])
+                    )
+                    text_out = "".join(
+                        p.get("text", "")
+                        for p in parts
+                        if isinstance(p, dict)
+                        and isinstance(p.get("text"), str)
+                        and not p.get("thought")
+                    ).strip()
+                    if text_out.startswith("```"):
+                        text_out = text_out.strip("`").removeprefix("json").strip()
+                    parsed = json.loads(text_out)
+                    counter_detected = bool(parsed.get("counter_detected", False))
+                    counter_poly = _box2d_to_polygon01(
+                        parsed.get("counter_box_2d"), default_counter_poly
+                    )
+                    seating_poly = _box2d_to_polygon01(
+                        parsed.get("seating_box_2d"), default_seating_poly
+                    )
+                    till_poly = _box2d_to_polygon01(
+                        parsed.get("till_box_2d"), default_till_poly
+                    )
+                    cand_summary = str(parsed.get("layout_summary_fr", "")).strip()
+                    if cand_summary:
+                        layout_summary_fr = cand_summary[:400]
+
+                    raw_tables = parsed.get("tables")
+                    seen_nums: set[str] = set()
+                    if isinstance(raw_tables, list):
+                        for idx, item in enumerate(raw_tables[:24], start=1):
+                            if not isinstance(item, dict):
+                                continue
+                            raw_num = str(item.get("table_number") or f"T-{idx:02d}").strip()[:32]
+                            if not raw_num or raw_num.upper() in seen_nums:
+                                raw_num = f"T-{idx:02d}"
+                            seen_nums.add(raw_num.upper())
+                            raw_zone = str(item.get("zone") or "Salle Principale").strip()[:64]
+                            raw_cap = _safe_nonneg_int(item.get("capacity"), cap=20)
+                            cap = max(1, raw_cap if raw_cap > 0 else 4)
+                            px = _safe_nonneg_int(item.get("pos_x"), cap=960)
+                            py = _safe_nonneg_int(item.get("pos_y"), cap=960)
+                            px = max(40, px)
+                            py = max(40, py)
+                            raw_st = str(item.get("detected_status") or "available").strip()
+                            st: Literal["available", "occupied", "needs_cleaning"] = (
+                                cast(Literal["available", "occupied", "needs_cleaning"], raw_st)
+                                if raw_st in {"available", "occupied", "needs_cleaning"}
+                                else "available"
+                            )
+                            detected_tables.append(
+                                CameraAiFloorplanTable(
+                                    table_number=raw_num,
+                                    zone=raw_zone or "Salle Principale",
+                                    capacity=cap,
+                                    pos_x=px,
+                                    pos_y=py,
+                                    detected_status=st,
+                                )
+                            )
+                    model_used = cand_model
+                    provider_used = f"gemini_floorplan:{cand_model}"
+                    break
+                except (ValueError, KeyError, IndexError, TypeError):
+                    continue
+
+    tables_created = 0
+    tables_updated = 0
+    qr_codes_created = 0
+    applied = False
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+
+        # If AI found no tables (e.g. close-up or fallback), sync existing branch tables positions
+        if not detected_tables and provider_used == "deterministic_fallback":
+            layout_summary_fr = (
+                "Analyse IA cloud indisponible — zones comptoir et salle par défaut prêtes. "
+                "Vérifiez la vue caméra ou rechargez une photo plus large de la salle."
+            )
+
+        if payload.apply_to_cafe:
+            total_cap = max(12, sum(t.capacity for t in detected_tables) or 24)
+            camera.zones = [
+                {
+                    "zone_id": "z_seating_main",
+                    "name": "Salle Principale",
+                    "zone_type": "seating_area",
+                    "capacity": total_cap,
+                    "polygon": seating_poly,
+                },
+                {
+                    "zone_id": "z_pickup",
+                    "name": "Retrait Comptoir",
+                    "zone_type": "counter_pickup",
+                    "polygon": counter_poly,
+                },
+                {
+                    "zone_id": "z_till",
+                    "name": "Zone Caisse",
+                    "zone_type": "till_area",
+                    "polygon": till_poly,
+                },
+            ]
+            if counter_detected and detected_tables:
+                camera.camera_role = "multi_purpose"
+            elif counter_detected:
+                camera.camera_role = "counter"
+            elif detected_tables:
+                camera.camera_role = "seating"
+
+            existing_tables = list(
+                (
+                    await db.execute(
+                        select(CafeTable).where(CafeTable.branch_id == camera.branch_id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            by_norm_num = {t.table_number.strip().upper(): t for t in existing_tables}
+            existing_qrs = list(
+                (
+                    await db.execute(
+                        select(QRCode).where(
+                            QRCode.branch_id == camera.branch_id,
+                            QRCode.is_active.is_(True),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            tables_with_qr = {q.table_id for q in existing_qrs if q.table_id is not None}
+
+            for dt in detected_tables:
+                key = dt.table_number.strip().upper()
+                existing_tbl = by_norm_num.get(key)
+                if existing_tbl is not None:
+                    existing_tbl.zone = dt.zone
+                    existing_tbl.capacity = dt.capacity
+                    existing_tbl.pos_x = dt.pos_x
+                    existing_tbl.pos_y = dt.pos_y
+                    if existing_tbl.status != "reserved":
+                        existing_tbl.status = dt.detected_status
+                    tables_updated += 1
+                    target_tbl = existing_tbl
+                else:
+                    target_tbl = CafeTable(
+                        organization_id=principal.organization_id,
+                        branch_id=camera.branch_id,
+                        table_number=dt.table_number,
+                        zone=dt.zone,
+                        capacity=dt.capacity,
+                        pos_x=dt.pos_x,
+                        pos_y=dt.pos_y,
+                        status=dt.detected_status,
+                    )
+                    db.add(target_tbl)
+                    await db.flush()
+                    by_norm_num[key] = target_tbl
+                    tables_created += 1
+
+                if payload.auto_create_qr and target_tbl.id not in tables_with_qr:
+                    public_code = generate_opaque_token(12)
+                    db.add(
+                        QRCode(
+                            organization_id=principal.organization_id,
+                            branch_id=camera.branch_id,
+                            table_id=target_tbl.id,
+                            label=f"Table {target_tbl.table_number}",
+                            order_mode="dine_in",
+                            public_code=public_code,
+                            token_hash=hash_token(public_code),
+                        )
+                    )
+                    tables_with_qr.add(target_tbl.id)
+                    qr_codes_created += 1
+
+            await db.flush()
+            applied = True
+            await record_audit_event(
+                db,
+                action="vision.ai_floorplan_generated",
+                resource_type="camera_device",
+                resource_id=str(camera.id),
+                organization_id=principal.organization_id,
+                branch_id=camera.branch_id,
+                actor_user_id=principal.user_id,
+                details={
+                    "provider_used": provider_used,
+                    "counter_detected": counter_detected,
+                    "detected_tables": len(detected_tables),
+                    "tables_created": tables_created,
+                    "tables_updated": tables_updated,
+                    "qr_codes_created": qr_codes_created,
+                },
+            )
+
+        return CameraAiFloorplanResponse(
+            camera_id=camera.id,
+            provider_used=provider_used,
+            model_used=model_used,
+            layout_summary_fr=layout_summary_fr,
+            counter_detected=counter_detected,
+            counter_zone_polygon=counter_poly,
+            seating_zone_polygon=seating_poly,
+            till_zone_polygon=till_poly,
+            detected_tables=detected_tables,
+            tables_created=tables_created,
+            tables_updated=tables_updated,
+            qr_codes_created=qr_codes_created,
+            applied=applied,
         )
