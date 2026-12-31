@@ -32,6 +32,8 @@ from app.schemas.phase11 import (
     VisionAiCalibrationStatus,
     VisionAlertReviewResponse,
     VisionEventResponse,
+    VisionHdFrameAnalyzeRequest,
+    VisionHdFrameAnalyzeResponse,
     VisionLiveOperationsResponse,
     VisionOverviewResponse,
     VisionReviewDecisionRequest,
@@ -71,6 +73,29 @@ async def calibrate_camera_with_ai(
     principal: AuthPrincipal = Depends(require_permission("vision.manage")),
 ) -> CameraAiCalibrateResponse:
     return await svc.calibrate_camera_with_ai(camera_id, payload, principal=principal)
+
+
+@router.post(
+    "/cameras/{camera_id}/analyze-frame",
+    response_model=VisionHdFrameAnalyzeResponse,
+)
+async def analyze_camera_frame_hd(
+    camera_id: uuid.UUID,
+    payload: VisionHdFrameAnalyzeRequest,
+    principal: AuthPrincipal = Depends(require_permission("vision.manage")),
+) -> VisionHdFrameAnalyzeResponse:
+    return await svc.analyze_camera_frame_hd(camera_id, payload, principal=principal)
+
+
+@router.post(
+    "/edge/analyze-frame",
+    response_model=VisionHdFrameAnalyzeResponse,
+)
+async def analyze_edge_frame_hd(
+    payload: VisionHdFrameAnalyzeRequest,
+    x_vision_edge_token: str | None = Header(default=None, alias="X-Vision-Edge-Token"),
+) -> VisionHdFrameAnalyzeResponse:
+    return await svc.analyze_edge_frame_hd(payload, raw_edge_token=x_vision_edge_token)
 
 
 @router.post(

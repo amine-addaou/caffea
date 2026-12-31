@@ -14,9 +14,11 @@ from __future__ import annotations
 import ipaddress
 import json
 import secrets
+import time
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Literal, cast
 from urllib.parse import quote, urlparse
 
@@ -64,6 +66,7 @@ from app.schemas.phase11 import (
     EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
+    HdEntityKind,
     LiveCameraFusionSummary,
     LiveCounterOrderItem,
     LiveOperationalAlertItem,
@@ -73,6 +76,11 @@ from app.schemas.phase11 import (
     VisionAiCalibrationStatus,
     VisionAlertReviewResponse,
     VisionEventResponse,
+    VisionHdDetectionBox,
+    VisionHdFrameAnalyzeRequest,
+    VisionHdFrameAnalyzeResponse,
+    VisionHdSceneSummary,
+    VisionHdStockObservation,
     VisionLiveOperationsResponse,
     VisionModule,
     VisionOverviewResponse,
@@ -2313,8 +2321,8 @@ async def calibrate_camera_with_ai(
             raw_b64 = raw_b64.split(",", 1)[-1]
 
         if api_key_obj is not None and len(raw_b64) >= 120:
-            gemini_key = api_key_obj.get_secret_value()
-            model_name = settings.gemini_model or "gemini-3.5-flash-lite"
+            gemini_key = api_key_obj.get_secret_value().strip()
+            model_name = (settings.gemini_model or "gemini-2.5-flash").removeprefix("models/")
             prompt = (
                 "Tu es un assistant de calibration de caméra pour un café/restaurant au Maroc "
                 "(sans reconnaissance faciale). Analyse cette image masquée et réponds UNIQUEMENT "
@@ -2327,7 +2335,7 @@ async def calibrate_camera_with_ai(
             )
             url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{model_name}:generateContent?key={gemini_key}"
+                f"{quote(model_name, safe='')}:generateContent"
             )
             req_body = {
                 "contents": [
@@ -2342,15 +2350,30 @@ async def calibrate_camera_with_ai(
             }
             try:
                 async with httpx.AsyncClient(timeout=12.0) as client:
-                    resp = await client.post(url, json=req_body)
+                    resp = await client.post(
+                        url,
+                        headers={
+                            "x-goog-api-key": gemini_key,
+                            "Content-Type": "application/json",
+                        },
+                        json=req_body,
+                    )
                 if resp.status_code == 200:
                     data = resp.json()
-                    cand_text = (
+                    parts = (
                         data.get("candidates", [{}])[0]
                         .get("content", {})
-                        .get("parts", [{}])[0]
-                        .get("text", "")
+                        .get("parts", [])
                     )
+                    cand_text = "".join(
+                        p.get("text", "")
+                        for p in parts
+                        if isinstance(p, dict)
+                        and isinstance(p.get("text"), str)
+                        and not p.get("thought")
+                    ).strip()
+                    if cand_text.startswith("```"):
+                        cand_text = cand_text.strip("`").removeprefix("json").strip()
                     parsed = json.loads(cand_text)
                     cand_role = str(parsed.get("detected_role", "")).strip()
                     if cand_role in VALID_CAMERA_ROLES:
@@ -2473,3 +2496,532 @@ async def dispatch_delay_alert(
         alert_message_fr=alert_msg,
         whatsapp_url=whatsapp_url,
     )
+
+
+_VALID_HD_KINDS: frozenset[str] = frozenset(
+    {
+        "client_room",
+        "client_counter",
+        "staff_counter",
+        "drink_counter",
+        "drink_room",
+        "table_occupied",
+        "table_waiting",
+        "table_cleanup",
+        "table_free",
+        "stock_item",
+    }
+)
+
+_HD_KIND_DEFAULT_LABEL_FR: dict[str, str] = {
+    "client_room": "Client salle",
+    "client_counter": "Client comptoir",
+    "staff_counter": "Personnel / Barista",
+    "drink_counter": "Commande prête",
+    "drink_room": "Boisson table",
+    "table_occupied": "Table occupée",
+    "table_waiting": "Table sans boisson",
+    "table_cleanup": "Table à débarrasser",
+    "table_free": "Table libre",
+    "stock_item": "Stock visible",
+}
+
+
+def _safe_nonneg_int(val: object, cap: int = 500) -> int:
+    if isinstance(val, bool):
+        return 0
+    if isinstance(val, int | float):
+        return max(0, min(cap, round(val)))
+    return 0
+
+
+def _parse_hd_vision_json(
+    raw_text: str,
+) -> tuple[VisionHdSceneSummary, list[VisionHdDetectionBox], list[VisionHdStockObservation], str]:
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`").removeprefix("json").strip()
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise ValueError("HD Vision JSON root must be an object.")
+
+    boxes: list[VisionHdDetectionBox] = []
+    raw_dets = parsed.get("detections")
+    if isinstance(raw_dets, list):
+        for item in raw_dets[:48]:
+            if not isinstance(item, dict):
+                continue
+            raw_kind = str(item.get("kind", "")).strip()
+            if raw_kind not in _VALID_HD_KINDS:
+                continue
+            raw_box = item.get("box_2d")
+            if not isinstance(raw_box, list) or len(raw_box) != 4:
+                continue
+            try:
+                ymin = max(0, min(1000, round(float(raw_box[0]))))
+                xmin = max(0, min(1000, round(float(raw_box[1]))))
+                ymax = max(0, min(1000, round(float(raw_box[2]))))
+                xmax = max(0, min(1000, round(float(raw_box[3]))))
+            except (TypeError, ValueError):
+                continue
+            if ymax <= ymin + 4 or xmax <= xmin + 4:
+                continue
+            # Ignore anything completely inside the black Law 09-08 top privacy strip
+            cy = (ymin + ymax) / 2.0
+            if cy < 110 and ymin < 95:
+                continue
+            raw_label = str(item.get("label_fr") or "").strip()[:60]
+            label_fr = raw_label or _HD_KIND_DEFAULT_LABEL_FR[raw_kind]
+            raw_conf = item.get("confidence", 0.9)
+            conf = float(raw_conf) if isinstance(raw_conf, int | float) else 0.9
+            conf = max(0.2, min(1.0, round(conf, 2)))
+            boxes.append(
+                VisionHdDetectionBox(
+                    box_2d=[ymin, xmin, ymax, xmax],
+                    kind=cast(HdEntityKind, raw_kind),
+                    label_fr=label_fr,
+                    confidence=conf,
+                )
+            )
+
+    stock_obs: list[VisionHdStockObservation] = []
+    raw_stock = parsed.get("stock_observations")
+    if isinstance(raw_stock, list):
+        for s_item in raw_stock[:12]:
+            if not isinstance(s_item, dict):
+                continue
+            lbl = str(s_item.get("item_label") or "").strip()[:76]
+            if not lbl:
+                continue
+            qty = _safe_nonneg_int(s_item.get("estimated_qty", 1), cap=5000)
+            lvl_raw = str(s_item.get("level", "ok")).strip().lower()
+            lvl: Literal["ok", "low", "critical"] = (
+                cast(Literal["ok", "low", "critical"], lvl_raw)
+                if lvl_raw in {"ok", "low", "critical"}
+                else "ok"
+            )
+            stock_obs.append(
+                VisionHdStockObservation(item_label=lbl, estimated_qty=qty, level=lvl)
+            )
+
+    # Reconcile reported scene counts with spatial detections so KPIs and boxes stay 100% consistent
+    box_clients_room = sum(1 for b in boxes if b.kind == "client_room")
+    box_clients_counter = sum(1 for b in boxes if b.kind == "client_counter")
+    box_staff = sum(1 for b in boxes if b.kind == "staff_counter")
+    box_drinks_counter = sum(1 for b in boxes if b.kind == "drink_counter")
+    box_drinks_room = sum(1 for b in boxes if b.kind == "drink_room")
+    box_tables_occ = sum(1 for b in boxes if b.kind in {"table_occupied", "table_waiting"})
+    box_tables_wait = sum(1 for b in boxes if b.kind == "table_waiting")
+    box_tables_clean = sum(1 for b in boxes if b.kind == "table_cleanup")
+    box_tables_free = sum(1 for b in boxes if b.kind == "table_free")
+    box_stock = sum(1 for b in boxes if b.kind == "stock_item")
+
+    raw_sc = parsed.get("scene")
+    sc: dict[str, Any] = raw_sc if isinstance(raw_sc, dict) else {}
+    clients_in_room = max(_safe_nonneg_int(sc.get("clients_in_room")), box_clients_room)
+    clients_at_counter = max(_safe_nonneg_int(sc.get("clients_at_counter")), box_clients_counter)
+    staff_at_counter = max(_safe_nonneg_int(sc.get("staff_at_counter")), box_staff)
+    drinks_on_counter = max(_safe_nonneg_int(sc.get("drinks_on_counter")), box_drinks_counter)
+    drinks_in_room = max(_safe_nonneg_int(sc.get("drinks_in_room")), box_drinks_room)
+    tables_occ = max(_safe_nonneg_int(sc.get("tables_occupied_vision")), box_tables_occ)
+    tables_wait = max(_safe_nonneg_int(sc.get("tables_waiting_service")), box_tables_wait)
+    tables_clean = max(_safe_nonneg_int(sc.get("tables_needing_cleanup")), box_tables_clean)
+    tables_free = max(_safe_nonneg_int(sc.get("tables_free_vision")), box_tables_free)
+    stock_qty_sum = sum(o.estimated_qty for o in stock_obs)
+    stock_visible = max(
+        _safe_nonneg_int(sc.get("stock_containers_visible")),
+        box_stock,
+        stock_qty_sum,
+    )
+
+    scene = VisionHdSceneSummary(
+        persons_total=clients_in_room + clients_at_counter + staff_at_counter,
+        clients_in_room=clients_in_room,
+        clients_at_counter=clients_at_counter,
+        staff_at_counter=staff_at_counter,
+        drinks_on_counter=drinks_on_counter,
+        drinks_in_room=drinks_in_room,
+        tables_occupied_vision=tables_occ,
+        tables_free_vision=tables_free,
+        tables_waiting_service=tables_wait,
+        tables_needing_cleanup=tables_clean,
+        stock_containers_visible=stock_visible,
+    )
+
+    summary_fr = str(parsed.get("operational_summary_fr") or "").strip()[:260]
+    if not summary_fr:
+        summary_fr = (
+            f"{clients_in_room} client(s) en salle, {clients_at_counter} au comptoir, "
+            f"{staff_at_counter} employé(s), {drinks_on_counter + drinks_in_room} boisson(s) "
+            f"et {stock_visible} élément(s) de stock visibles."
+        )
+
+    return scene, boxes, stock_obs, summary_fr
+
+
+async def _analyze_hd_frame_for_camera(
+    db: AsyncSession,
+    camera: CameraDevice,
+    payload: VisionHdFrameAnalyzeRequest,
+    *,
+    source_tag: str,
+) -> VisionHdFrameAnalyzeResponse:
+    """Run high-resolution Gemini Vision spatial detection in RAM only (Law 09-08 compliant).
+
+    Zero disk writes, zero image retention, zero facial recognition or biometrics.
+    Immediately persists anonymized operational counts into VisionEvent when auto_ingest=True.
+    """
+    started = time.perf_counter()
+    settings = get_settings()
+
+    raw_b64 = payload.masked_frame_jpeg_b64.strip()
+    if raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[-1]
+
+    api_key_obj = settings.gemini_api_key or settings.assistant_gemini_api_key
+    if api_key_obj is None and settings.ai_gateway_provider == "gemini":
+        api_key_obj = settings.ai_gateway_api_key
+
+    empty_scene = VisionHdSceneSummary()
+    if api_key_obj is None or len(raw_b64) < 120:
+        return VisionHdFrameAnalyzeResponse(
+            camera_id=camera.id,
+            provider_used="local_only",
+            model_used="none",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            ingested_events=0,
+            operational_summary_fr=(
+                "Analyse IA HD cloud inactive (clé Gemini absente) — mode détecteur local actif."
+            ),
+            scene=empty_scene,
+            detections=[],
+            stock_observations=[],
+        )
+
+    gemini_key = api_key_obj.get_secret_value().strip()
+    primary_model = (settings.gemini_model or "gemini-2.5-flash").removeprefix("models/")
+    candidate_models = list(dict.fromkeys([primary_model, "gemini-2.5-flash", "gemini-2.0-flash"]))
+
+    prompt = (
+        "Tu es le moteur de vision industrielle haute précision du SaaS CAFFÉA pour cafés et "
+        "restaurants (conformité stricte Loi 09-08 : ZÉRO reconnaissance faciale, ZÉRO nom, "
+        "ZÉRO biométrie — uniquement comptage spatial opérationnel anonyme). "
+        f"Contexte caméra : nom='{camera.name}', emplacement='{camera.location_label}', "
+        f"rôle='{camera.camera_role}'. "
+        "Inspecte TOUTE l'image en haute résolution, y compris l'arrière-plan éloigné (5 à 15 m), "
+        "les personnes partiellement visibles ou assises, le comptoir, les tables, les boissons/"
+        "plats et les stocks visibles (bouteilles, briques de lait, sirops, paquets de café, "
+        "piles de gobelets/tasses). Ignore la bande noire masquée en haut si présente.\n"
+        "Retourne UNIQUEMENT un objet JSON strict avec exactement cette structure :\n"
+        "{\n"
+        '  "operational_summary_fr": "1 phrase courte et précise résumant la scène actuelle",\n'
+        '  "scene": {\n'
+        '    "clients_in_room": int,\n'
+        '    "clients_at_counter": int,\n'
+        '    "staff_at_counter": int,\n'
+        '    "drinks_on_counter": int,\n'
+        '    "drinks_in_room": int,\n'
+        '    "tables_occupied_vision": int,\n'
+        '    "tables_free_vision": int,\n'
+        '    "tables_waiting_service": int,\n'
+        '    "tables_needing_cleanup": int,\n'
+        '    "stock_containers_visible": int\n'
+        "  },\n"
+        '  "detections": [\n'
+        "    {\n"
+        '      "box_2d": [ymin, xmin, ymax, xmax],\n'
+        '      "kind": "client_room"|"client_counter"|"staff_counter"|"drink_counter"|'
+        '"drink_room"|"table_occupied"|"table_waiting"|"table_cleanup"|"table_free"|'
+        '"stock_item",\n'
+        '      "label_fr": "étiquette courte en français (ex: Client salle, Serveur, '
+        'Café prêt, Table sans boisson, Stock lait)",\n'
+        '      "confidence": 0.92\n'
+        "    }\n"
+        "  ],\n"
+        '  "stock_observations": [\n'
+        '    {"item_label": "ex: Bouteilles / Sirops", "estimated_qty": 4, '
+        '"level": "ok"|"low"|"critical"}\n'
+        "  ]\n"
+        "}\n"
+        "Règles impératives :\n"
+        "- box_2d est [ymin, xmin, ymax, xmax] en entiers normalisés de 0 à 1000.\n"
+        "- Détecte TOUTES les personnes visibles même très loin ou partiellement cachées.\n"
+        "- Classe en staff_counter toute personne derrière le comptoir/caisse, en tablier/"
+        "tenue de service ou portant un plateau ; les autres personnes sont client_counter "
+        "(devant comptoir) ou client_room (en salle/assis/debout).\n"
+        "- Si des clients sont à une table sans aucune boisson/plat devant eux -> table_waiting.\n"
+        "- Si une table vide porte des tasses/verres usagés -> table_cleanup.\n"
+        "- N'invente rien qui n'est pas réellement visible dans l'image."
+    )
+
+    req_body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": "image/jpeg", "data": raw_b64}},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.1,
+            "maxOutputTokens": 2048,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    parsed_result: (
+        tuple[
+            VisionHdSceneSummary,
+            list[VisionHdDetectionBox],
+            list[VisionHdStockObservation],
+            str,
+        ]
+        | None
+    ) = None
+    model_used = primary_model
+    provider_used = "local_fallback"
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        for cand_model in candidate_models:
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{quote(cand_model, safe='')}:generateContent"
+            )
+            try:
+                resp = await client.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": gemini_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=req_body,
+                )
+            except httpx.HTTPError:
+                continue
+
+            if resp.status_code in {400, 404}:
+                continue
+            if resp.status_code != 200:
+                break
+
+            try:
+                data = resp.json()
+                parts = (
+                    data.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [])
+                )
+                text_out = "".join(
+                    p.get("text", "")
+                    for p in parts
+                    if isinstance(p, dict)
+                    and isinstance(p.get("text"), str)
+                    and not p.get("thought")
+                ).strip()
+                if not text_out:
+                    continue
+                parsed_result = _parse_hd_vision_json(text_out)
+                model_used = cand_model
+                provider_used = f"gemini_hd:{cand_model}"
+                break
+            except (ValueError, KeyError, IndexError, TypeError):
+                continue
+
+    if parsed_result is None:
+        return VisionHdFrameAnalyzeResponse(
+            camera_id=camera.id,
+            provider_used="local_fallback",
+            model_used=model_used,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            ingested_events=0,
+            operational_summary_fr=(
+                "Analyse cloud HD temporairement indisponible — suivi IA local maintenu."
+            ),
+            scene=empty_scene,
+            detections=[],
+            stock_observations=[],
+        )
+
+    scene, detections, stock_obs, summary_fr = parsed_result
+    ingested_count = 0
+
+    can_ingest = (
+        payload.auto_ingest
+        and camera.status == "active"
+        and camera.cndp_review_acknowledged
+        and camera.public_signage_confirmed
+    )
+
+    if can_ingest:
+        now = datetime.now(UTC)
+        guests_now = scene.clients_in_room + scene.clients_at_counter
+        prev_occ = payload.previous_occupancy
+        in_delta = max(0, guests_now - prev_occ) if prev_occ is not None else 0
+        out_delta = max(0, prev_occ - guests_now) if prev_occ is not None else 0
+        prev_drinks = payload.previous_drinks_on_counter
+        drinks_delta = (
+            max(0, scene.drinks_on_counter - prev_drinks)
+            if prev_drinks is not None
+            else (scene.drinks_on_counter if scene.drinks_on_counter > 0 else 0)
+        )
+
+        # Compute seating capacity from configured zones or default 24
+        seating_cap = 24
+        for z in camera.zones or []:
+            if isinstance(z, dict) and z.get("zone_type") == "seating_area":
+                cap_raw = z.get("capacity")
+                if isinstance(cap_raw, int) and cap_raw > 0:
+                    seating_cap = cap_raw
+                    break
+
+        avg_conf_float = (
+            sum(d.confidence for d in detections) / len(detections)
+            if detections
+            else 0.92
+        )
+        avg_conf = Decimal(f"{avg_conf_float:.2f}")
+
+        scene_meta: dict[str, Any] = {
+            "source": source_tag,
+            "privacy_mask_applied": True,
+            "clients_in_room": scene.clients_in_room,
+            "clients_at_counter": scene.clients_at_counter,
+            "staff_at_counter": scene.staff_at_counter,
+            "drinks_on_counter": scene.drinks_on_counter,
+            "drinks_in_room": scene.drinks_in_room,
+            "tables_occupied_vision": scene.tables_occupied_vision,
+            "tables_free_vision": scene.tables_free_vision,
+            "tables_waiting_service": scene.tables_waiting_service,
+            "tables_needing_cleanup": scene.tables_needing_cleanup,
+            "stock_containers_visible": scene.stock_containers_visible,
+            "drinks_served_delta": drinks_delta,
+        }
+
+        events_to_record: list[EdgeVisionIngestRequest] = []
+        if "occupancy_intelligence" in camera.enabled_modules:
+            events_to_record.append(
+                EdgeVisionIngestRequest(
+                    event_type="occupancy_snapshot",
+                    zone_id="z_seating_main",
+                    zone_name="Salle Principale",
+                    occupancy_count=min(seating_cap, guests_now),
+                    occupancy_capacity=seating_cap,
+                    confidence=avg_conf,
+                    model_name=f"caffea-hd-{model_used}"[:80],
+                    edge_node_id=f"hd-{camera.id.hex[:8]}",
+                    metadata_json=scene_meta,
+                )
+            )
+        if "people_counting" in camera.enabled_modules and (in_delta > 0 or out_delta > 0):
+            events_to_record.append(
+                EdgeVisionIngestRequest(
+                    event_type="people_count",
+                    zone_id="z_seating_main",
+                    zone_name="Salle Principale",
+                    people_in=in_delta,
+                    people_out=out_delta,
+                    confidence=avg_conf,
+                    model_name=f"caffea-hd-{model_used}"[:80],
+                    edge_node_id=f"hd-{camera.id.hex[:8]}",
+                    metadata_json=scene_meta,
+                )
+            )
+        if "counter_eye" in camera.enabled_modules:
+            events_to_record.append(
+                EdgeVisionIngestRequest(
+                    event_type="counter_eye",
+                    zone_id="z_pickup",
+                    zone_name="Retrait Comptoir",
+                    counter_stage="pickup",
+                    queue_length=scene.clients_at_counter,
+                    avg_wait_seconds=45 if scene.clients_at_counter > 0 else 0,
+                    confidence=avg_conf,
+                    model_name=f"caffea-hd-{model_used}"[:80],
+                    edge_node_id=f"hd-{camera.id.hex[:8]}",
+                    metadata_json=scene_meta,
+                )
+            )
+        if "smart_till_check" in camera.enabled_modules and scene.staff_at_counter > 0 and (
+            scene.clients_at_counter > 0 or scene.drinks_on_counter > 0
+        ):
+            events_to_record.append(
+                EdgeVisionIngestRequest(
+                    event_type="smart_till_check",
+                    zone_id="z_till",
+                    zone_name="Zone Caisse",
+                    observed_till_interactions=max(1, scene.drinks_on_counter),
+                    window_minutes=5,
+                    confidence=avg_conf,
+                    model_name=f"caffea-hd-{model_used}"[:80],
+                    edge_node_id=f"hd-{camera.id.hex[:8]}",
+                    metadata_json=scene_meta,
+                )
+            )
+
+        for ev_req in events_to_record:
+            await _record_vision_event_for_camera(
+                db,
+                camera,
+                ev_req,
+                now=now,
+                captured_at=now,
+                software_version="caffea-hd-vision-3.0",
+            )
+            ingested_count += 1
+
+    return VisionHdFrameAnalyzeResponse(
+        camera_id=camera.id,
+        provider_used=provider_used,
+        model_used=model_used,
+        latency_ms=int((time.perf_counter() - started) * 1000),
+        ingested_events=ingested_count,
+        operational_summary_fr=summary_fr,
+        scene=scene,
+        detections=detections,
+        stock_observations=stock_obs,
+    )
+
+
+async def analyze_camera_frame_hd(
+    camera_id: uuid.UUID,
+    payload: VisionHdFrameAnalyzeRequest,
+    *,
+    principal: AuthPrincipal,
+) -> VisionHdFrameAnalyzeResponse:
+    """Owner-authenticated HD Vision scene analysis & instant telemetry fusion."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camera = await _get_camera_or_404(db, camera_id, principal)
+        return await _analyze_hd_frame_for_camera(
+            db, camera, payload, source_tag="owner_hd_vision"
+        )
+
+
+async def analyze_edge_frame_hd(
+    payload: VisionHdFrameAnalyzeRequest,
+    *,
+    raw_edge_token: str | None,
+) -> VisionHdFrameAnalyzeResponse:
+    """Single-camera QR phone/edge token HD Vision analysis & instant telemetry fusion."""
+    if not raw_edge_token or not raw_edge_token.strip():
+        raise UnauthorizedError("Missing X-Vision-Edge-Token header.")
+
+    token_digest = hash_token(raw_edge_token.strip())
+    async with db_session() as db:
+        await db.execute(
+            text("SELECT set_config('app.vision_ingest_token_hash', :digest, true)"),
+            {"digest": token_digest},
+        )
+        camera = (
+            await db.execute(
+                select(CameraDevice).where(CameraDevice.ingest_token_hash == token_digest)
+            )
+        ).scalar_one_or_none()
+        if camera is None:
+            raise UnauthorizedError("Invalid or revoked edge ingest token.")
+
+        await apply_rls_tenant_scope(db, camera.organization_id)
+        return await _analyze_hd_frame_for_camera(
+            db, camera, payload, source_tag="phone_qr_hd_vision"
+        )

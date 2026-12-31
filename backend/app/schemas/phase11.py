@@ -556,3 +556,67 @@ class DelayAlertDispatchResponse(BaseModel):
     status: Literal["dispatched"]
     alert_message_fr: str
     whatsapp_url: str | None = None
+
+
+HdEntityKind = Literal[
+    "client_room",
+    "client_counter",
+    "staff_counter",
+    "drink_counter",
+    "drink_room",
+    "table_occupied",
+    "table_waiting",
+    "table_cleanup",
+    "table_free",
+    "stock_item",
+]
+
+
+class VisionHdDetectionBox(BaseModel):
+    """Normalized [ymin, xmin, ymax, xmax] 0..1000 spatial box (zero biometrics)."""
+
+    box_2d: list[int] = Field(min_length=4, max_length=4)
+    kind: HdEntityKind
+    label_fr: str = Field(min_length=1, max_length=64)
+    confidence: float = Field(default=0.9, ge=0.0, le=1.0)
+
+
+class VisionHdStockObservation(BaseModel):
+    item_label: str = Field(min_length=1, max_length=80)
+    estimated_qty: int = Field(default=1, ge=0, le=5000)
+    level: Literal["ok", "low", "critical"] = "ok"
+
+
+class VisionHdSceneSummary(BaseModel):
+    persons_total: int = Field(default=0, ge=0, le=500)
+    clients_in_room: int = Field(default=0, ge=0, le=500)
+    clients_at_counter: int = Field(default=0, ge=0, le=200)
+    staff_at_counter: int = Field(default=0, ge=0, le=100)
+    drinks_on_counter: int = Field(default=0, ge=0, le=200)
+    drinks_in_room: int = Field(default=0, ge=0, le=500)
+    tables_occupied_vision: int = Field(default=0, ge=0, le=200)
+    tables_free_vision: int = Field(default=0, ge=0, le=200)
+    tables_waiting_service: int = Field(default=0, ge=0, le=200)
+    tables_needing_cleanup: int = Field(default=0, ge=0, le=200)
+    stock_containers_visible: int = Field(default=0, ge=0, le=500)
+
+
+class VisionHdFrameAnalyzeRequest(BaseModel):
+    """Privacy-masked HD JPEG analyzed in RAM only and immediately discarded (Law 09-08)."""
+
+    masked_frame_jpeg_b64: str = Field(min_length=100, max_length=1_200_000)
+    auto_ingest: bool = True
+    previous_occupancy: int | None = Field(default=None, ge=0, le=500)
+    previous_drinks_on_counter: int | None = Field(default=None, ge=0, le=200)
+
+
+class VisionHdFrameAnalyzeResponse(BaseModel):
+    camera_id: uuid.UUID
+    provider_used: str
+    model_used: str
+    latency_ms: int
+    ingested_events: int
+    operational_summary_fr: str
+    scene: VisionHdSceneSummary
+    detections: list[VisionHdDetectionBox]
+    stock_observations: list[VisionHdStockObservation]

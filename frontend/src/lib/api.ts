@@ -2890,6 +2890,82 @@ export interface DelayAlertDispatchData {
   whatsapp_url: string | null;
 }
 
+export type VisionHdEntityKind =
+  | "client_room"
+  | "client_counter"
+  | "staff_counter"
+  | "drink_counter"
+  | "drink_room"
+  | "table_occupied"
+  | "table_waiting"
+  | "table_cleanup"
+  | "table_free"
+  | "stock_item";
+
+export interface VisionHdDetectionBoxData {
+  box_2d: [number, number, number, number];
+  kind: VisionHdEntityKind;
+  label_fr: string;
+  confidence: number;
+}
+
+export interface VisionHdStockObservationData {
+  item_label: string;
+  estimated_qty: number;
+  level: "ok" | "low" | "critical";
+}
+
+export interface VisionHdSceneSummaryData {
+  persons_total: number;
+  clients_in_room: number;
+  clients_at_counter: number;
+  staff_at_counter: number;
+  drinks_on_counter: number;
+  drinks_in_room: number;
+  tables_occupied_vision: number;
+  tables_free_vision: number;
+  tables_waiting_service: number;
+  tables_needing_cleanup: number;
+  stock_containers_visible: number;
+}
+
+export interface VisionHdFrameAnalyzePayload {
+  masked_frame_jpeg_b64: string;
+  auto_ingest?: boolean;
+  previous_occupancy?: number | null;
+  previous_drinks_on_counter?: number | null;
+}
+
+export interface VisionHdFrameAnalyzeData {
+  camera_id: string;
+  provider_used: string;
+  model_used: string;
+  latency_ms: number;
+  ingested_events: number;
+  operational_summary_fr: string;
+  scene: VisionHdSceneSummaryData;
+  detections: VisionHdDetectionBoxData[];
+  stock_observations: VisionHdStockObservationData[];
+}
+
+export const analyzeCameraFrameHd = (
+  cameraId: string,
+  payload: VisionHdFrameAnalyzePayload
+) =>
+  apiRequest<VisionHdFrameAnalyzeData>(`/vision/cameras/${cameraId}/analyze-frame`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const analyzePhoneCameraFrameHd = (
+  edgeToken: string,
+  payload: VisionHdFrameAnalyzePayload
+) =>
+  edgeTokenRequest<VisionHdFrameAnalyzeData>("/vision/edge/analyze-frame", edgeToken, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
 export const fetchVisionLiveOperations = (branchId?: string, signal?: AbortSignal) => {
   const qs = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
   return apiRequest<VisionLiveOperationsData>(`/vision/live-operations${qs}`, { signal });

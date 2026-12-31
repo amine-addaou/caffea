@@ -11,6 +11,7 @@ import {
   Printer,
   QrCode,
   Radio,
+  ScanEye,
   Server,
   ShieldCheck,
   Smartphone,
@@ -33,8 +34,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   buildCafeZonePolygons,
+  captureMaskedHdFrameJpeg,
   createMultiScaleWorkspace,
   loadSmartCafeModel,
+  mapHdVisionResponse,
+  mergeHybridBoxes,
   runMultiScaleCafeInference,
   type CocoSsdModelLike,
   type MultiScaleWorkspace,
@@ -43,12 +47,14 @@ import {
 } from "@/components/vision/smart-cafe-detector";
 import { createViewerPeerAndOffer } from "@/components/vision/webrtc-helpers";
 import {
+  analyzeCameraFrameHd,
   createCameraWebRTCOffer,
   fetchCameraWebRTCSignal,
   ingestBrowserVisionEvent,
   type BrowserVisionIngestPayload,
   type CameraDeviceData,
   type VisionEventData,
+  type VisionHdStockObservationData,
 } from "@/lib/api";
 
 export const DEFAULT_STREET_PRIVACY_MASK = [
@@ -161,7 +167,7 @@ function toSvgPoints(rawPolygon: unknown): string {
   if (!Array.isArray(rawPolygon)) return "";
   return rawPolygon
     .filter((pt): pt is number[] => Array.isArray(pt) && pt.length >= 2)
-    .map(([x, y]) => `${(Number(x) * 320).toFixed(1)},${(Number(y) * 180).toFixed(1)}`)
+    .map(([x, y]) => `${(Number(x) * 1000).toFixed(1)},${(Number(y) * 1000).toFixed(1)}`)
     .join(" ");
 }
 
@@ -234,6 +240,7 @@ export function CameraZoneBlueprintSvg({
       drinksOnCounter: 0,
       drinksInRoom: 0,
       tablesOccupiedVision: 0,
+      tablesFreeVision: 0,
       tablesWaitingService: 0,
       tablesNeedingCleanup: 0,
       stockContainersVisible: 0,
@@ -270,14 +277,30 @@ export function CameraZoneBlueprintSvg({
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [modelState, setModelState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
   const [videoDims, setVideoDims] = React.useState<string | null>(null);
+  const [mediaAspect, setMediaAspect] = React.useState<{ w: number; h: number }>({ w: 16, h: 9 });
   const [selectedDeviceId, setSelectedDeviceId] = React.useState<string>("");
   const [detections, setDetections] = React.useState<SmartCafeBox[]>([]);
   const [camError, setCamError] = React.useState<string | null>(null);
+  const [hdEngineMode, setHdEngineMode] = React.useState<"hd_ai" | "local">("local");
+  const [hdScanning, setHdScanning] = React.useState(false);
+  const [hdSummary, setHdSummary] = React.useState<string | null>(null);
+  const [hdStockObs, setHdStockObs] = React.useState<VisionHdStockObservationData[]>([]);
+  const [hdLatencyMs, setHdLatencyMs] = React.useState<number | null>(null);
+  const hdInFlightRef = React.useRef(false);
+  const hdBoxesRef = React.useRef<{ boxes: SmartCafeBox[]; atMs: number }>({
+    boxes: [],
+    atMs: 0,
+  });
+  const lastHdIngestMsRef = React.useRef<number>(0);
   const [liveStats, setLiveStats] = React.useState<{
     personsNow: number;
     occupancy: number;
     capacity: number;
     queue: number;
+    staffNow: number;
+    drinksNow: number;
+    tablesWait: number;
+    stockNow: number;
     entries: number;
     sentCount: number;
     lastSync: string | null;
@@ -286,6 +309,10 @@ export function CameraZoneBlueprintSvg({
     occupancy: 0,
     capacity: 24,
     queue: 0,
+    staffNow: 0,
+    drinksNow: 0,
+    tablesWait: 0,
+    stockNow: 0,
     entries: 0,
     sentCount: 0,
     lastSync: null,
@@ -312,8 +339,13 @@ export function CameraZoneBlueprintSvg({
     }
     pendingInRef.current = 0;
     pendingOutRef.current = 0;
+    hdBoxesRef.current = { boxes: [], atMs: 0 };
     setDetections([]);
     setVideoDims(null);
+    setMediaAspect({ w: 16, h: 9 });
+    setHdSummary(null);
+    setHdStockObs([]);
+    setHdEngineMode("local");
     setDarkCameraWarning(false);
     setLiveOn(false);
   }, [uploadedMediaUrl]);
@@ -453,7 +485,138 @@ export function CameraZoneBlueprintSvg({
     };
   }, [liveOn, webrtcMode]);
 
-  // Multi-scale long-range AI inference + instant 1.5s change-triggered sync + 5s periodic sync
+  const runViewerHdScan = React.useCallback(
+    async (forceScan = false) => {
+      const isWebrtcLive = webrtcMode === "connected";
+      if ((!liveOn && !isWebrtcLive) || hdInFlightRef.current) return;
+
+      const video = isWebrtcLive ? webrtcVideoRef.current : videoRef.current;
+      const img = uploadedImgRef.current;
+      const usingImage =
+        !isWebrtcLive &&
+        uploadedMediaType === "image" &&
+        Boolean(img && img.complete && img.naturalWidth > 0);
+      const usingVideo =
+        (isWebrtcLive || uploadedMediaType !== "image") &&
+        Boolean(video && video.readyState >= 2 && video.videoWidth > 0);
+      if (!usingImage && !usingVideo) return;
+
+      const sourceEl = usingImage && img ? img : video;
+      if (!sourceEl) return;
+
+      if (!workspaceRef.current) {
+        workspaceRef.current = createMultiScaleWorkspace();
+      }
+      const polys = buildCafeZonePolygons(
+        zones as Array<Record<string, unknown>>,
+        masks as Array<Record<string, unknown>>
+      );
+
+      const captured = captureMaskedHdFrameJpeg(
+        sourceEl,
+        workspaceRef.current,
+        polys.maskPolys,
+        1280,
+        0.84
+      );
+      if (!captured) return;
+
+      setMediaAspect((prev) =>
+        prev.w === captured.width && prev.h === captured.height
+          ? prev
+          : { w: captured.width, h: captured.height }
+      );
+      setVideoDims(`${captured.width}×${captured.height}`);
+
+      const msSinceLast = Date.now() - hdBoxesRef.current.atMs;
+      if (!forceScan && captured.sceneDeltaScore < 0.015 && msSinceLast < 14000) {
+        return;
+      }
+
+      // Avoid double-ingesting when the phone camera node is already pushing telemetry itself
+      const phoneRecentlyActive =
+        isWebrtcLive &&
+        Boolean(camera.last_heartbeat_at) &&
+        Date.now() - new Date(camera.last_heartbeat_at ?? 0).getTime() < 25000;
+      const shouldIngest = canSendTelemetry && !phoneRecentlyActive;
+
+      hdInFlightRef.current = true;
+      setHdScanning(true);
+      try {
+        const st = trackerStateRef.current;
+        const res = await analyzeCameraFrameHd(camera.id, {
+          masked_frame_jpeg_b64: captured.jpegBase64,
+          auto_ingest: shouldIngest,
+          previous_occupancy: st.committedOcc,
+          previous_drinks_on_counter: st.prevDrinksOnCounter,
+        });
+
+        if (res.provider_used.startsWith("gemini_hd")) {
+          const mapped = mapHdVisionResponse(res);
+          const nowMs = Date.now();
+          hdBoxesRef.current = { boxes: mapped.boxes, atMs: nowMs };
+          if (shouldIngest && res.ingested_events > 0) {
+            lastHdIngestMsRef.current = nowMs;
+          }
+
+          const guestsNow = mapped.scene.clientsInRoom + mapped.scene.clientsAtCounter;
+          const addedEntry = Math.max(0, guestsNow - st.committedOcc);
+          st.committedOcc = guestsNow;
+          st.prevDrinksOnCounter = mapped.scene.drinksOnCounter;
+
+          const seatingCap = Math.max(1, latestMetricsRef.current.capacity);
+          latestMetricsRef.current = {
+            ...latestMetricsRef.current,
+            occupancy: Math.min(seatingCap, guestsNow),
+            queue: mapped.scene.clientsAtCounter,
+            confidence: mapped.scene.avgConfidence,
+            scene: mapped.scene,
+          };
+
+          setHdEngineMode("hd_ai");
+          setHdSummary(res.operational_summary_fr);
+          setHdStockObs(mapped.stockObservations);
+          setHdLatencyMs(res.latency_ms);
+          setDetections(mapped.boxes);
+          setLiveStats((s) => ({
+            ...s,
+            personsNow: guestsNow,
+            occupancy: Math.min(seatingCap, guestsNow),
+            queue: mapped.scene.clientsAtCounter,
+            staffNow: mapped.scene.staffAtCounter,
+            drinksNow: mapped.scene.drinksOnCounter + mapped.scene.drinksInRoom,
+            tablesWait: mapped.scene.tablesWaitingService,
+            stockNow: mapped.scene.stockContainersVisible,
+            entries: s.entries + addedEntry,
+            sentCount: s.sentCount + res.ingested_events,
+            lastSync: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            }),
+          }));
+          onTelemetrySentRef.current?.();
+        }
+      } catch {
+        // Keep local tracker running smoothly if cloud HD call fails
+      } finally {
+        hdInFlightRef.current = false;
+        setHdScanning(false);
+      }
+    },
+    [
+      liveOn,
+      webrtcMode,
+      uploadedMediaType,
+      zones,
+      masks,
+      camera.id,
+      camera.last_heartbeat_at,
+      canSendTelemetry,
+    ]
+  );
+
+  // Dual-Brain HD Vision + aspect-true local tracker loop
   React.useEffect(() => {
     const isWebrtcLive = webrtcMode === "connected";
     if (!liveOn && !isWebrtcLive) return;
@@ -488,6 +651,9 @@ export function CameraZoneBlueprintSvg({
         return;
       }
       if (!canSendTelemetry || !modelRef.current || pushing) return;
+      // Skip local fallback push if Gemini HD Vision already ingested within the last 12 s
+      if (Date.now() - lastHdIngestMsRef.current < 12000) return;
+
       const m = latestMetricsRef.current;
       const inDelta = pendingInRef.current;
       const outDelta = pendingOutRef.current;
@@ -590,6 +756,14 @@ export function CameraZoneBlueprintSvg({
         });
     };
 
+    const initialHdTimer = window.setTimeout(() => {
+      void runViewerHdScan(true);
+    }, 900);
+
+    const hdInterval = window.setInterval(() => {
+      void runViewerHdScan(false);
+    }, 6000);
+
     const analyzeInterval = window.setInterval(() => {
       const video = isWebrtcLive ? webrtcVideoRef.current : videoRef.current;
       const img = uploadedImgRef.current;
@@ -610,15 +784,31 @@ export function CameraZoneBlueprintSvg({
 
       detectingRef.current = true;
       void runMultiScaleCafeInference(sourceEl, model, workspace, polys)
-        .then(({ boxes, scene }) => {
+        .then(({ boxes: localBoxes, scene, naturalWidth, naturalHeight }) => {
+          if (naturalWidth > 0 && naturalHeight > 0) {
+            setMediaAspect((prev) =>
+              prev.w === naturalWidth && prev.h === naturalHeight
+                ? prev
+                : { w: naturalWidth, h: naturalHeight }
+            );
+            setVideoDims(`${naturalWidth}×${naturalHeight}`);
+          }
+
           // Check if local webcam feed is completely black
           if (!isWebrtcLive && !usingImage) {
-            const fCtx = workspace.fullCanvas.getContext("2d", { willReadFrequently: true });
+            const fCtx = workspace.hdCanvas.getContext("2d", { willReadFrequently: true });
             if (fCtx) {
-              const sample = fCtx.getImageData(0, 72, 640, 220).data;
+              const sw = workspace.hdCanvas.width;
+              const sh = workspace.hdCanvas.height;
+              const sample = fCtx.getImageData(
+                0,
+                Math.floor(sh * 0.2),
+                sw,
+                Math.max(16, Math.floor(sh * 0.6))
+              ).data;
               let lumaSum = 0;
               let sampleCount = 0;
-              for (let i = 0; i < sample.length; i += 128) {
+              for (let i = 0; i < sample.length; i += 256) {
                 lumaSum +=
                   0.299 * (sample[i] ?? 0) +
                   0.587 * (sample[i + 1] ?? 0) +
@@ -630,6 +820,13 @@ export function CameraZoneBlueprintSvg({
           }
 
           const nowMs = Date.now();
+          // Keep authoritative Gemini HD detections overlaid and blend fast foreground motion
+          if (nowMs - hdBoxesRef.current.atMs < 9500) {
+            setDetections(mergeHybridBoxes(hdBoxesRef.current.boxes, localBoxes));
+            return;
+          }
+
+          setHdEngineMode("local");
           if (scene.drinksOnCounter > st.prevDrinksOnCounter) {
             st.drinksServedPending += scene.drinksOnCounter - st.prevDrinksOnCounter;
           }
@@ -688,17 +885,20 @@ export function CameraZoneBlueprintSvg({
             scene,
           };
 
-          setDetections(boxes);
+          setDetections(localBoxes);
           setLiveStats((s) => ({
             ...s,
             personsNow: st.committedOcc,
             occupancy: Math.min(seatingCapacity, Math.max(scene.clientsInRoom, st.committedOcc)),
             capacity: seatingCapacity,
             queue: scene.clientsAtCounter,
+            staffNow: scene.staffAtCounter,
+            drinksNow: scene.drinksOnCounter + scene.drinksInRoom,
+            tablesWait: scene.tablesWaitingService,
+            stockNow: scene.stockContainersVisible,
             entries: s.entries + addedEntry,
           }));
 
-          // Instant event-driven push within 1.5s whenever ANY café detection changes!
           const sig = [
             st.committedOcc,
             scene.clientsAtCounter,
@@ -718,16 +918,18 @@ export function CameraZoneBlueprintSvg({
         .finally(() => {
           detectingRef.current = false;
         });
-    }, 500);
+    }, 550);
 
     const emitInterval = window.setInterval(
       () => {
         emitTelemetryNow();
       },
-      isWebrtcLive ? 3000 : 5000
+      isWebrtcLive ? 3000 : 6000
     );
 
     return () => {
+      window.clearTimeout(initialHdTimer);
+      window.clearInterval(hdInterval);
       window.clearInterval(analyzeInterval);
       window.clearInterval(emitInterval);
     };
@@ -740,6 +942,7 @@ export function CameraZoneBlueprintSvg({
     camera.enabled_modules,
     zones,
     masks,
+    runViewerHdScan,
   ]);
 
   const handleSelectTestFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -780,13 +983,31 @@ export function CameraZoneBlueprintSvg({
       streamRef.current = null;
     }
     try {
-      const videoConstraint: MediaTrackConstraints = deviceId
-        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: videoConstraint,
-        audio: false,
-      });
+      const baseHd: MediaTrackConstraints = deviceId
+        ? {
+            deviceId: { exact: deviceId },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+            frameRate: { ideal: 30 },
+          }
+        : {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 },
+            frameRate: { ideal: 30 },
+          };
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: baseHd, audio: false });
+      } catch {
+        const fallbackConstraint: MediaTrackConstraints = deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: fallbackConstraint,
+          audio: false,
+        });
+      }
       streamRef.current = stream;
 
       const video = videoRef.current;
@@ -971,6 +1192,20 @@ export function CameraZoneBlueprintSvg({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {liveOn || webrtcMode === "connected" ? (
+            <button
+              type="button"
+              disabled={hdScanning}
+              onClick={() => void runViewerHdScan(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-brass/70 bg-brass/15 px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-brass/25 disabled:opacity-60 cursor-pointer"
+            >
+              <ScanEye
+                className={`h-3.5 w-3.5 text-brass ${hdScanning ? "animate-pulse" : ""}`}
+                aria-hidden="true"
+              />
+              <span>{hdScanning ? "Analyse IA HD..." : "Analyser HD maintenant"}</span>
+            </button>
+          ) : null}
           {liveOn || edgePreviewOn || webrtcMode === "connected" ? (
             <button
               type="button"
@@ -1103,250 +1338,351 @@ export function CameraZoneBlueprintSvg({
         </p>
       ) : null}
 
-      <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-brass/35 bg-[#1B0C06] shadow-inner">
-        {/* Remote Phone WebRTC P2P Live Video (30 FPS encrypted, zero cloud storage) */}
-        <video
-          ref={webrtcVideoRef}
-          autoPlay
-          playsInline
-          muted
-          className={`absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300 ${
-            webrtcMode === "connected" ? "opacity-100" : "opacity-0 pointer-events-none"
-          }`}
-        />
-        {webrtcMode === "connected" ? (
-          <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  modelState === "ready"
-                    ? "bg-emerald-400 animate-pulse"
-                    : "bg-amber-400 animate-pulse"
-                }`}
-              />
-              <span>
-                {modelState === "loading"
-                  ? "DIRECT TÉLÉPHONE · Chargement IA..."
-                  : `IA EN DIRECT · ${liveStats.personsNow} personne${liveStats.personsNow > 1 ? "s" : ""} · Salle ${liveStats.occupancy}/${liveStats.capacity} · Passages +${liveStats.entries}`}
-              </span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
-              Direct chiffré · Zéro vidéo enregistrée
-            </span>
-          </div>
-        ) : null}
-
-        {edgePreviewOn ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`http://127.0.0.1:8765/live.mjpg?t=${edgeStreamNonce}`}
-              alt={`Flux direct S21 / IP de ${camera.name}`}
-              onLoad={() => setEdgePreviewError(false)}
-              onError={() => setEdgePreviewError(true)}
-              className="absolute inset-0 z-0 h-full w-full object-cover"
-            />
+      <div className="relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-brass/35 bg-[#120A06] shadow-inner">
+        {/* Aspect-ratio-locked HD viewport: ZERO squashing or cropping in portrait or landscape */}
+        <div
+          className="relative w-full max-h-[68vh]"
+          style={{
+            aspectRatio:
+              liveOn || webrtcMode === "connected"
+                ? `${mediaAspect.w} / ${mediaAspect.h}`
+                : "16 / 9",
+          }}
+        >
+          {/* Remote Phone WebRTC P2P Live Video (Full HD 3 Mbps encrypted, zero cloud storage) */}
+          <video
+            ref={webrtcVideoRef}
+            autoPlay
+            playsInline
+            muted
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setMediaAspect({ w: v.videoWidth, h: v.videoHeight });
+                setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
+              }
+            }}
+            onResize={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setMediaAspect({ w: v.videoWidth, h: v.videoHeight });
+                setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
+              }
+            }}
+            className={`absolute inset-0 z-0 h-full w-full object-fill transition-opacity duration-300 ${
+              webrtcMode === "connected" ? "opacity-100" : "opacity-0 pointer-events-none"
+            }`}
+          />
+          {webrtcMode === "connected" ? (
             <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    hdEngineMode === "hd_ai" || modelState === "ready"
+                      ? "bg-emerald-400 animate-pulse"
+                      : "bg-amber-400 animate-pulse"
+                  }`}
+                />
                 <span>
-                  IA RT-DETR EN DIRECT · {edgeLiveStats.personsNow} personne
-                  {edgeLiveStats.personsNow > 1 ? "s" : ""} · Passages : +
-                  {edgeLiveStats.entriesTotal}
+                  {hdEngineMode === "hd_ai" ? "IA VISION HD" : "IA DIRECT"} ·{" "}
+                  {liveStats.personsNow} client{liveStats.personsNow > 1 ? "s" : ""} · Personnel :{" "}
+                  {liveStats.staffNow} · Boissons : {liveStats.drinksNow} · Stock :{" "}
+                  {liveStats.stockNow}
                 </span>
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
-                {edgeLiveStats.lastSync
-                  ? `Synchronisé à ${edgeLiveStats.lastSync} · 0 vidéo au cloud`
-                  : "Synchronisation auto · 0 vidéo au cloud"}
+                {videoDims ? `${videoDims} HD · ` : ""}
+                {hdLatencyMs ? `${hdLatencyMs}ms · ` : ""}
+                Direct chiffré · 0 vidéo enregistrée
               </span>
             </div>
-          </>
-        ) : null}
-        {/* Always mounted in DOM so srcObject binds reliably with zero race condition */}
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          onLoadedMetadata={(e) => {
-            const v = e.currentTarget;
-            if (v.videoWidth > 0 && v.videoHeight > 0) {
-              setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
-            }
-            void v.play().catch(() => undefined);
-          }}
-          className={`absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-300 ${
-            liveOn && uploadedMediaType !== "image"
-              ? "opacity-100"
-              : "opacity-0 pointer-events-none"
-          }`}
-        />
+          ) : null}
 
-        {liveOn && uploadedMediaType === "image" && uploadedMediaUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            ref={uploadedImgRef}
-            src={uploadedMediaUrl}
-            alt="Aperçu test IA"
-            onLoad={(e) => {
-              const im = e.currentTarget;
-              setVideoDims(`${im.naturalWidth}×${im.naturalHeight}`);
-            }}
-            className="absolute inset-0 z-0 h-full w-full object-cover"
-          />
-        ) : null}
-
-        {liveOn ? (
-          <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  modelState === "ready"
-                    ? "bg-emerald-400 animate-pulse"
-                    : "bg-amber-400 animate-pulse"
-                }`}
-              />
-              <span>
-                {modelState === "loading"
-                  ? "Chargement du modèle IA personnes (COCO-SSD)..."
-                  : `IA COCO-SSD · ${liveStats.personsNow} personne${liveStats.personsNow > 1 ? "s" : ""} détectée${liveStats.personsNow > 1 ? "s" : ""} · Salle : ${liveStats.occupancy}/${liveStats.capacity} · Passages : +${liveStats.entries}`}
-              </span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
-              {videoDims ? `${videoDims} · ` : ""}
-              {liveStats.lastSync
-                ? `Synchronisé à ${liveStats.lastSync} (${liveStats.sentCount} mesures)`
-                : canSendTelemetry
-                  ? "Envoi auto toutes les 10s · 0 vidéo stockée"
-                  : "Mode aperçu local · 0 vidéo stockée"}
-            </span>
-          </div>
-        ) : null}
-
-        <svg
-          viewBox="0 0 320 180"
-          className="relative z-10 h-full w-full pointer-events-none"
-          role="img"
-          aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
-        >
-          <defs>
-            <pattern
-              id={`maskHatch-${camera.id}`}
-              width="8"
-              height="8"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <rect width="8" height="8" fill="#0d0b0a" />
-              <line x1="0" y1="0" x2="0" y2="8" stroke="#3f3630" strokeWidth="2" />
-            </pattern>
-          </defs>
-
-          {/* Subtle reference grid & zones: hidden during live video unless user clicks "Afficher les zones" */}
-          {(!liveOn && !edgePreviewOn && webrtcMode !== "connected") || showZonesOverlay ? (
+          {edgePreviewOn ? (
             <>
-              <line
-                x1="0"
-                y1="90"
-                x2="320"
-                y2="90"
-                stroke="rgba(255,255,255,0.12)"
-                strokeDasharray="4 4"
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`http://127.0.0.1:8765/live.mjpg?t=${edgeStreamNonce}`}
+                alt={`Flux direct S21 / IP de ${camera.name}`}
+                onLoad={() => setEdgePreviewError(false)}
+                onError={() => setEdgePreviewError(true)}
+                className="absolute inset-0 z-0 h-full w-full object-contain"
               />
-              <line
-                x1="160"
-                y1="0"
-                x2="160"
-                y2="180"
-                stroke="rgba(255,255,255,0.10)"
-                strokeDasharray="4 4"
-              />
-
-              {/* Operational Zones */}
-              {zones.map((z, idx) => {
-                const zObj = z as Record<string, unknown>;
-                const pts = toSvgPoints(zObj.polygon ?? zObj.points);
-                if (!pts) return null;
-                const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
-                const rawPoly = (zObj.polygon ?? zObj.points) as number[][];
-                const lx = rawPoly[0] ? Number(rawPoly[0][0]) * 320 + 6 : 8;
-                const ly = rawPoly[0] ? Number(rawPoly[0][1]) * 180 + 14 : 18;
-                return (
-                  <g key={String(zObj.zone_id ?? idx)}>
-                    <polygon
-                      points={pts}
-                      fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
-                      stroke={colors.stroke}
-                      strokeWidth="1.5"
-                    />
-                    <text x={lx} y={ly} fill="#f7f1e7" fontSize="9" fontFamily="monospace">
-                      {String(zObj.name ?? zObj.zone_id ?? "Zone")}
-                    </text>
-                  </g>
-                );
-              })}
+              <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>
+                    IA RT-DETR EN DIRECT · {edgeLiveStats.personsNow} personne
+                    {edgeLiveStats.personsNow > 1 ? "s" : ""} · Passages : +
+                    {edgeLiveStats.entriesTotal}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
+                  {edgeLiveStats.lastSync
+                    ? `Synchronisé à ${edgeLiveStats.lastSync} · 0 vidéo au cloud`
+                    : "Synchronisation auto · 0 vidéo au cloud"}
+                </span>
+              </div>
             </>
           ) : null}
 
-          {/* Real-time AI Person & Service Bounding Boxes (Anonymous silhouettes, 0 facial recognition) */}
-          {liveOn || webrtcMode === "connected"
-            ? detections.map((det, idx) => (
-                <g key={idx}>
-                  <rect
-                    x={det.x}
-                    y={det.y}
-                    width={det.w}
-                    height={det.h}
-                    fill="rgba(74, 222, 128, 0.12)"
-                    stroke={det.stroke}
-                    strokeWidth="1.8"
-                    rx="3"
-                  />
-                  <rect
-                    x={det.x}
-                    y={Math.max(2, det.y - 12)}
-                    width={Math.max(58, det.zoneLabel.length * 5.2 + 26)}
-                    height="11"
-                    fill="#0d0b0a"
-                    fillOpacity="0.82"
-                    rx="2"
-                  />
-                  <text
-                    x={det.x + 3}
-                    y={Math.max(10, det.y - 4)}
-                    fill={det.stroke}
-                    fontSize="7.5"
-                    fontFamily="monospace"
-                  >
-                    {det.zoneLabel} {Math.round(det.score * 100)}%
-                  </text>
-                </g>
-              ))
-            : null}
+          {/* Always mounted in DOM so srcObject binds reliably with zero race condition */}
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setMediaAspect({ w: v.videoWidth, h: v.videoHeight });
+                setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
+              }
+              void v.play().catch(() => undefined);
+            }}
+            onResize={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setMediaAspect({ w: v.videoWidth, h: v.videoHeight });
+                setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
+              }
+            }}
+            className={`absolute inset-0 z-0 h-full w-full object-fill transition-opacity duration-300 ${
+              liveOn && uploadedMediaType !== "image"
+                ? "opacity-100"
+                : "opacity-0 pointer-events-none"
+            }`}
+          />
 
-          {/* Privacy Masks (Blacked out before inference — Law 09-08) */}
-          {masks.map((m, idx) => {
-            const mObj = m as Record<string, unknown>;
-            const pts = toSvgPoints(mObj.polygon ?? mObj.points);
-            if (!pts) return null;
-            return (
-              <g key={String(mObj.mask_id ?? idx)}>
+          {liveOn && uploadedMediaType === "image" && uploadedMediaUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              ref={uploadedImgRef}
+              src={uploadedMediaUrl}
+              alt="Aperçu test IA"
+              onLoad={(e) => {
+                const im = e.currentTarget;
+                if (im.naturalWidth > 0 && im.naturalHeight > 0) {
+                  setMediaAspect({ w: im.naturalWidth, h: im.naturalHeight });
+                  setVideoDims(`${im.naturalWidth}×${im.naturalHeight}`);
+                }
+                void runViewerHdScan(true);
+              }}
+              className="absolute inset-0 z-0 h-full w-full object-fill"
+            />
+          ) : null}
+
+          {liveOn ? (
+            <div className="absolute bottom-2.5 start-2.5 end-2.5 z-20 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/85 px-3 py-1 text-[10px] font-semibold text-cream backdrop-blur-md">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    hdEngineMode === "hd_ai" || modelState === "ready"
+                      ? "bg-emerald-400 animate-pulse"
+                      : "bg-amber-400 animate-pulse"
+                  }`}
+                />
+                <span>
+                  {hdScanning && hdEngineMode !== "hd_ai"
+                    ? "Analyse IA Vision HD en cours..."
+                    : `${hdEngineMode === "hd_ai" ? "IA VISION HD" : "IA LOCALE HD"} · ${liveStats.personsNow} client${liveStats.personsNow > 1 ? "s" : ""} · Personnel : ${liveStats.staffNow} · Boissons : ${liveStats.drinksNow} · Stock : ${liveStats.stockNow}`}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-obsidian/80 px-2.5 py-1 text-[10px] font-medium text-cream/90 backdrop-blur-md">
+                {videoDims ? `${videoDims} HD · ` : ""}
+                {liveStats.lastSync
+                  ? `Sync ${liveStats.lastSync}${hdLatencyMs ? ` (${hdLatencyMs}ms)` : ""}`
+                  : canSendTelemetry
+                    ? "Sync auto temps réel · 0 vidéo stockée"
+                    : "Mode aperçu · 0 vidéo stockée"}
+              </span>
+            </div>
+          ) : null}
+
+          {/* Zones & Privacy Masks SVG (normalized 0..1000 matching HD aspect ratio cleanly) */}
+          <svg
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            className="relative z-10 h-full w-full pointer-events-none"
+            role="img"
+            aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
+          >
+            <defs>
+              <pattern
+                id={`maskHatch-${camera.id}`}
+                width="20"
+                height="20"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <rect width="20" height="20" fill="#0d0b0a" />
+                <line x1="0" y1="0" x2="0" y2="20" stroke="#3f3630" strokeWidth="5" />
+              </pattern>
+            </defs>
+
+            {(!liveOn && !edgePreviewOn && webrtcMode !== "connected") || showZonesOverlay ? (
+              <>
+                <line
+                  x1="0"
+                  y1="500"
+                  x2="1000"
+                  y2="500"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeDasharray="12 12"
+                />
+                <line
+                  x1="500"
+                  y1="0"
+                  x2="500"
+                  y2="1000"
+                  stroke="rgba(255,255,255,0.10)"
+                  strokeDasharray="12 12"
+                />
+                {zones.map((z, idx) => {
+                  const zObj = z as Record<string, unknown>;
+                  const pts = toSvgPoints(zObj.polygon ?? zObj.points);
+                  if (!pts) return null;
+                  const colors = zoneFillColor(String(zObj.zone_type ?? "seating_area"));
+                  return (
+                    <polygon
+                      key={String(zObj.zone_id ?? idx)}
+                      points={pts}
+                      fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
+                      stroke={colors.stroke}
+                      strokeWidth="4"
+                    />
+                  );
+                })}
+              </>
+            ) : null}
+
+            {masks.map((m, idx) => {
+              const mObj = m as Record<string, unknown>;
+              const pts = toSvgPoints(mObj.polygon ?? mObj.points);
+              if (!pts) return null;
+              return (
                 <polygon
+                  key={String(mObj.mask_id ?? idx)}
                   points={pts}
                   fill={`url(#maskHatch-${camera.id})`}
                   stroke="#d6a34f"
-                  strokeWidth="1"
-                  strokeDasharray="3 2"
+                  strokeWidth="3"
+                  strokeDasharray="10 6"
                 />
-                <text x="10" y="16" fill="#d6a34f" fontSize="8.5" fontFamily="monospace">
-                  ZONE RUE MASQUÉE AUTOMATIQUEMENT (LOI 09-08)
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+              );
+            })}
+          </svg>
+
+          {/* Crisp non-distorted HTML labels for Law 09-08 top strip & operational zones */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-3 py-1.5">
+            <span className="rounded bg-[#0d0b0a]/80 px-2 py-0.5 font-mono text-[9px] sm:text-[10px] text-[#d6a34f]">
+              ZONE RUE MASQUÉE AUTOMATIQUEMENT (LOI 09-08)
+            </span>
+            {hdScanning ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-obsidian/85 px-2.5 py-0.5 text-[10px] font-semibold text-[#E5C17B] backdrop-blur-md">
+                <ScanEye className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                <span>Analyse IA HD...</span>
+              </span>
+            ) : null}
+          </div>
+
+          {(!liveOn && !edgePreviewOn && webrtcMode !== "connected") || showZonesOverlay ? (
+            <div className="pointer-events-none absolute inset-0 z-10">
+              {zones.map((z, idx) => {
+                const zObj = z as Record<string, unknown>;
+                const rawPoly = (zObj.polygon ?? zObj.points) as number[][] | undefined;
+                if (!rawPoly?.[0]) return null;
+                return (
+                  <span
+                    key={String(zObj.zone_id ?? idx)}
+                    style={{
+                      left: `${Number(rawPoly[0][0]) * 100 + 1}%`,
+                      top: `${Number(rawPoly[0][1]) * 100 + 1.5}%`,
+                    }}
+                    className="absolute rounded bg-black/55 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#f7f1e7]"
+                  >
+                    {String(zObj.name ?? zObj.zone_id ?? "Zone")}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Pixel-accurate crisp HTML bounding boxes (zero stretching in landscape or portrait) */}
+          {liveOn || webrtcMode === "connected" ? (
+            <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+              {detections.map((det, idx) => (
+                <div
+                  key={`${det.source}-${det.kind}-${idx}`}
+                  style={{
+                    left: `${det.x / 10}%`,
+                    top: `${det.y / 10}%`,
+                    width: `${det.w / 10}%`,
+                    height: `${det.h / 10}%`,
+                    borderColor: det.stroke,
+                  }}
+                  className="absolute rounded-md border-2 bg-black/10 transition-all duration-200"
+                >
+                  <span
+                    style={{ backgroundColor: "rgba(13, 11, 10, 0.88)", color: det.stroke }}
+                    className="absolute -top-5 start-0 max-w-[190px] truncate whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-tight shadow"
+                  >
+                    {det.zoneLabel} {Math.round(det.score * 100)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
+
+      {/* Real-Time HD Vision Diagnostic Strip */}
+      {(liveOn || webrtcMode === "connected") && hdSummary ? (
+        <div className="rounded-xl border border-brass/35 bg-card/90 p-3 space-y-2 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="sage" className="inline-flex items-center gap-1">
+                <ScanEye className="h-3 w-3" aria-hidden="true" />
+                <span>IA Vision HD · Haute Précision</span>
+              </Badge>
+              {videoDims ? (
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {videoDims} HD
+                </Badge>
+              ) : null}
+              {hdLatencyMs ? (
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {hdLatencyMs} ms
+                </Badge>
+              ) : null}
+            </div>
+            {liveStats.tablesWait > 0 ? (
+              <Badge variant="terracotta">
+                {liveStats.tablesWait} table{liveStats.tablesWait > 1 ? "s" : ""} sans boisson
+              </Badge>
+            ) : null}
+          </div>
+          <p className="text-xs text-foreground leading-relaxed">{hdSummary}</p>
+          {hdStockObs.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {hdStockObs.map((s, i) => (
+                <span
+                  key={i}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                    s.level === "critical"
+                      ? "border-terracotta/50 bg-terracotta/12 text-terracotta"
+                      : s.level === "low"
+                        ? "border-brass/50 bg-brass/12 text-foreground"
+                        : "border-purple-400/40 bg-purple-500/10 text-foreground"
+                  }`}
+                >
+                  {s.item_label} : <strong>{s.estimated_qty}</strong>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
