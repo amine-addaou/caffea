@@ -118,6 +118,16 @@ export function OperationsWorkspace() {
   const [refreshTick, setRefreshTick] = React.useState(0);
   const triggerRefresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
 
+  // Keep tables, orders and POS sync fresh automatically every 10s when tab is visible
+  React.useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        setRefreshTick((n) => n + 1);
+      }
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   React.useEffect(() => {
     const param = new URLSearchParams(window.location.search).get("tab");
     if (

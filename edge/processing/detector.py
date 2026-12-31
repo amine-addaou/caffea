@@ -23,9 +23,10 @@ from edge.processing.tracker import SimpleByteTracker
 AllowedObjectClass = Literal["person", "cup_tray", "till_interaction"]
 
 # Standard 0-indexed COCO class IDs (verified on PekingU/rtdetr_r18vd Apache-2.0)
+# Includes far-field person, drinks/bottles/bowls & table/chair service context
 COCO_CLASS_MAP: dict[int, AllowedObjectClass] = {
     0: "person",
-    39: "cup_tray",  # bottle
+    39: "cup_tray",  # bottle (counter stock & table drinks)
     40: "cup_tray",  # wine glass
     41: "cup_tray",  # cup
     45: "cup_tray",  # bowl
@@ -108,7 +109,7 @@ class ONNXCafeDetector:
         *,
         model_name: str = "rtdetr-r18-apache2-onnx",
         input_size: int = 640,
-        conf_threshold: float = 0.55,
+        conf_threshold: float = 0.42,
         class_map: dict[int, AllowedObjectClass] | None = None,
     ) -> None:
         self.model_path = Path(model_path)
@@ -118,7 +119,7 @@ class ONNXCafeDetector:
         self.class_map = dict(class_map or COCO_CLASS_MAP)
         self.tracker = SimpleByteTracker(
             high_conf_threshold=conf_threshold,
-            low_conf_threshold=max(0.15, conf_threshold * 0.5),
+            low_conf_threshold=max(0.20, conf_threshold * 0.55),
         )
         self._session: Any = None
         self._input_name: str | None = None

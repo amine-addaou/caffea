@@ -31,6 +31,16 @@ import {
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  buildCafeZonePolygons,
+  createMultiScaleWorkspace,
+  loadSmartCafeModel,
+  runMultiScaleCafeInference,
+  type CocoSsdModelLike,
+  type MultiScaleWorkspace,
+  type SmartCafeBox,
+  type SmartCafeSceneSummary,
+} from "@/components/vision/smart-cafe-detector";
 import { createViewerPeerAndOffer } from "@/components/vision/webrtc-helpers";
 import {
   createCameraWebRTCOffer,
@@ -165,36 +175,6 @@ function zoneFillColor(zoneType: string): { fill: string; stroke: string } {
   return { fill: "rgba(194, 152, 74, 0.24)", stroke: "#c2984a" };
 }
 
-type DetectedPersonBox = {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  score: number;
-  zoneLabel: string;
-  stroke: string;
-};
-
-type CocoSsdModelLike = {
-  detect: (
-    img: HTMLCanvasElement
-  ) => Promise<Array<{ bbox: [number, number, number, number]; class: string; score: number }>>;
-};
-
-function pointInPolygon(x: number, y: number, polygon: number[][]): boolean {
-  if (polygon.length < 3) return false;
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = Number(polygon[i]?.[0] ?? 0);
-    const yi = Number(polygon[i]?.[1] ?? 0);
-    const xj = Number(polygon[j]?.[0] ?? 0);
-    const yj = Number(polygon[j]?.[1] ?? 0);
-    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
 export function CameraZoneBlueprintSvg({
   camera,
   onTelemetrySent,
@@ -208,7 +188,7 @@ export function CameraZoneBlueprintSvg({
 
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const streamRef = React.useRef<MediaStream | null>(null);
-  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const workspaceRef = React.useRef<MultiScaleWorkspace | null>(null);
   const modelRef = React.useRef<CocoSsdModelLike | null>(null);
   const detectingRef = React.useRef<boolean>(false);
   const pendingInRef = React.useRef<number>(0);
@@ -226,6 +206,10 @@ export function CameraZoneBlueprintSvg({
     pendingSinceMs: 0,
     counterSinceMs: null as number | null,
     tillActive: false,
+    prevDrinksOnCounter: 0,
+    drinksServedPending: 0,
+    lastPushedSignature: "",
+    lastPushMs: 0,
   });
   const latestMetricsRef = React.useRef<{
     occupancy: number;
@@ -234,7 +218,28 @@ export function CameraZoneBlueprintSvg({
     waitSec: number;
     tillInteractions: number;
     confidence: number;
-  }>({ occupancy: 0, capacity: 24, queue: 0, waitSec: 0, tillInteractions: 0, confidence: 0.85 });
+    scene: SmartCafeSceneSummary;
+  }>({
+    occupancy: 0,
+    capacity: 24,
+    queue: 0,
+    waitSec: 0,
+    tillInteractions: 0,
+    confidence: 0.85,
+    scene: {
+      personsTotal: 0,
+      clientsInRoom: 0,
+      clientsAtCounter: 0,
+      staffAtCounter: 0,
+      drinksOnCounter: 0,
+      drinksInRoom: 0,
+      tablesOccupiedVision: 0,
+      tablesWaitingService: 0,
+      tablesNeedingCleanup: 0,
+      stockContainersVisible: 0,
+      avgConfidence: 0.85,
+    },
+  });
 
   const isIpCamera = Boolean(camera.rtsp_host_masked);
   const [liveOn, setLiveOn] = React.useState(false);
@@ -266,7 +271,7 @@ export function CameraZoneBlueprintSvg({
   const [modelState, setModelState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
   const [videoDims, setVideoDims] = React.useState<string | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = React.useState<string>("");
-  const [detections, setDetections] = React.useState<DetectedPersonBox[]>([]);
+  const [detections, setDetections] = React.useState<SmartCafeBox[]>([]);
   const [camError, setCamError] = React.useState<string | null>(null);
   const [liveStats, setLiveStats] = React.useState<{
     personsNow: number;
@@ -415,7 +420,7 @@ export function CameraZoneBlueprintSvg({
     }
   };
 
-  // Load real COCO-SSD AI person + cup/tray detector locally in the browser (zero facial recognition)
+  // Load full MobileNetV2 multi-scale café AI locally in the browser (zero facial recognition)
   React.useEffect(() => {
     if (!liveOn && webrtcMode !== "connected") return;
     let cancelled = false;
@@ -427,18 +432,17 @@ export function CameraZoneBlueprintSvg({
       }
       setModelState("loading");
       try {
-        const tf = await import("@tensorflow/tfjs");
-        await tf.ready();
-        const cocoSsd = await import("@tensorflow-models/coco-ssd");
-        const loaded = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+        const loaded = await loadSmartCafeModel();
         if (!cancelled) {
-          modelRef.current = loaded as unknown as CocoSsdModelLike;
+          modelRef.current = loaded;
           setModelState("ready");
         }
       } catch {
         if (!cancelled) {
           setModelState("error");
-          setCamError("Impossible de charger le modèle IA dans ce navigateur (vérifiez votre connexion internet).");
+          setCamError(
+            "Impossible de charger le modèle IA dans ce navigateur (vérifiez votre connexion internet)."
+          );
         }
       }
     }
@@ -449,21 +453,15 @@ export function CameraZoneBlueprintSvg({
     };
   }, [liveOn, webrtcMode]);
 
-  // Run real COCO-SSD inference on local webcam OR live WebRTC phone stream + sync every 8s
+  // Multi-scale long-range AI inference + instant 1.5s change-triggered sync + 5s periodic sync
   React.useEffect(() => {
     const isWebrtcLive = webrtcMode === "connected";
     if (!liveOn && !isWebrtcLive) return;
 
-    const W = 320;
-    const H = 180;
-    if (!canvasRef.current) {
-      const c = document.createElement("canvas");
-      c.width = W;
-      c.height = H;
-      canvasRef.current = c;
+    if (!workspaceRef.current) {
+      workspaceRef.current = createMultiScaleWorkspace();
     }
-    const ctx = canvasRef.current.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
+    const workspace = workspaceRef.current;
 
     const seatingZone = zones.find(
       (z) => String((z as Record<string, unknown>).zone_type ?? "") === "seating_area"
@@ -476,27 +474,121 @@ export function CameraZoneBlueprintSvg({
     ) as Record<string, unknown> | undefined;
 
     const seatingCapacity = Math.max(1, Number(seatingZone?.capacity ?? 24));
-    const seatingPoly = ((seatingZone?.polygon ?? seatingZone?.points ?? [
-      [0.05, 0.2],
-      [0.54, 0.2],
-      [0.54, 0.92],
-      [0.05, 0.92],
-    ]) as number[][]);
-    const pickupPoly = ((pickupZone?.polygon ?? pickupZone?.points ?? [
-      [0.58, 0.2],
-      [0.95, 0.2],
-      [0.95, 0.56],
-      [0.58, 0.56],
-    ]) as number[][]);
-    const tillPoly = ((tillZone?.polygon ?? tillZone?.points ?? [
-      [0.58, 0.62],
-      [0.95, 0.62],
-      [0.95, 0.94],
-      [0.58, 0.94],
-    ]) as number[][]);
+    const polys = buildCafeZonePolygons(
+      zones as Array<Record<string, unknown>>,
+      masks as Array<Record<string, unknown>>
+    );
 
-    // Use persistent ref-backed counter so refreshes never reset occupancy or double-count
     const st = trackerStateRef.current;
+    let pushing = false;
+
+    const emitTelemetryNow = () => {
+      if (isWebrtcLive) {
+        onTelemetrySentRef.current?.();
+        return;
+      }
+      if (!canSendTelemetry || !modelRef.current || pushing) return;
+      const m = latestMetricsRef.current;
+      const inDelta = pendingInRef.current;
+      const outDelta = pendingOutRef.current;
+      const drinksDelta = st.drinksServedPending;
+      pendingInRef.current = 0;
+      pendingOutRef.current = 0;
+      st.drinksServedPending = 0;
+      st.lastPushMs = Date.now();
+
+      const sceneMeta: Record<string, unknown> = {
+        source: "browser_multiscale_ai",
+        privacy_mask_applied: true,
+        clients_in_room: m.scene.clientsInRoom,
+        clients_at_counter: m.scene.clientsAtCounter,
+        staff_at_counter: m.scene.staffAtCounter,
+        drinks_on_counter: m.scene.drinksOnCounter,
+        drinks_in_room: m.scene.drinksInRoom,
+        tables_occupied_vision: m.scene.tablesOccupiedVision,
+        tables_waiting_service: m.scene.tablesWaitingService,
+        tables_needing_cleanup: m.scene.tablesNeedingCleanup,
+        stock_containers_visible: m.scene.stockContainersVisible,
+        drinks_served_delta: drinksDelta,
+      };
+
+      const payloads: BrowserVisionIngestPayload[] = [];
+      if (camera.enabled_modules.includes("occupancy_intelligence")) {
+        payloads.push({
+          event_type: "occupancy_snapshot",
+          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+          zone_name: String(seatingZone?.name ?? "Salle Principale"),
+          occupancy_count: m.occupancy,
+          occupancy_capacity: m.capacity,
+          confidence: m.confidence,
+          model_name: "caffea-multiscale-v3",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: sceneMeta,
+        });
+      }
+      if (camera.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
+        payloads.push({
+          event_type: "people_count",
+          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
+          zone_name: String(seatingZone?.name ?? "Salle Principale"),
+          people_in: inDelta,
+          people_out: outDelta,
+          confidence: m.confidence,
+          model_name: "caffea-multiscale-v3",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: sceneMeta,
+        });
+      }
+      if (camera.enabled_modules.includes("counter_eye")) {
+        payloads.push({
+          event_type: "counter_eye",
+          zone_id: String(pickupZone?.zone_id ?? "z_pickup"),
+          zone_name: String(pickupZone?.name ?? "Retrait Comptoir"),
+          counter_stage: "pickup",
+          queue_length: m.queue,
+          avg_wait_seconds: m.waitSec,
+          confidence: m.confidence,
+          model_name: "caffea-multiscale-v3",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: sceneMeta,
+        });
+      }
+      if (camera.enabled_modules.includes("smart_till_check") && m.tillInteractions > 0) {
+        const tillObs = m.tillInteractions;
+        latestMetricsRef.current.tillInteractions = 0;
+        payloads.push({
+          event_type: "smart_till_check",
+          zone_id: String(tillZone?.zone_id ?? "z_till"),
+          zone_name: String(tillZone?.name ?? "Zone Caisse"),
+          observed_till_interactions: tillObs,
+          window_minutes: 5,
+          confidence: m.confidence,
+          model_name: "caffea-multiscale-v3",
+          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
+          metadata_json: sceneMeta,
+        });
+      }
+
+      if (payloads.length === 0) return;
+      pushing = true;
+      void Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)))
+        .then(() => {
+          setLiveStats((s) => ({
+            ...s,
+            sentCount: s.sentCount + payloads.length,
+            lastSync: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            }),
+          }));
+          onTelemetrySentRef.current?.();
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          pushing = false;
+        });
+    };
 
     const analyzeInterval = window.setInterval(() => {
       const video = isWebrtcLive ? webrtcVideoRef.current : videoRef.current;
@@ -513,122 +605,39 @@ export function CameraZoneBlueprintSvg({
         video.videoWidth > 0;
       if (!usingImage && !usingVideo) return;
 
+      const sourceEl = usingImage && img ? img : video;
+      if (!sourceEl) return;
+
       detectingRef.current = true;
-      if (usingImage && img) {
-        ctx.drawImage(img, 0, 0, W, H);
-      } else if (video) {
-        ctx.drawImage(video, 0, 0, W, H);
-      }
-
-      // Check if local webcam feed is completely black (not needed for remote WebRTC)
-      if (!isWebrtcLive && !usingImage) {
-        const sample = ctx.getImageData(0, Math.floor(H * 0.2), W, Math.floor(H * 0.7)).data;
-        let lumaSum = 0;
-        let sampleCount = 0;
-        for (let i = 0; i < sample.length; i += 32) {
-          lumaSum +=
-            0.299 * (sample[i] ?? 0) + 0.587 * (sample[i + 1] ?? 0) + 0.114 * (sample[i + 2] ?? 0);
-          sampleCount += 1;
-        }
-        const avgLuma = sampleCount > 0 ? lumaSum / sampleCount : 0;
-        setDarkCameraWarning(avgLuma < 4.5);
-      }
-
-      // Paint Law 09-08 street privacy masks pure black BEFORE AI inference
-      ctx.fillStyle = "#000000";
-      for (const m of masks) {
-        const mObj = m as Record<string, unknown>;
-        const poly = (mObj.polygon ?? mObj.points) as number[][] | undefined;
-        if (!Array.isArray(poly) || poly.length < 3) continue;
-        ctx.beginPath();
-        poly.forEach((pt, i) => {
-          const px = Number(pt[0]) * W;
-          const py = Number(pt[1]) * H;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      void model
-        .detect(canvasRef.current!)
-        .then((preds) => {
-          const allowedObjects = new Set(["person", "cup", "bottle", "wine glass", "bowl"]);
-          const filtered = preds.filter((p) => {
-            if (!allowedObjects.has(p.class)) return false;
-            const minScore = p.class === "person" ? 0.52 : 0.52;
-            if (p.score < minScore) return false;
-            const [, , bw, bh] = p.bbox;
-            const areaRatio = (bw * bh) / (W * H);
-            return p.class === "person" ? areaRatio >= 0.02 : areaRatio >= 0.004;
-          });
-          let seatingCount = 0;
-          let pickupCount = 0;
-          let tillCount = 0;
-          let scoreSum = 0;
-          let personTotal = 0;
-          const boxes: DetectedPersonBox[] = [];
-
-          for (const p of filtered) {
-            const [bx, by, bw, bh] = p.bbox;
-            const cx = (bx + bw / 2) / W;
-            const cy = (by + bh / 2) / H;
-
-            // Ignore anyone whose center falls inside a Law 09-08 privacy mask
-            const inMask = masks.some((m) => {
-              const poly = ((m as Record<string, unknown>).polygon ??
-                (m as Record<string, unknown>).points) as number[][] | undefined;
-              return Array.isArray(poly) && pointInPolygon(cx, cy, poly);
-            });
-            if (inMask) continue;
-
-            if (p.class !== "person") {
-              boxes.push({
-                x: bx,
-                y: by,
-                w: bw,
-                h: bh,
-                score: p.score,
-                zoneLabel: "Service / Tasse",
-                stroke: "#38bdf8",
-              });
-              continue;
+      void runMultiScaleCafeInference(sourceEl, model, workspace, polys)
+        .then(({ boxes, scene }) => {
+          // Check if local webcam feed is completely black
+          if (!isWebrtcLive && !usingImage) {
+            const fCtx = workspace.fullCanvas.getContext("2d", { willReadFrequently: true });
+            if (fCtx) {
+              const sample = fCtx.getImageData(0, 72, 640, 220).data;
+              let lumaSum = 0;
+              let sampleCount = 0;
+              for (let i = 0; i < sample.length; i += 128) {
+                lumaSum +=
+                  0.299 * (sample[i] ?? 0) +
+                  0.587 * (sample[i + 1] ?? 0) +
+                  0.114 * (sample[i + 2] ?? 0);
+                sampleCount += 1;
+              }
+              setDarkCameraWarning(sampleCount > 0 ? lumaSum / sampleCount < 4.5 : false);
             }
-
-            personTotal += 1;
-            scoreSum += p.score;
-            let zoneLabel = "Client Salle";
-            let stroke = "#4ade80";
-            if (pointInPolygon(cx, cy, pickupPoly)) {
-              pickupCount += 1;
-              zoneLabel = "Comptoir";
-              stroke = "#eab308";
-            } else if (pointInPolygon(cx, cy, tillPoly)) {
-              tillCount += 1;
-              zoneLabel = "Zone Caisse";
-              stroke = "#f97316";
-            } else {
-              seatingCount += 1;
-              zoneLabel = pointInPolygon(cx, cy, seatingPoly) ? "Client Salle" : "Personne";
-              stroke = "#4ade80";
-            }
-
-            boxes.push({
-              x: bx,
-              y: by,
-              w: bw,
-              h: bh,
-              score: p.score,
-              zoneLabel,
-              stroke,
-            });
           }
 
-          // Smooth & debounce entries/exits so entries - exits == occupancy >= 0 ALWAYS
           const nowMs = Date.now();
-          st.occWindow.push(personTotal);
-          if (st.occWindow.length > 5) st.occWindow.shift();
+          if (scene.drinksOnCounter > st.prevDrinksOnCounter) {
+            st.drinksServedPending += scene.drinksOnCounter - st.prevDrinksOnCounter;
+          }
+          st.prevDrinksOnCounter = scene.drinksOnCounter;
+
+          const guestCount = scene.clientsInRoom + scene.clientsAtCounter;
+          st.occWindow.push(guestCount);
+          if (st.occWindow.length > 4) st.occWindow.shift();
           const sorted = [...st.occWindow].sort((a, b) => a - b);
           const stableCount = sorted[Math.floor(sorted.length / 2)] ?? 0;
 
@@ -642,12 +651,12 @@ export function CameraZoneBlueprintSvg({
               st.pendingSinceMs = nowMs;
             }
             const elapsedSec = (nowMs - st.pendingSinceMs) / 1000;
-            if (stableCount > st.committedOcc && elapsedSec >= 2.0) {
+            if (stableCount > st.committedOcc && elapsedSec >= 1.2) {
               addedEntry = stableCount - st.committedOcc;
               pendingInRef.current += addedEntry;
               st.committedOcc = stableCount;
               st.pendingTarget = null;
-            } else if (stableCount < st.committedOcc && elapsedSec >= 6.0) {
+            } else if (stableCount < st.committedOcc && elapsedSec >= 4.0) {
               pendingOutRef.current += st.committedOcc - stableCount;
               st.committedOcc = stableCount;
               st.pendingTarget = null;
@@ -655,147 +664,68 @@ export function CameraZoneBlueprintSvg({
           }
 
           let estWaitSec = 0;
-          if (pickupCount > 0) {
+          if (scene.clientsAtCounter > 0) {
             if (st.counterSinceMs === null) st.counterSinceMs = nowMs;
             estWaitSec = Math.round((nowMs - st.counterSinceMs) / 1000);
           } else {
             st.counterSinceMs = null;
           }
 
-          if (tillCount > 0 && !st.tillActive) {
+          if (scene.staffAtCounter > 0 && !st.tillActive) {
             st.tillActive = true;
             latestMetricsRef.current.tillInteractions += 1;
-          } else if (tillCount === 0) {
+          } else if (scene.staffAtCounter === 0) {
             st.tillActive = false;
           }
-
-          const avgConf = personTotal > 0 ? Number((scoreSum / personTotal).toFixed(2)) : 0.85;
 
           latestMetricsRef.current = {
             occupancy: Math.min(seatingCapacity, st.committedOcc),
             capacity: seatingCapacity,
-            queue: pickupCount,
+            queue: scene.clientsAtCounter,
             waitSec: estWaitSec,
             tillInteractions: latestMetricsRef.current.tillInteractions,
-            confidence: avgConf,
+            confidence: scene.avgConfidence,
+            scene,
           };
 
           setDetections(boxes);
           setLiveStats((s) => ({
             ...s,
             personsNow: st.committedOcc,
-            occupancy: Math.min(seatingCapacity, Math.max(seatingCount, st.committedOcc)),
+            occupancy: Math.min(seatingCapacity, Math.max(scene.clientsInRoom, st.committedOcc)),
             capacity: seatingCapacity,
-            queue: pickupCount,
+            queue: scene.clientsAtCounter,
             entries: s.entries + addedEntry,
           }));
+
+          // Instant event-driven push within 1.5s whenever ANY café detection changes!
+          const sig = [
+            st.committedOcc,
+            scene.clientsAtCounter,
+            scene.staffAtCounter,
+            scene.drinksOnCounter,
+            scene.drinksInRoom,
+            scene.tablesWaitingService,
+            scene.tablesNeedingCleanup,
+            scene.stockContainersVisible,
+          ].join(":");
+          if (sig !== st.lastPushedSignature && nowMs - st.lastPushMs >= 1500) {
+            st.lastPushedSignature = sig;
+            emitTelemetryNow();
+          }
         })
         .catch(() => undefined)
         .finally(() => {
           detectingRef.current = false;
         });
-    }, 650);
+    }, 500);
 
-    const emitInterval = window.setInterval(() => {
-      // During remote phone WebRTC live view, the phone is the SOLE telemetry source
-      // (zero double-counting!) — the PC simply refreshes the dashboard KPIs every 8s.
-      if (isWebrtcLive) {
-        onTelemetrySentRef.current?.();
-        return;
-      }
-      if (!canSendTelemetry || !modelRef.current) return;
-      const m = latestMetricsRef.current;
-      const inDelta = pendingInRef.current;
-      const outDelta = pendingOutRef.current;
-      pendingInRef.current = 0;
-      pendingOutRef.current = 0;
-
-      const payloads: BrowserVisionIngestPayload[] = [];
-      if (camera.enabled_modules.includes("occupancy_intelligence")) {
-        payloads.push({
-          event_type: "occupancy_snapshot",
-          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
-          zone_name: String(seatingZone?.name ?? "Salle Principale"),
-          occupancy_count: m.occupancy,
-          occupancy_capacity: m.capacity,
-          confidence: m.confidence,
-          model_name: isWebrtcLive ? "caffea-webrtc-ai-2.0" : "coco-ssd-browser-ai",
-          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
-          metadata_json: {
-            source: isWebrtcLive ? "webrtc_live_ai" : "browser_coco_ssd",
-            privacy_mask_applied: true,
-          },
-        });
-      }
-      if (camera.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
-        payloads.push({
-          event_type: "people_count",
-          zone_id: String(seatingZone?.zone_id ?? "z_seating_main"),
-          zone_name: String(seatingZone?.name ?? "Salle Principale"),
-          people_in: inDelta,
-          people_out: outDelta,
-          confidence: m.confidence,
-          model_name: isWebrtcLive ? "caffea-webrtc-ai-2.0" : "coco-ssd-browser-ai",
-          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
-          metadata_json: {
-            source: isWebrtcLive ? "webrtc_live_ai" : "browser_coco_ssd",
-            privacy_mask_applied: true,
-          },
-        });
-      }
-      if (camera.enabled_modules.includes("counter_eye")) {
-        payloads.push({
-          event_type: "counter_eye",
-          zone_id: String(pickupZone?.zone_id ?? "z_pickup"),
-          zone_name: String(pickupZone?.name ?? "Retrait Comptoir"),
-          counter_stage: "pickup",
-          queue_length: m.queue,
-          avg_wait_seconds: m.waitSec,
-          confidence: m.confidence,
-          model_name: isWebrtcLive ? "caffea-webrtc-ai-2.0" : "coco-ssd-browser-ai",
-          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
-          metadata_json: {
-            source: isWebrtcLive ? "webrtc_live_ai" : "browser_coco_ssd",
-            privacy_mask_applied: true,
-          },
-        });
-      }
-      if (camera.enabled_modules.includes("smart_till_check") && m.tillInteractions > 0) {
-        const tillObs = m.tillInteractions;
-        latestMetricsRef.current.tillInteractions = 0;
-        payloads.push({
-          event_type: "smart_till_check",
-          zone_id: String(tillZone?.zone_id ?? "z_till"),
-          zone_name: String(tillZone?.name ?? "Zone Caisse"),
-          observed_till_interactions: tillObs,
-          window_minutes: 5,
-          confidence: m.confidence,
-          model_name: isWebrtcLive ? "caffea-webrtc-ai-2.0" : "coco-ssd-browser-ai",
-          edge_node_id: `browser-${camera.id.slice(0, 8)}`,
-          metadata_json: {
-            source: isWebrtcLive ? "webrtc_live_ai" : "browser_coco_ssd",
-            privacy_mask_applied: true,
-          },
-        });
-      }
-
-      if (payloads.length === 0) return;
-
-      void Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)))
-        .then(() => {
-          setLiveStats((s) => ({
-            ...s,
-            sentCount: s.sentCount + payloads.length,
-            lastSync: new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            }),
-          }));
-          onTelemetrySentRef.current?.();
-        })
-        .catch(() => undefined);
-    }, 8000);
+    const emitInterval = window.setInterval(
+      () => {
+        emitTelemetryNow();
+      },
+      isWebrtcLive ? 3000 : 5000
+    );
 
     return () => {
       window.clearInterval(analyzeInterval);

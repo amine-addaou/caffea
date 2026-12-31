@@ -14,6 +14,16 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  buildCafeZonePolygons,
+  createMultiScaleWorkspace,
+  loadSmartCafeModel,
+  runMultiScaleCafeInference,
+  type CocoSsdModelLike,
+  type MultiScaleWorkspace,
+  type SmartCafeBox,
+  type SmartCafeSceneSummary,
+} from "@/components/vision/smart-cafe-detector";
 import { createCameraAnswerPeer } from "@/components/vision/webrtc-helpers";
 import {
   ApiClientError,
@@ -26,25 +36,16 @@ import {
   type EdgeCameraConfigData,
 } from "@/lib/api";
 
-type DetectedBox = {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  score: number;
-};
-
-type CocoSsdModelLike = {
-  detect: (
-    img: HTMLCanvasElement
-  ) => Promise<Array<{ bbox: [number, number, number, number]; class: string; score: number }>>;
-};
-
 const DEFAULT_STREET_MASK = [
-  [0.0, 0.0],
-  [1.0, 0.0],
-  [1.0, 0.14],
-  [0.0, 0.14],
+  {
+    mask_id: "public_street_window",
+    polygon: [
+      [0.0, 0.0],
+      [1.0, 0.0],
+      [1.0, 0.14],
+      [0.0, 0.14],
+    ],
+  },
 ];
 
 function medianOf(values: number[]): number {
@@ -69,18 +70,22 @@ export function PhoneCameraNode() {
   const [facingMode, setFacingMode] = React.useState<"environment" | "user">("environment");
   const [modelState, setModelState] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
   const [webrtcState, setWebrtcState] = React.useState<"idle" | "streaming">("idle");
-  const [boxes, setBoxes] = React.useState<DetectedBox[]>([]);
+  const [boxes, setBoxes] = React.useState<SmartCafeBox[]>([]);
   const [stats, setStats] = React.useState({
     occupancy: 0,
     entries: 0,
     exits: 0,
+    staffNow: 0,
+    counterNow: 0,
+    drinksNow: 0,
+    stockNow: 0,
     lastSync: null as string | null,
     frames: 0,
   });
 
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const streamRef = React.useRef<MediaStream | null>(null);
-  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const workspaceRef = React.useRef<MultiScaleWorkspace | null>(null);
   const modelRef = React.useRef<CocoSsdModelLike | null>(null);
   const wakeLockRef = React.useRef<{ release: () => Promise<void> } | null>(null);
   const rtcPeerRef = React.useRef<RTCPeerConnection | null>(null);
@@ -105,6 +110,23 @@ export function PhoneCameraNode() {
     lastSyncedTill: 0,
     confidence: 0.85,
     framesProcessed: 0,
+    drinksServedPending: 0,
+    prevDrinksOnCounter: 0,
+    lastPushedSignature: "",
+    lastPushMs: 0,
+    scene: {
+      personsTotal: 0,
+      clientsInRoom: 0,
+      clientsAtCounter: 0,
+      staffAtCounter: 0,
+      drinksOnCounter: 0,
+      drinksInRoom: 0,
+      tablesOccupiedVision: 0,
+      tablesWaitingService: 0,
+      tablesNeedingCleanup: 0,
+      stockContainersVisible: 0,
+      avgConfidence: 0.85,
+    } as SmartCafeSceneSummary,
   });
 
   React.useEffect(() => {
@@ -199,7 +221,7 @@ export function PhoneCameraNode() {
     []
   );
 
-  // Load COCO-SSD locally on the phone GPU/WebGL (zero facial recognition)
+  // Load full MobileNetV2 multi-scale café AI locally on phone GPU/WebGL (zero facial recognition)
   React.useEffect(() => {
     if (!running) return;
     let cancelled = false;
@@ -210,12 +232,9 @@ export function PhoneCameraNode() {
       }
       setModelState("loading");
       try {
-        const tf = await import("@tensorflow/tfjs");
-        await tf.ready();
-        const coco = await import("@tensorflow-models/coco-ssd");
-        const loaded = await coco.load({ base: "lite_mobilenet_v2" });
+        const loaded = await loadSmartCafeModel();
         if (!cancelled) {
-          modelRef.current = loaded as unknown as CocoSsdModelLike;
+          modelRef.current = loaded;
           setModelState("ready");
         }
       } catch {
@@ -228,139 +247,47 @@ export function PhoneCameraNode() {
     };
   }, [running]);
 
-  // Local AI inference + 10s telemetry + 25s heartbeat + 3s WebRTC viewer polling
+  // Multi-scale long-range AI inference + instant 1.5s change-triggered sync + 6s keepalive
   React.useEffect(() => {
     if (!running || !config || !edgeToken) return;
     let cancelled = false;
 
-    const W = 320;
-    const H = 180;
-    if (!canvasRef.current) {
-      const c = document.createElement("canvas");
-      c.width = W;
-      c.height = H;
-      canvasRef.current = c;
+    if (!workspaceRef.current) {
+      workspaceRef.current = createMultiScaleWorkspace();
     }
-    const ctx = canvasRef.current.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
+    const workspace = workspaceRef.current;
+    const rawMasks =
+      config.privacy_mask_zones.length > 0 ? config.privacy_mask_zones : DEFAULT_STREET_MASK;
+    const polys = buildCafeZonePolygons(config.zones, rawMasks);
 
-    const inferTimer = window.setInterval(() => {
-      const video = videoRef.current;
-      const model = modelRef.current;
-      if (!video || !model || detectingRef.current || video.readyState < 2 || video.videoWidth === 0) {
-        return;
-      }
-      detectingRef.current = true;
-      ctx.drawImage(video, 0, 0, W, H);
-
-      // Paint Law 09-08 street mask pure black BEFORE AI inference
-      ctx.fillStyle = "#000000";
-      ctx.beginPath();
-      DEFAULT_STREET_MASK.forEach((pt, idx) => {
-        const px = Number(pt[0]) * W;
-        const py = Number(pt[1]) * H;
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-      ctx.fill();
-
-      void model
-        .detect(canvasRef.current!)
-        .then((preds) => {
-          if (cancelled) return;
-          // Strict quality filter: confidence >= 0.52 and minimum silhouette area >= 2% of frame
-          const persons = preds.filter((p) => {
-            if (p.class !== "person" || p.score < 0.52) return false;
-            const [, , bw, bh] = p.bbox;
-            return (bw * bh) / (W * H) >= 0.02;
-          });
-          const nowMs = Date.now();
-          const c = counterRef.current;
-          c.framesProcessed += 1;
-
-          let counterNow = 0;
-          let tillNow = 0;
-          let scoreSum = 0;
-          const nextBoxes: DetectedBox[] = [];
-
-          for (const p of persons) {
-            const [bx, by, bw, bh] = p.bbox;
-            const cx = (bx + bw / 2) / W;
-            const cy = (by + bh / 2) / H;
-            if (cy < 0.14) continue;
-            scoreSum += p.score;
-            if (cx >= 0.58 && cy <= 0.58) counterNow += 1;
-            else if (cx >= 0.58 && cy > 0.58) tillNow += 1;
-            nextBoxes.push({ x: bx, y: by, w: bw, h: bh, score: p.score });
-          }
-
-          const instantCount = nextBoxes.length;
-          c.confidence = instantCount > 0 ? Number((scoreSum / instantCount).toFixed(2)) : 0.85;
-          c.window.push(instantCount);
-          if (c.window.length > 5) c.window.shift();
-          const stable = medianOf(c.window);
-
-          if (stable === c.committed) {
-            c.pendingTarget = null;
-            c.pendingSince = 0;
-          } else {
-            if (c.pendingTarget !== stable) {
-              c.pendingTarget = stable;
-              c.pendingSince = nowMs;
-            }
-            const elapsedSec = (nowMs - c.pendingSince) / 1000;
-            if (stable > c.committed && elapsedSec >= 2.0) {
-              c.entriesTotal += stable - c.committed;
-              c.committed = stable;
-              c.pendingTarget = null;
-            } else if (stable < c.committed && elapsedSec >= 6.0) {
-              c.exitsTotal += c.committed - stable;
-              c.committed = stable;
-              c.pendingTarget = null;
-            }
-          }
-
-          c.counterQueue = counterNow;
-          if (counterNow > 0) {
-            if (c.counterSince === null) c.counterSince = nowMs;
-            c.avgWaitSec = Math.round((nowMs - c.counterSince) / 1000);
-          } else {
-            c.counterSince = null;
-            c.avgWaitSec = 0;
-          }
-
-          if (tillNow > 0 && !c.tillActive) {
-            c.tillActive = true;
-            c.tillInteractions += 1;
-          } else if (tillNow === 0) {
-            c.tillActive = false;
-          }
-
-          setBoxes(nextBoxes);
-          setStats((prev) => ({
-            ...prev,
-            occupancy: c.committed,
-            entries: c.entriesTotal,
-            exits: c.exitsTotal,
-            frames: c.framesProcessed,
-          }));
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          detectingRef.current = false;
-        });
-    }, 650);
-
-    const syncTimer = window.setInterval(() => {
-      if (cancelled) return;
+    let pushing = false;
+    const flushTelemetry = () => {
+      if (cancelled || pushing) return;
       const c = counterRef.current;
       const inDelta = Math.max(0, c.entriesTotal - c.lastSyncedEntries);
       const outDelta = Math.max(0, c.exitsTotal - c.lastSyncedExits);
       const tillDelta = Math.max(0, c.tillInteractions - c.lastSyncedTill);
+      const drinksDelta = c.drinksServedPending;
       c.lastSyncedEntries = c.entriesTotal;
       c.lastSyncedExits = c.exitsTotal;
       c.lastSyncedTill = c.tillInteractions;
+      c.drinksServedPending = 0;
+      c.lastPushMs = Date.now();
+
+      const sceneMeta: Record<string, unknown> = {
+        source: "qr_phone_camera_multiscale",
+        privacy_mask_applied: true,
+        clients_in_room: c.scene.clientsInRoom,
+        clients_at_counter: c.scene.clientsAtCounter,
+        staff_at_counter: c.scene.staffAtCounter,
+        drinks_on_counter: c.scene.drinksOnCounter,
+        drinks_in_room: c.scene.drinksInRoom,
+        tables_occupied_vision: c.scene.tablesOccupiedVision,
+        tables_waiting_service: c.scene.tablesWaitingService,
+        tables_needing_cleanup: c.scene.tablesNeedingCleanup,
+        stock_containers_visible: c.scene.stockContainersVisible,
+        drinks_served_delta: drinksDelta,
+      };
 
       const payloads: BrowserVisionIngestPayload[] = [];
       if (config.enabled_modules.includes("occupancy_intelligence")) {
@@ -371,9 +298,9 @@ export function PhoneCameraNode() {
           occupancy_count: c.committed,
           occupancy_capacity: 24,
           confidence: c.confidence,
-          model_name: "caffea-web-cam-2.0",
+          model_name: "caffea-multiscale-v3",
           edge_node_id: `phone-${config.camera_id.slice(0, 8)}`,
-          metadata_json: { source: "qr_phone_camera", privacy_mask_applied: true },
+          metadata_json: sceneMeta,
         });
       }
       if (config.enabled_modules.includes("people_counting") && (inDelta > 0 || outDelta > 0)) {
@@ -384,9 +311,9 @@ export function PhoneCameraNode() {
           people_in: inDelta,
           people_out: outDelta,
           confidence: c.confidence,
-          model_name: "caffea-web-cam-2.0",
+          model_name: "caffea-multiscale-v3",
           edge_node_id: `phone-${config.camera_id.slice(0, 8)}`,
-          metadata_json: { source: "qr_phone_camera", privacy_mask_applied: true },
+          metadata_json: sceneMeta,
         });
       }
       if (config.enabled_modules.includes("counter_eye")) {
@@ -398,9 +325,9 @@ export function PhoneCameraNode() {
           queue_length: c.counterQueue,
           avg_wait_seconds: c.avgWaitSec,
           confidence: c.confidence,
-          model_name: "caffea-web-cam-2.0",
+          model_name: "caffea-multiscale-v3",
           edge_node_id: `phone-${config.camera_id.slice(0, 8)}`,
-          metadata_json: { source: "qr_phone_camera", privacy_mask_applied: true },
+          metadata_json: sceneMeta,
         });
       }
       if (config.enabled_modules.includes("smart_till_check") && tillDelta > 0) {
@@ -411,14 +338,14 @@ export function PhoneCameraNode() {
           observed_till_interactions: tillDelta,
           window_minutes: 5,
           confidence: c.confidence,
-          model_name: "caffea-web-cam-2.0",
+          model_name: "caffea-multiscale-v3",
           edge_node_id: `phone-${config.camera_id.slice(0, 8)}`,
-          metadata_json: { source: "qr_phone_camera", privacy_mask_applied: true },
+          metadata_json: sceneMeta,
         });
       }
 
       if (payloads.length === 0) return;
-
+      pushing = true;
       void Promise.all(payloads.map((p) => sendPhoneCameraEvent(edgeToken, p)))
         .then(() => {
           if (!cancelled) {
@@ -437,8 +364,117 @@ export function PhoneCameraNode() {
             stopAll();
             setFatalError("Cette caméra a été mise en pause ou supprimée par le gérant.");
           }
+        })
+        .finally(() => {
+          pushing = false;
         });
-    }, 8000);
+    };
+
+    const inferTimer = window.setInterval(() => {
+      const video = videoRef.current;
+      const model = modelRef.current;
+      if (!video || !model || detectingRef.current || video.readyState < 2 || video.videoWidth === 0) {
+        return;
+      }
+      detectingRef.current = true;
+      void runMultiScaleCafeInference(video, model, workspace, polys)
+        .then(({ boxes: nextBoxes, scene }) => {
+          if (cancelled) return;
+          const nowMs = Date.now();
+          const c = counterRef.current;
+          c.framesProcessed += 1;
+          c.scene = scene;
+          c.confidence = scene.avgConfidence;
+
+          // Estimate drinks leaving counter (orders served)
+          if (scene.drinksOnCounter > c.prevDrinksOnCounter) {
+            c.drinksServedPending += scene.drinksOnCounter - c.prevDrinksOnCounter;
+          }
+          c.prevDrinksOnCounter = scene.drinksOnCounter;
+
+          // Airtight entries - exits == occupancy >= 0 (tracks guests, excludes counter staff)
+          const guestCount = scene.clientsInRoom + scene.clientsAtCounter;
+          c.window.push(guestCount);
+          if (c.window.length > 4) c.window.shift();
+          const stable = medianOf(c.window);
+
+          if (stable === c.committed) {
+            c.pendingTarget = null;
+            c.pendingSince = 0;
+          } else {
+            if (c.pendingTarget !== stable) {
+              c.pendingTarget = stable;
+              c.pendingSince = nowMs;
+            }
+            const elapsedSec = (nowMs - c.pendingSince) / 1000;
+            if (stable > c.committed && elapsedSec >= 1.2) {
+              c.entriesTotal += stable - c.committed;
+              c.committed = stable;
+              c.pendingTarget = null;
+            } else if (stable < c.committed && elapsedSec >= 4.0) {
+              c.exitsTotal += c.committed - stable;
+              c.committed = stable;
+              c.pendingTarget = null;
+            }
+          }
+
+          c.counterQueue = scene.clientsAtCounter;
+          if (scene.clientsAtCounter > 0) {
+            if (c.counterSince === null) c.counterSince = nowMs;
+            c.avgWaitSec = Math.round((nowMs - c.counterSince) / 1000);
+          } else {
+            c.counterSince = null;
+            c.avgWaitSec = 0;
+          }
+
+          if (scene.staffAtCounter > 0 && !c.tillActive) {
+            c.tillActive = true;
+            c.tillInteractions += 1;
+          } else if (scene.staffAtCounter === 0) {
+            c.tillActive = false;
+          }
+
+          setBoxes(nextBoxes);
+          setStats((prev) => ({
+            ...prev,
+            occupancy: c.committed,
+            entries: c.entriesTotal,
+            exits: c.exitsTotal,
+            staffNow: scene.staffAtCounter,
+            counterNow: scene.clientsAtCounter,
+            drinksNow: scene.drinksOnCounter + scene.drinksInRoom,
+            stockNow: scene.stockContainersVisible,
+            frames: c.framesProcessed,
+          }));
+
+          // Instant event-driven push within 1.5s whenever ANY café metric changes!
+          const sig = [
+            c.committed,
+            c.entriesTotal,
+            c.exitsTotal,
+            scene.clientsAtCounter,
+            scene.staffAtCounter,
+            scene.drinksOnCounter,
+            scene.drinksInRoom,
+            scene.tablesWaitingService,
+            scene.tablesNeedingCleanup,
+            scene.stockContainersVisible,
+          ].join(":");
+          if (sig !== c.lastPushedSignature && nowMs - c.lastPushMs >= 1500) {
+            c.lastPushedSignature = sig;
+            flushTelemetry();
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          detectingRef.current = false;
+        });
+    }, 500);
+
+    const syncTimer = window.setInterval(() => {
+      if (cancelled) return;
+      flushTelemetry();
+    }, 6000);
 
     const hbTimer = window.setInterval(() => {
       if (cancelled) return;
@@ -589,19 +625,19 @@ export function PhoneCameraNode() {
                           y={b.y}
                           width={b.w}
                           height={b.h}
-                          fill="rgba(74, 222, 128, 0.12)"
-                          stroke="#4ade80"
-                          strokeWidth="1.8"
+                          fill="rgba(15, 23, 42, 0.14)"
+                          stroke={b.stroke}
+                          strokeWidth="1.6"
                           rx="3"
                         />
                         <text
                           x={b.x + 3}
-                          y={Math.max(34, b.y - 4)}
-                          fill="#4ade80"
-                          fontSize="8"
+                          y={Math.max(34, b.y - 3)}
+                          fill={b.stroke}
+                          fontSize="7.5"
                           fontFamily="monospace"
                         >
-                          Personne {Math.round(b.score * 100)}%
+                          {b.zoneLabel} {Math.round(b.score * 100)}%
                         </text>
                       </g>
                     ))}
@@ -612,12 +648,12 @@ export function PhoneCameraNode() {
                       <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                       <span>
                         {modelState === "loading"
-                          ? "Chargement IA..."
-                          : `Salle : ${stats.occupancy} · Entrées +${stats.entries} / Sorties -${stats.exits}`}
+                          ? "Chargement IA longue portée..."
+                          : `Clients : ${stats.occupancy} (+${stats.entries}/-${stats.exits}) · Personnel : ${stats.staffNow} · Boissons : ${stats.drinksNow}`}
                       </span>
                     </span>
                     <span className="rounded-full bg-black/75 px-2.5 py-1 text-[10px] text-white/80 backdrop-blur-md">
-                      {stats.lastSync ? `Sync ${stats.lastSync}` : "Envoi auto toutes les 8s"}
+                      {stats.lastSync ? `Sync ${stats.lastSync}` : "Sync auto temps réel"}
                     </span>
                   </div>
                 </>

@@ -2834,6 +2834,21 @@ export interface VisionAiCalibrationStatusData {
   recommendation_fr: string;
 }
 
+export interface LiveCameraFusionData {
+  last_detection_at: string | null;
+  cameras_online_now: number;
+  clients_in_room_now: number;
+  clients_at_counter_now: number;
+  staff_at_counter_now: number;
+  drinks_on_counter_now: number;
+  drinks_in_room_now: number;
+  tables_occupied_vision_now: number;
+  tables_waiting_service_now: number;
+  tables_needing_cleanup_now: number;
+  stock_containers_visible_now: number;
+  vision_drinks_estimated_today: number;
+}
+
 export interface VisionLiveOperationsData {
   generated_at: string;
   organization_slug: string;
@@ -2849,6 +2864,7 @@ export interface VisionLiveOperationsData {
   low_stock_count: number;
   orders_served_today: number;
   ai_calibration: VisionAiCalibrationStatusData;
+  live_camera_fusion: LiveCameraFusionData;
   tables_live: LiveTableStatusData[];
   counter_orders_live: LiveCounterOrderData[];
   stock_consumption_live: LiveStockConsumptionData[];

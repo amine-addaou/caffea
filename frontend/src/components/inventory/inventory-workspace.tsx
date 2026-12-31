@@ -106,6 +106,24 @@ export function InventoryWorkspace() {
   const [refreshTick, setRefreshTick] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
 
+  // Silently keep Vision ↔ Stock ↔ POS calibration live every 8s when tab is visible
+  React.useEffect(() => {
+    if (!authMe?.active_organization_id) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      void fetchVisionLiveOperations(undefined)
+        .then((vis) => {
+          if (active) setVisionOps(vis);
+        })
+        .catch(() => undefined);
+    }, 8000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [authMe?.active_organization_id]);
+
   // Form: Add Inventory Item
   const [invBranchId, setInvBranchId] = React.useState("");
   const [invSku, setInvSku] = React.useState("");

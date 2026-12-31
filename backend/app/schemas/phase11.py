@@ -490,6 +490,21 @@ class VisionAiCalibrationStatus(BaseModel):
     recommendation_fr: str
 
 
+class LiveCameraFusionSummary(BaseModel):
+    last_detection_at: datetime | None = None
+    cameras_online_now: int = 0
+    clients_in_room_now: int = 0
+    clients_at_counter_now: int = 0
+    staff_at_counter_now: int = 0
+    drinks_on_counter_now: int = 0
+    drinks_in_room_now: int = 0
+    tables_occupied_vision_now: int = 0
+    tables_waiting_service_now: int = 0
+    tables_needing_cleanup_now: int = 0
+    stock_containers_visible_now: int = 0
+    vision_drinks_estimated_today: int = 0
+
+
 class VisionLiveOperationsResponse(BaseModel):
     generated_at: datetime
     organization_slug: str
@@ -505,6 +520,7 @@ class VisionLiveOperationsResponse(BaseModel):
     low_stock_count: int
     orders_served_today: int
     ai_calibration: VisionAiCalibrationStatus
+    live_camera_fusion: LiveCameraFusionSummary
     tables_live: list[LiveTableStatusItem]
     counter_orders_live: list[LiveCounterOrderItem]
     stock_consumption_live: list[LiveStockConsumptionItem]

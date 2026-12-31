@@ -64,6 +64,7 @@ from app.schemas.phase11 import (
     EdgeHeartbeatRequest,
     EdgeVisionIngestAckResponse,
     EdgeVisionIngestRequest,
+    LiveCameraFusionSummary,
     LiveCounterOrderItem,
     LiveOperationalAlertItem,
     LiveStaffPunctualityItem,
@@ -1593,8 +1594,9 @@ async def get_vision_live_operations(
         )
         vis_today_stmt = select(VisionEvent).where(
             VisionEvent.captured_at >= today_start,
-            VisionEvent.event_type.in_(["people_count", "counter_eye"]),
-        )
+            VisionEvent.event_type.in_(["people_count", "counter_eye", "occupancy_snapshot"]),
+        ).order_by(VisionEvent.captured_at.desc())
+        cam_online_stmt = select(CameraDevice).where(CameraDevice.status == "active")
 
         if branch_id is not None:
             tbl_stmt = tbl_stmt.where(CafeTable.branch_id == branch_id)
@@ -1606,6 +1608,7 @@ async def get_vision_live_operations(
             att_stmt = att_stmt.where(AttendanceRecord.branch_id == branch_id)
             inv_stmt = inv_stmt.where(InventoryItem.branch_id == branch_id)
             vis_today_stmt = vis_today_stmt.where(VisionEvent.branch_id == branch_id)
+            cam_online_stmt = cam_online_stmt.where(CameraDevice.branch_id == branch_id)
         elif not principal.all_branches:
             ids = principal.allowed_branch_ids
             tbl_stmt = tbl_stmt.where(CafeTable.branch_id.in_(ids))
@@ -1617,6 +1620,7 @@ async def get_vision_live_operations(
             att_stmt = att_stmt.where(AttendanceRecord.branch_id.in_(ids))
             inv_stmt = inv_stmt.where(InventoryItem.branch_id.in_(ids))
             vis_today_stmt = vis_today_stmt.where(VisionEvent.branch_id.in_(ids))
+            cam_online_stmt = cam_online_stmt.where(CameraDevice.branch_id.in_(ids))
 
         tables = list((await db.execute(tbl_stmt)).scalars().all())
         qr_codes = list((await db.execute(qr_stmt)).scalars().all())
@@ -1627,11 +1631,104 @@ async def get_vision_live_operations(
         attendances = list((await db.execute(att_stmt)).scalars().all())
         inventory_items = list((await db.execute(inv_stmt)).scalars().all())
         vis_today_events = list((await db.execute(vis_today_stmt)).scalars().all())
+        active_cams = list((await db.execute(cam_online_stmt)).scalars().all())
+
+        # Real-time camera scene fusion across all active online cameras (last 3 minutes)
+        live_cutoff = now - timedelta(minutes=3)
+        cameras_online_now = sum(
+            1
+            for cm in active_cams
+            if cm.last_heartbeat_at is not None
+            and (
+                cm.last_heartbeat_at
+                if cm.last_heartbeat_at.tzinfo is not None
+                else cm.last_heartbeat_at.replace(tzinfo=UTC)
+            )
+            >= live_cutoff
+        )
+
+        latest_scene_by_cam: dict[uuid.UUID, dict[str, int]] = {}
+        last_det_at: datetime | None = None
+        vision_drinks_today = 0
+
+        def _meta_int(meta: dict[str, object], key: str) -> int:
+            v = meta.get(key)
+            return int(v) if isinstance(v, int | float) and v >= 0 else 0
+
+        for ev in vis_today_events:
+            ev_ts = (
+                ev.captured_at
+                if ev.captured_at.tzinfo is not None
+                else ev.captured_at.replace(tzinfo=UTC)
+            )
+            if last_det_at is None or ev_ts > last_det_at:
+                last_det_at = ev_ts
+            meta = ev.metadata_json if isinstance(ev.metadata_json, dict) else {}
+            vision_drinks_today += _meta_int(meta, "drinks_served_delta")
+
+            if ev_ts >= live_cutoff and ev.camera_id not in latest_scene_by_cam:
+                # Prefer rich scene counts when present, fallback gracefully to core event columns
+                has_rich = any(
+                    k in meta
+                    for k in ("clients_in_room", "staff_at_counter", "drinks_on_counter")
+                )
+                if has_rich:
+                    latest_scene_by_cam[ev.camera_id] = {
+                        "clients_in_room": _meta_int(meta, "clients_in_room"),
+                        "clients_at_counter": _meta_int(meta, "clients_at_counter"),
+                        "staff_at_counter": _meta_int(meta, "staff_at_counter"),
+                        "drinks_on_counter": _meta_int(meta, "drinks_on_counter"),
+                        "drinks_in_room": _meta_int(meta, "drinks_in_room"),
+                        "tables_occupied_vision": _meta_int(meta, "tables_occupied_vision"),
+                        "tables_waiting_service": _meta_int(meta, "tables_waiting_service"),
+                        "tables_needing_cleanup": _meta_int(meta, "tables_needing_cleanup"),
+                        "stock_containers_visible": _meta_int(meta, "stock_containers_visible"),
+                    }
+                elif ev.event_type == "occupancy_snapshot":
+                    occ = max(0, int(ev.occupancy_count or 0))
+                    latest_scene_by_cam[ev.camera_id] = {
+                        "clients_in_room": occ,
+                        "clients_at_counter": 0,
+                        "staff_at_counter": 0,
+                        "drinks_on_counter": 0,
+                        "drinks_in_room": 0,
+                        "tables_occupied_vision": (occ + 1) // 2 if occ > 0 else 0,
+                        "tables_waiting_service": 0,
+                        "tables_needing_cleanup": 0,
+                        "stock_containers_visible": 0,
+                    }
+
+        live_fusion = LiveCameraFusionSummary(
+            last_detection_at=last_det_at,
+            cameras_online_now=cameras_online_now,
+            clients_in_room_now=sum(s["clients_in_room"] for s in latest_scene_by_cam.values()),
+            clients_at_counter_now=sum(
+                s["clients_at_counter"] for s in latest_scene_by_cam.values()
+            ),
+            staff_at_counter_now=sum(s["staff_at_counter"] for s in latest_scene_by_cam.values()),
+            drinks_on_counter_now=sum(
+                s["drinks_on_counter"] for s in latest_scene_by_cam.values()
+            ),
+            drinks_in_room_now=sum(s["drinks_in_room"] for s in latest_scene_by_cam.values()),
+            tables_occupied_vision_now=sum(
+                s["tables_occupied_vision"] for s in latest_scene_by_cam.values()
+            ),
+            tables_waiting_service_now=sum(
+                s["tables_waiting_service"] for s in latest_scene_by_cam.values()
+            ),
+            tables_needing_cleanup_now=sum(
+                s["tables_needing_cleanup"] for s in latest_scene_by_cam.values()
+            ),
+            stock_containers_visible_now=sum(
+                s["stock_containers_visible"] for s in latest_scene_by_cam.values()
+            ),
+            vision_drinks_estimated_today=vision_drinks_today,
+        )
 
         cam_detections_today = sum(
             max(0, int(ev.people_in or 0))
             if ev.event_type == "people_count"
-            else max(0, int(ev.queue_length or 0))
+            else (max(0, int(ev.queue_length or 0)) if ev.event_type == "counter_eye" else 0)
             for ev in vis_today_events
         )
         raw_prefs: dict[str, Any] = org.business_preferences if org else {}
@@ -1835,6 +1932,9 @@ async def get_vision_live_operations(
                     oi.quantity
                 )
 
+        effective_drinks_today = max(
+            total_items_sold_today, live_fusion.vision_drinks_estimated_today
+        )
         hours_elapsed = max(1.0, (now - today_start).total_seconds() / 3600.0)
         stock_live: list[LiveStockConsumptionItem] = []
         low_stock_count = 0
@@ -1844,7 +1944,7 @@ async def get_vision_live_operations(
             if item.linked_product_id is not None and item.linked_product_id in qty_by_product:
                 consumed = float(qty_by_product[item.linked_product_id])
             else:
-                consumed = _estimate_category_consumption(item, total_items_sold_today)
+                consumed = _estimate_category_consumption(item, effective_drinks_today)
 
             packs_rem = _estimate_packs_remaining(cur_qty, item.unit)
             proj_hours: float | None = None
@@ -1967,6 +2067,58 @@ async def get_vision_live_operations(
                 )
             )
 
+        if live_fusion.clients_at_counter_now > 0 and live_fusion.staff_at_counter_now == 0:
+            alerts.insert(
+                0,
+                LiveOperationalAlertItem(
+                    category="counter_pos",
+                    severity="high",
+                    title="Comptoir sans personnel en direct",
+                    detail=(
+                        f"{live_fusion.clients_at_counter_now} client(s) détecté(s) au comptoir "
+                        "sans personnel visible au poste."
+                    ),
+                ),
+            )
+        if live_fusion.drinks_on_counter_now > 0:
+            alerts.append(
+                LiveOperationalAlertItem(
+                    category="counter_pos",
+                    severity="info",
+                    title=f"{live_fusion.drinks_on_counter_now} boisson(s) prête(s) au comptoir",
+                    detail=(
+                        "Boissons/tasses repérées sur la zone retrait comptoir — prêtes à servir."
+                    ),
+                )
+            )
+        if live_fusion.tables_waiting_service_now > 0:
+            alerts.append(
+                LiveOperationalAlertItem(
+                    category="table_delay",
+                    severity="warning",
+                    title=(
+                        f"{live_fusion.tables_waiting_service_now} "
+                        "table(s) en attente de service"
+                    ),
+                    detail=(
+                        "Clients installés en salle sans boisson détectée sur la table — "
+                        "envoyer un serveur prendre la commande."
+                    ),
+                )
+            )
+        if live_fusion.tables_needing_cleanup_now > 0:
+            alerts.append(
+                LiveOperationalAlertItem(
+                    category="occupancy",
+                    severity="info",
+                    title=f"{live_fusion.tables_needing_cleanup_now} table(s) à débarrasser",
+                    detail=(
+                        "Tasses ou bouteilles détectées sans client à proximité — "
+                        "table libre à nettoyer."
+                    ),
+                )
+            )
+
         if ai_calibration.calibration_status == "drift_detected":
             alerts.append(
                 LiveOperationalAlertItem(
@@ -1992,6 +2144,7 @@ async def get_vision_live_operations(
             low_stock_count=low_stock_count,
             orders_served_today=len(today_orders),
             ai_calibration=ai_calibration,
+            live_camera_fusion=live_fusion,
             tables_live=tables_live,
             counter_orders_live=counter_orders_live,
             stock_consumption_live=stock_live,

@@ -253,7 +253,56 @@ export function VisionWorkspace() {
     return window.localStorage.getItem("caffea.vision.statsSince") || undefined;
   });
   const [refreshTick, setRefreshTick] = React.useState(0);
+  const [lastLiveSyncAt, setLastLiveSyncAt] = React.useState<string | null>(null);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
+
+  // Silent real-time auto-sync every 3s whenever any camera is active & tab is visible
+  const hasActiveCamera = React.useMemo(
+    () => cameras.some((c) => c.status === "active"),
+    [cameras]
+  );
+
+  React.useEffect(() => {
+    if (!hasActiveCamera || !authMe?.permissions.includes("vision.manage")) return;
+    let cancelled = false;
+    let inflight = false;
+
+    const silentPull = () => {
+      if (cancelled || inflight) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      inflight = true;
+      void Promise.all([
+        fetchVisionOverview(undefined, undefined, statsSince),
+        fetchVisionLiveOperations(undefined).catch(() => null),
+        fetchVisionEvents({ limit: 80, since: statsSince }),
+        fetchVisionCameras(),
+      ])
+        .then(([ov, opsData, evList, camList]) => {
+          if (cancelled) return;
+          setOverview(ov);
+          if (opsData) setLiveOps(opsData);
+          setEvents(evList);
+          setCameras(camList);
+          setLastLiveSyncAt(
+            new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            })
+          );
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          inflight = false;
+        });
+    };
+
+    const timer = window.setInterval(silentPull, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [hasActiveCamera, authMe, statsSince]);
 
   const handleResetStatsZero = () => {
     const nowIso = new Date().toISOString();
@@ -623,6 +672,14 @@ export function VisionWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {hasActiveCamera ? (
+              <Badge variant="sage" className="inline-flex items-center gap-1.5">
+                <Radio className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                <span>
+                  Direct · Synchro 3s{lastLiveSyncAt ? ` (${lastLiveSyncAt})` : ""}
+                </span>
+              </Badge>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -854,6 +911,79 @@ export function VisionWorkspace() {
                 </CardContent>
               </Card>
             </section>
+
+            {/* Real-Time Multi-Entity Camera AI Live Fusion Strip */}
+            {liveOps?.live_camera_fusion ? (
+              <section className="rounded-2xl border border-brass/35 bg-card/90 p-4 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <p className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                      Détection Caméra IA en Direct (Longue Portée · Clients · Équipe · Tables ·
+                      Commandes · Stock)
+                    </p>
+                  </div>
+                  <Badge variant={liveOps.live_camera_fusion.cameras_online_now > 0 ? "sage" : "outline"}>
+                    {liveOps.live_camera_fusion.cameras_online_now > 0
+                      ? `${liveOps.live_camera_fusion.cameras_online_now} caméra(s) en ligne`
+                      : "En attente du signal caméra"}
+                    {liveOps.live_camera_fusion.last_detection_at
+                      ? ` · ${new Date(liveOps.live_camera_fusion.last_detection_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+                      : ""}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
+                    <p className="text-[10px] uppercase text-muted-foreground">Clients salle</p>
+                    <p className="font-mono text-lg font-semibold text-sage">
+                      {liveOps.live_camera_fusion.clients_in_room_now}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
+                    <p className="text-[10px] uppercase text-muted-foreground">Clients comptoir</p>
+                    <p className="font-mono text-lg font-semibold text-primary">
+                      {liveOps.live_camera_fusion.clients_at_counter_now}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
+                    <p className="text-[10px] uppercase text-muted-foreground">Personnel au poste</p>
+                    <p className="font-mono text-lg font-semibold text-sky-400">
+                      {liveOps.live_camera_fusion.staff_at_counter_now}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
+                    <p className="text-[10px] uppercase text-muted-foreground">
+                      Commandes / Boissons
+                    </p>
+                    <p className="font-mono text-lg font-semibold text-foreground">
+                      {liveOps.live_camera_fusion.drinks_on_counter_now} compt. ·{" "}
+                      {liveOps.live_camera_fusion.drinks_in_room_now} salle
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
+                    <p className="text-[10px] uppercase text-muted-foreground">
+                      Tables IA (Attente / Nett.)
+                    </p>
+                    <p className="font-mono text-lg font-semibold text-foreground">
+                      {liveOps.live_camera_fusion.tables_occupied_vision_now} occ. ·{" "}
+                      <span className="text-terracotta">
+                        {liveOps.live_camera_fusion.tables_waiting_service_now}
+                      </span>{" "}
+                      / {liveOps.live_camera_fusion.tables_needing_cleanup_now}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
+                    <p className="text-[10px] uppercase text-muted-foreground">
+                      Stock repéré / Boissons (j)
+                    </p>
+                    <p className="font-mono text-lg font-semibold text-foreground">
+                      {liveOps.live_camera_fusion.stock_containers_visible_now} ·{" "}
+                      {liveOps.live_camera_fusion.vision_drinks_estimated_today}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            ) : null}
 
             {/* Live Cross-System Operational Alerts (Tables, POS Delays, Reservations, Staff) */}
             {liveOps && liveOps.operational_alerts.length > 0 ? (
