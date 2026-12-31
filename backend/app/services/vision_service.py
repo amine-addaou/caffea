@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import logging
 import secrets
 import time
 import uuid
@@ -102,6 +103,8 @@ EVENT_TO_MODULE_MAP: dict[str, str] = {
     "counter_eye": "counter_eye",
     "smart_till_check": "smart_till_check",
 }
+
+logger = logging.getLogger(__name__)
 
 RECOMMENDED_APACHE_STACK: dict[str, str] = {
     "video_io": "OpenCV (Apache-2.0)",
@@ -2617,17 +2620,17 @@ def _parse_hd_vision_json(
                 continue
             if ymax <= ymin + 6 or xmax <= xmin + 6:
                 continue
-            # Ignore anything centered inside the black Law 09-08 top privacy strip
+            # Ignore anything centered strictly inside the Law 09-08 top street strip (0..9%)
             cy = (ymin + ymax) / 2.0
-            if cy < 135 and ymin < 110:
+            if cy < 90 and ymin < 75:
                 continue
 
             raw_conf = item.get("confidence", 0.85)
             conf = float(raw_conf) if isinstance(raw_conf, int | float) else 0.85
             conf = max(0.0, min(1.0, round(conf, 2)))
-            # Reject low-confidence hallucinated guesses (allow slightly lower for distant people)
+            # Reject low-confidence hallucinations while preserving distant people
             person_kinds_set = {"client_room", "client_counter", "staff_counter"}
-            min_conf = 0.40 if raw_kind in person_kinds_set else 0.48
+            min_conf = 0.35 if raw_kind in person_kinds_set else 0.45
             if conf < min_conf:
                 continue
 
@@ -2904,14 +2907,17 @@ async def _analyze_hd_frame_for_camera(
         "}"
     )
 
-    def _build_body(with_high_res: bool) -> dict[str, Any]:
+    def _build_body(with_high_res: bool, with_minimal_thinking: bool) -> dict[str, Any]:
         gen_cfg: dict[str, Any] = {
             "temperature": 0.0,
-            "maxOutputTokens": 2400,
+            "maxOutputTokens": 4096,
             "responseMimeType": "application/json",
         }
         if with_high_res:
             gen_cfg["mediaResolution"] = "MEDIA_RESOLUTION_HIGH"
+        if with_minimal_thinking:
+            # Prevents 15-20s medium reasoning latency & thought-token truncation on live video!
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
         return {
             "contents": [
                 {
@@ -2935,8 +2941,9 @@ async def _analyze_hd_frame_for_camera(
     ) = None
     model_used = candidate_models[0]
     provider_used = "local_fallback"
+    last_status = 0
 
-    async with httpx.AsyncClient(timeout=18.0) as client:
+    async with httpx.AsyncClient(timeout=12.0) as client:
         for cand_model in candidate_models:
             url = (
                 "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -2947,28 +2954,31 @@ async def _analyze_hd_frame_for_camera(
                 "Content-Type": "application/json",
             }
             resp: httpx.Response | None = None
-            for with_high_res in (True, False):
+            attempts_cfg = [(True, True), (True, False), (False, False)]
+            for with_high_res, with_minimal in attempts_cfg:
                 try:
                     resp = await client.post(
-                        url, headers=headers, json=_build_body(with_high_res)
+                        url,
+                        headers=headers,
+                        json=_build_body(with_high_res, with_minimal),
                     )
-                    # Transient Gemini overload (500/502/503/504): retry once after 0.6s
+                    last_status = resp.status_code
                     if resp.status_code in {500, 502, 503, 504}:
-                        await asyncio.sleep(0.6)
+                        await asyncio.sleep(0.45)
                         resp = await client.post(
-                            url, headers=headers, json=_build_body(with_high_res)
+                            url,
+                            headers=headers,
+                            json=_build_body(with_high_res, with_minimal),
                         )
+                        last_status = resp.status_code
                 except httpx.HTTPError:
                     resp = None
                     break
-                # Only fall back to default mediaResolution if the API rejects mediaResolution (400)
-                if resp.status_code == 400 and with_high_res:
+                if resp.status_code == 400 and (with_high_res or with_minimal):
                     continue
                 break
 
-            if resp is None or resp.status_code in {400, 404, 429, 500, 502, 503, 504}:
-                continue
-            if resp.status_code != 200:
+            if resp is None or resp.status_code != 200:
                 continue
 
             try:
@@ -2995,11 +3005,22 @@ async def _analyze_hd_frame_for_camera(
                 continue
 
     if parsed_result is None:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        logger.warning(
+            "vision_hd_analyze_fallback",
+            extra={
+                "context": {
+                    "model": model_used,
+                    "status_code": last_status,
+                    "latency_ms": latency_ms,
+                }
+            },
+        )
         return VisionHdFrameAnalyzeResponse(
             camera_id=camera.id,
             provider_used="local_fallback",
             model_used=model_used,
-            latency_ms=int((time.perf_counter() - started) * 1000),
+            latency_ms=latency_ms,
             ingested_events=0,
             operational_summary_fr=(
                 "Analyse cloud HD temporairement indisponible — suivi IA local maintenu."
@@ -3136,11 +3157,25 @@ async def _analyze_hd_frame_for_camera(
             )
             ingested_count += 1
 
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    logger.info(
+        "vision_hd_analyze_done",
+        extra={
+            "context": {
+                "model": model_used,
+                "latency_ms": latency_ms,
+                "detections": len(detections),
+                "persons": scene.persons_total,
+                "ingested": ingested_count,
+            }
+        },
+    )
+
     return VisionHdFrameAnalyzeResponse(
         camera_id=camera.id,
         provider_used=provider_used,
         model_used=model_used,
-        latency_ms=int((time.perf_counter() - started) * 1000),
+        latency_ms=latency_ms,
         ingested_events=ingested_count,
         operational_summary_fr=summary_fr,
         scene=scene,

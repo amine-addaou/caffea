@@ -48,8 +48,8 @@ const DEFAULT_STREET_MASK = [
     polygon: [
       [0.0, 0.0],
       [1.0, 0.0],
-      [1.0, 0.14],
-      [0.0, 0.14],
+      [1.0, 0.09],
+      [0.0, 0.09],
     ],
   },
 ];
@@ -351,18 +351,24 @@ export function PhoneCameraNode() {
         config.privacy_mask_zones.length > 0 ? config.privacy_mask_zones : DEFAULT_STREET_MASK;
       const polys = buildCafeZonePolygons(config.zones, rawMasks);
 
+      // When owner is actively watching via WebRTC on PC, let the PC run HD Vision exclusively
+      // so the phone devotes 100% GPU/bandwidth to razor-sharp 1080p WebRTC with zero 503 contention!
+      if (!forceScan && rtcPeerRef.current?.connectionState === "connected") {
+        return;
+      }
+
       const captured = captureMaskedHdFrameJpeg(
         video,
         workspaceRef.current,
         polys.maskPolys,
-        1440,
-        0.88
+        1280,
+        0.86
       );
       if (!captured) return;
 
-      // Skip redundant API calls if scene is totally static (unless forced or > 14 s stale)
+      // Always refresh every 8 s max so movements are never missed
       const msSinceLast = Date.now() - hdBoxesRef.current.atMs;
-      if (!forceScan && captured.sceneDeltaScore < 0.012 && msSinceLast < 14000) {
+      if (!forceScan && captured.sceneDeltaScore < 0.008 && msSinceLast < 8000) {
         return;
       }
 
@@ -557,15 +563,15 @@ export function PhoneCameraNode() {
         });
     };
 
-    // Immediate first HD Vision scan 1.0 s after camera starts
+    // Immediate first HD Vision scan 0.8 s after camera starts
     const firstHdTimer = window.setTimeout(() => {
       if (!cancelled) void runHdVisionScan(true);
-    }, 1000);
+    }, 800);
 
-    // Repeating HD Vision scan every 5 seconds
+    // Repeating HD Vision scan every 3.5 seconds when standalone (paused automatically when WebRTC is live)
     const hdTimer = window.setInterval(() => {
       if (!cancelled) void runHdVisionScan(false);
-    }, 5000);
+    }, 3500);
 
     // Local fallback tracker ONLY when Gemini HD is inactive (> 24 s) AND WebRTC isn't streaming
     // Keeps 100% of phone GPU dedicated to razor-sharp 1080p WebRTC video!
@@ -845,10 +851,10 @@ export function PhoneCameraNode() {
                   </div>
                 ) : (
                   <>
-                    {/* Crisp Law 09-08 top street mask bar */}
+                    {/* Compact Law 09-08 top street mask bar (9%) so tall/distant people aren't clipped */}
                     <div
-                      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between border-b border-dashed border-[#E5C17B]/60 bg-[#0d0b0a]/90 px-3"
-                      style={{ height: "14%" }}
+                      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between border-b border-dashed border-[#E5C17B]/55 bg-[#0d0b0a]/88 px-3"
+                      style={{ height: "9%" }}
                     >
                       <span className="font-mono text-[9px] sm:text-[10px] tracking-wide text-[#E5C17B]">
                         ZONE RUE MASQUÉE (LOI 09-08) · 0 VIDÉO STOCKÉE
@@ -861,7 +867,7 @@ export function PhoneCameraNode() {
                       ) : null}
                     </div>
 
-                    {/* Pixel-accurate crisp HTML bounding boxes (zero text distortion in any orientation) */}
+                    {/* Pixel-accurate crisp HTML bounding boxes (smart inside-top badge if near ceiling) */}
                     <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
                       {boxes.map((b, i) => (
                         <div
@@ -876,8 +882,10 @@ export function PhoneCameraNode() {
                           className="absolute rounded-md border-2 bg-black/10 transition-all duration-200"
                         >
                           <span
-                            style={{ backgroundColor: "rgba(13, 11, 10, 0.86)", color: b.stroke }}
-                            className="absolute -top-5 start-0 max-w-[160px] truncate whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-tight shadow"
+                            style={{ backgroundColor: "rgba(13, 11, 10, 0.88)", color: b.stroke }}
+                            className={`absolute start-0 max-w-[170px] truncate whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-tight shadow ${
+                              b.y < 140 ? "top-1" : "-top-5"
+                            }`}
                           >
                             {b.zoneLabel} {Math.round(b.score * 100)}%
                           </span>
