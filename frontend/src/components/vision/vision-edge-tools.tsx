@@ -38,7 +38,6 @@ import {
   createMultiScaleWorkspace,
   loadSmartCafeModel,
   mapHdVisionResponse,
-  mergeHybridBoxes,
   runMultiScaleCafeInference,
   type CocoSsdModelLike,
   type MultiScaleWorkspace,
@@ -516,8 +515,8 @@ export function CameraZoneBlueprintSvg({
         sourceEl,
         workspaceRef.current,
         polys.maskPolys,
-        1280,
-        0.84
+        1440,
+        0.88
       );
       if (!captured) return;
 
@@ -529,7 +528,7 @@ export function CameraZoneBlueprintSvg({
       setVideoDims(`${captured.width}×${captured.height}`);
 
       const msSinceLast = Date.now() - hdBoxesRef.current.atMs;
-      if (!forceScan && captured.sceneDeltaScore < 0.015 && msSinceLast < 14000) {
+      if (!forceScan && captured.sceneDeltaScore < 0.012 && msSinceLast < 14000) {
         return;
       }
 
@@ -758,17 +757,27 @@ export function CameraZoneBlueprintSvg({
 
     const initialHdTimer = window.setTimeout(() => {
       void runViewerHdScan(true);
-    }, 900);
+    }, 600);
 
     const hdInterval = window.setInterval(() => {
       void runViewerHdScan(false);
-    }, 6000);
+    }, 5000);
 
     const analyzeInterval = window.setInterval(() => {
       const video = isWebrtcLive ? webrtcVideoRef.current : videoRef.current;
       const img = uploadedImgRef.current;
       const model = modelRef.current;
       if (!model || detectingRef.current) return;
+
+      // Never mix hardcoded COCO-SSD boxes on top of authoritative Gemini HD Vision results!
+      const nowCheck = Date.now();
+      if (hdBoxesRef.current.atMs > 0 && nowCheck - hdBoxesRef.current.atMs < 24000) {
+        return;
+      }
+      // On static uploaded photos, wait for Gemini HD Vision instead of flashing COCO-SSD noise
+      if (!isWebrtcLive && uploadedMediaType === "image" && hdInFlightRef.current) {
+        return;
+      }
 
       const usingImage =
         !isWebrtcLive && uploadedMediaType === "image" && img && img.complete && img.naturalWidth > 0;
@@ -820,9 +829,8 @@ export function CameraZoneBlueprintSvg({
           }
 
           const nowMs = Date.now();
-          // Keep authoritative Gemini HD detections overlaid and blend fast foreground motion
-          if (nowMs - hdBoxesRef.current.atMs < 9500) {
-            setDetections(mergeHybridBoxes(hdBoxesRef.current.boxes, localBoxes));
+          // Re-check after async inference in case Gemini HD Vision completed meanwhile
+          if (hdBoxesRef.current.atMs > 0 && nowMs - hdBoxesRef.current.atMs < 24000) {
             return;
           }
 
@@ -1339,10 +1347,14 @@ export function CameraZoneBlueprintSvg({
       ) : null}
 
       <div className="relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-brass/35 bg-[#120A06] shadow-inner">
-        {/* Aspect-ratio-locked HD viewport: ZERO squashing or cropping in portrait or landscape */}
+        {/* Mathematically exact aspect-locked HD viewport: NEVER squashes portrait or landscape */}
         <div
-          className="relative w-full max-h-[68vh]"
+          className="relative mx-auto"
           style={{
+            width:
+              liveOn || webrtcMode === "connected"
+                ? `min(100%, calc(72vh * ${mediaAspect.w} / ${mediaAspect.h}))`
+                : "100%",
             aspectRatio:
               liveOn || webrtcMode === "connected"
                 ? `${mediaAspect.w} / ${mediaAspect.h}`
@@ -1369,7 +1381,7 @@ export function CameraZoneBlueprintSvg({
                 setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
               }
             }}
-            className={`absolute inset-0 z-0 h-full w-full object-fill transition-opacity duration-300 ${
+            className={`absolute inset-0 z-0 block h-full w-full object-contain transition-opacity duration-300 ${
               webrtcMode === "connected" ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
           />
@@ -1447,7 +1459,7 @@ export function CameraZoneBlueprintSvg({
                 setVideoDims(`${v.videoWidth}×${v.videoHeight}`);
               }
             }}
-            className={`absolute inset-0 z-0 h-full w-full object-fill transition-opacity duration-300 ${
+            className={`absolute inset-0 z-0 block h-full w-full object-contain transition-opacity duration-300 ${
               liveOn && uploadedMediaType !== "image"
                 ? "opacity-100"
                 : "opacity-0 pointer-events-none"
@@ -1468,7 +1480,7 @@ export function CameraZoneBlueprintSvg({
                 }
                 void runViewerHdScan(true);
               }}
-              className="absolute inset-0 z-0 h-full w-full object-fill"
+              className="absolute inset-0 z-0 block h-full w-full object-contain"
             />
           ) : null}
 

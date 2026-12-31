@@ -261,6 +261,7 @@ export interface CafeZonePolygons {
   pickupPoly: number[][];
   tillPoly: number[][];
   maskPolys: number[][][];
+  hasExplicitCounterZones: boolean;
 }
 
 function getSourceDims(source: HTMLVideoElement | HTMLImageElement): { w: number; h: number } {
@@ -420,6 +421,8 @@ export function buildCafeZonePolygons(
     pickupPoly,
     tillPoly,
     maskPolys: extractPolysFromRawMasks(rawMasks),
+    // Never guess counter/till zones with fake hardcoded left/right splits unless explicitly set
+    hasExplicitCounterZones: Boolean(pickupZone || tillZone),
   };
 }
 
@@ -649,8 +652,10 @@ export async function runMultiScaleCafeInference(
       continue;
     }
 
-    const inTill = pointInNormPolygon(cx, cy, polys.tillPoly);
-    const inPickup = pointInNormPolygon(cx, cy, polys.pickupPoly);
+    // Local fallback never guesses counter/staff/stock from arbitrary left/right boxes;
+    // semantic distinction (table vs counter vs employee vs stock) is performed strictly by HD Vision.
+    const inTill = false;
+    const inPickup = false;
     const inSeating = pointInNormPolygon(cx, cy, polys.seatingPoly);
 
     let kind: CafeEntityKind;
@@ -662,39 +667,39 @@ export async function runMultiScaleCafeInference(
       if (inTill) {
         staffAtCounter += 1;
         kind = "staff_counter";
-        zoneLabel = "Personnel / Caisse";
+        zoneLabel = "Employé / Serveur";
       } else if (inPickup) {
         clientsAtCounter += 1;
         kind = "client_counter";
-        zoneLabel = "Client Comptoir";
+        zoneLabel = "Client comptoir";
       } else {
         clientsInRoom += 1;
         roomClientPts.push({ x: cx, y: cy });
         kind = "client_room";
-        zoneLabel = inSeating ? "Client Salle" : "Client";
+        zoneLabel = inSeating ? "Client salle" : "Client";
       }
     } else if (c.rawClass === "bottle") {
       if (inPickup || inTill) {
         stockContainersVisible += 1;
         drinksOnCounter += 1;
         kind = "stock_item";
-        zoneLabel = "Stock / Bouteille";
+        zoneLabel = "Stock bar";
       } else {
         drinksInRoom += 1;
         roomDrinkPts.push({ x: cx, y: cy });
         kind = "drink_room";
-        zoneLabel = "Boisson Table";
+        zoneLabel = "Boisson table";
       }
     } else if (DRINK_CLASSES.has(c.rawClass)) {
       if (inPickup || inTill) {
         drinksOnCounter += 1;
         kind = "drink_counter";
-        zoneLabel = "Commande Prête";
+        zoneLabel = "Commande comptoir";
       } else {
         drinksInRoom += 1;
         roomDrinkPts.push({ x: cx, y: cy });
         kind = "drink_room";
-        zoneLabel = "Boisson Table";
+        zoneLabel = "Boisson table";
       }
     } else {
       kind = "table_furniture";

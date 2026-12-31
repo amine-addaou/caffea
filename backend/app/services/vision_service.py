@@ -11,6 +11,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import secrets
@@ -2514,16 +2515,16 @@ _VALID_HD_KINDS: frozenset[str] = frozenset(
 )
 
 _HD_KIND_DEFAULT_LABEL_FR: dict[str, str] = {
-    "client_room": "Client salle",
+    "client_room": "Client table",
     "client_counter": "Client comptoir",
-    "staff_counter": "Personnel / Barista",
-    "drink_counter": "Commande prête",
+    "staff_counter": "Employé / Serveur",
+    "drink_counter": "Commande comptoir",
     "drink_room": "Boisson table",
-    "table_occupied": "Table occupée",
-    "table_waiting": "Table sans boisson",
+    "table_occupied": "Table servie",
+    "table_waiting": "Table à servir",
     "table_cleanup": "Table à débarrasser",
     "table_free": "Table libre",
-    "stock_item": "Stock visible",
+    "stock_item": "Stock bar",
 }
 
 
@@ -2533,6 +2534,51 @@ def _safe_nonneg_int(val: object, cap: int = 500) -> int:
     if isinstance(val, int | float):
         return max(0, min(cap, round(val)))
     return 0
+
+
+def _box_iou_1000(a: list[int], b: list[int]) -> float:
+    iy1 = max(a[0], b[0])
+    ix1 = max(a[1], b[1])
+    iy2 = min(a[2], b[2])
+    ix2 = min(a[3], b[3])
+    inter = max(0, iy2 - iy1) * max(0, ix2 - ix1)
+    if inter <= 0:
+        return 0.0
+    area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+    area_b = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+    return inter / float(area_a + area_b - inter)
+
+
+def _point_inside_box(py: float, px: float, box: list[int], pad: int = 25) -> bool:
+    return (box[0] - pad) <= py <= (box[2] + pad) and (box[1] - pad) <= px <= (box[3] + pad)
+
+
+def _dedupe_hd_boxes(boxes: list[VisionHdDetectionBox]) -> list[VisionHdDetectionBox]:
+    """Remove duplicate/overlapping detections within the same semantic family."""
+    person_kinds = {"client_room", "client_counter", "staff_counter"}
+    table_kinds = {"table_occupied", "table_waiting", "table_cleanup", "table_free"}
+    drink_kinds = {"drink_counter", "drink_room"}
+
+    def _family(kind: str) -> str:
+        if kind in person_kinds:
+            return "person"
+        if kind in table_kinds:
+            return "table"
+        if kind in drink_kinds:
+            return "drink"
+        return kind
+
+    ordered = sorted(boxes, key=lambda b: b.confidence, reverse=True)
+    kept: list[VisionHdDetectionBox] = []
+    for cand in ordered:
+        fam = _family(cand.kind)
+        if any(
+            _family(k.kind) == fam and _box_iou_1000(k.box_2d, cand.box_2d) >= 0.52
+            for k in kept
+        ):
+            continue
+        kept.append(cand)
+    return kept
 
 
 def _parse_hd_vision_json(
@@ -2545,10 +2591,15 @@ def _parse_hd_vision_json(
     if not isinstance(parsed, dict):
         raise ValueError("HD Vision JSON root must be an object.")
 
-    boxes: list[VisionHdDetectionBox] = []
+    raw_ctx = parsed.get("visual_context")
+    vctx: dict[str, Any] = raw_ctx if isinstance(raw_ctx, dict) else {}
+    counter_visible = bool(vctx.get("counter_visible", False))
+    stock_shelf_visible = bool(vctx.get("stock_shelf_visible", False))
+
+    raw_boxes: list[VisionHdDetectionBox] = []
     raw_dets = parsed.get("detections")
     if isinstance(raw_dets, list):
-        for item in raw_dets[:48]:
+        for item in raw_dets[:60]:
             if not isinstance(item, dict):
                 continue
             raw_kind = str(item.get("kind", "")).strip()
@@ -2564,75 +2615,122 @@ def _parse_hd_vision_json(
                 xmax = max(0, min(1000, round(float(raw_box[3]))))
             except (TypeError, ValueError):
                 continue
-            if ymax <= ymin + 4 or xmax <= xmin + 4:
+            if ymax <= ymin + 6 or xmax <= xmin + 6:
                 continue
-            # Ignore anything completely inside the black Law 09-08 top privacy strip
+            # Ignore anything centered inside the black Law 09-08 top privacy strip
             cy = (ymin + ymax) / 2.0
-            if cy < 110 and ymin < 95:
+            if cy < 135 and ymin < 110:
                 continue
-            raw_label = str(item.get("label_fr") or "").strip()[:60]
-            label_fr = raw_label or _HD_KIND_DEFAULT_LABEL_FR[raw_kind]
-            raw_conf = item.get("confidence", 0.9)
-            conf = float(raw_conf) if isinstance(raw_conf, int | float) else 0.9
-            conf = max(0.2, min(1.0, round(conf, 2)))
-            boxes.append(
+
+            raw_conf = item.get("confidence", 0.85)
+            conf = float(raw_conf) if isinstance(raw_conf, int | float) else 0.85
+            conf = max(0.0, min(1.0, round(conf, 2)))
+            # Reject low-confidence hallucinated guesses (allow slightly lower for distant people)
+            person_kinds_set = {"client_room", "client_counter", "staff_counter"}
+            min_conf = 0.40 if raw_kind in person_kinds_set else 0.48
+            if conf < min_conf:
+                continue
+
+            # Logical visual grounding: never classify as counter/bar stock if no counter is visible
+            effective_kind = raw_kind
+            if not counter_visible:
+                if effective_kind == "client_counter":
+                    effective_kind = "client_room"
+                elif effective_kind == "drink_counter":
+                    effective_kind = "drink_room"
+            if not counter_visible and not stock_shelf_visible and effective_kind == "stock_item":
+                continue
+
+            raw_label = str(item.get("label_fr") or "").strip()[:54]
+            if effective_kind != raw_kind or not raw_label:
+                label_fr = _HD_KIND_DEFAULT_LABEL_FR[effective_kind]
+            else:
+                label_fr = raw_label
+
+            raw_boxes.append(
                 VisionHdDetectionBox(
                     box_2d=[ymin, xmin, ymax, xmax],
-                    kind=cast(HdEntityKind, raw_kind),
+                    kind=cast(HdEntityKind, effective_kind),
                     label_fr=label_fr,
                     confidence=conf,
                 )
             )
 
+    boxes = _dedupe_hd_boxes(raw_boxes)
+
+    # Geometric cross-check: a table with a drink on it is NEVER "table_waiting",
+    # and a table with a client seated at it is NEVER "table_free" or "table_cleanup".
+    drink_centers = [
+        ((b.box_2d[0] + b.box_2d[2]) / 2.0, (b.box_2d[1] + b.box_2d[3]) / 2.0)
+        for b in boxes
+        if b.kind == "drink_room"
+    ]
+    client_boxes = [b.box_2d for b in boxes if b.kind == "client_room"]
+    reconciled_boxes: list[VisionHdDetectionBox] = []
+    for b in boxes:
+        if b.kind in {"table_occupied", "table_waiting", "table_cleanup", "table_free"}:
+            has_drink_on_table = any(
+                _point_inside_box(dy, dx, b.box_2d, pad=35) for dy, dx in drink_centers
+            )
+            has_client_near_table = any(
+                _box_iou_1000(cb, b.box_2d) > 0.04
+                or _point_inside_box(
+                    (cb[0] + cb[2]) / 2.0, (cb[1] + cb[3]) / 2.0, b.box_2d, pad=70
+                )
+                for cb in client_boxes
+            )
+            new_kind: HdEntityKind = b.kind
+            if b.kind == "table_waiting" and has_drink_on_table:
+                new_kind = "table_occupied"
+            elif b.kind in {"table_free", "table_cleanup"} and has_client_near_table:
+                new_kind = "table_occupied" if has_drink_on_table else "table_waiting"
+            if new_kind != b.kind:
+                b = VisionHdDetectionBox(
+                    box_2d=b.box_2d,
+                    kind=new_kind,
+                    label_fr=_HD_KIND_DEFAULT_LABEL_FR[new_kind],
+                    confidence=b.confidence,
+                )
+        reconciled_boxes.append(b)
+
+    boxes = reconciled_boxes
+
     stock_obs: list[VisionHdStockObservation] = []
-    raw_stock = parsed.get("stock_observations")
-    if isinstance(raw_stock, list):
-        for s_item in raw_stock[:12]:
-            if not isinstance(s_item, dict):
-                continue
-            lbl = str(s_item.get("item_label") or "").strip()[:76]
-            if not lbl:
-                continue
-            qty = _safe_nonneg_int(s_item.get("estimated_qty", 1), cap=5000)
-            lvl_raw = str(s_item.get("level", "ok")).strip().lower()
-            lvl: Literal["ok", "low", "critical"] = (
-                cast(Literal["ok", "low", "critical"], lvl_raw)
-                if lvl_raw in {"ok", "low", "critical"}
-                else "ok"
-            )
-            stock_obs.append(
-                VisionHdStockObservation(item_label=lbl, estimated_qty=qty, level=lvl)
-            )
+    if counter_visible or stock_shelf_visible:
+        raw_stock = parsed.get("stock_observations")
+        if isinstance(raw_stock, list):
+            for s_item in raw_stock[:10]:
+                if not isinstance(s_item, dict):
+                    continue
+                lbl = str(s_item.get("item_label") or "").strip()[:76]
+                if not lbl:
+                    continue
+                qty = _safe_nonneg_int(s_item.get("estimated_qty", 0), cap=500)
+                if qty <= 0:
+                    continue
+                lvl_raw = str(s_item.get("level", "ok")).strip().lower()
+                lvl: Literal["ok", "low", "critical"] = (
+                    cast(Literal["ok", "low", "critical"], lvl_raw)
+                    if lvl_raw in {"ok", "low", "critical"}
+                    else "ok"
+                )
+                stock_obs.append(
+                    VisionHdStockObservation(item_label=lbl, estimated_qty=qty, level=lvl)
+                )
 
-    # Reconcile reported scene counts with spatial detections so KPIs and boxes stay 100% consistent
-    box_clients_room = sum(1 for b in boxes if b.kind == "client_room")
-    box_clients_counter = sum(1 for b in boxes if b.kind == "client_counter")
-    box_staff = sum(1 for b in boxes if b.kind == "staff_counter")
-    box_drinks_counter = sum(1 for b in boxes if b.kind == "drink_counter")
-    box_drinks_room = sum(1 for b in boxes if b.kind == "drink_room")
-    box_tables_occ = sum(1 for b in boxes if b.kind in {"table_occupied", "table_waiting"})
-    box_tables_wait = sum(1 for b in boxes if b.kind == "table_waiting")
-    box_tables_clean = sum(1 for b in boxes if b.kind == "table_cleanup")
-    box_tables_free = sum(1 for b in boxes if b.kind == "table_free")
+    # Derive KPI counts 100% strictly from verified grounded detections (zero phantom inflation!)
+    clients_in_room = sum(1 for b in boxes if b.kind == "client_room")
+    clients_at_counter = sum(1 for b in boxes if b.kind == "client_counter")
+    staff_at_counter = sum(1 for b in boxes if b.kind == "staff_counter")
+    drinks_on_counter = sum(1 for b in boxes if b.kind == "drink_counter")
+    drinks_in_room = sum(1 for b in boxes if b.kind == "drink_room")
+    tables_occ = sum(1 for b in boxes if b.kind in {"table_occupied", "table_waiting"})
+    tables_wait = sum(1 for b in boxes if b.kind == "table_waiting")
+    tables_clean = sum(1 for b in boxes if b.kind == "table_cleanup")
+    tables_free = sum(1 for b in boxes if b.kind == "table_free")
     box_stock = sum(1 for b in boxes if b.kind == "stock_item")
-
-    raw_sc = parsed.get("scene")
-    sc: dict[str, Any] = raw_sc if isinstance(raw_sc, dict) else {}
-    clients_in_room = max(_safe_nonneg_int(sc.get("clients_in_room")), box_clients_room)
-    clients_at_counter = max(_safe_nonneg_int(sc.get("clients_at_counter")), box_clients_counter)
-    staff_at_counter = max(_safe_nonneg_int(sc.get("staff_at_counter")), box_staff)
-    drinks_on_counter = max(_safe_nonneg_int(sc.get("drinks_on_counter")), box_drinks_counter)
-    drinks_in_room = max(_safe_nonneg_int(sc.get("drinks_in_room")), box_drinks_room)
-    tables_occ = max(_safe_nonneg_int(sc.get("tables_occupied_vision")), box_tables_occ)
-    tables_wait = max(_safe_nonneg_int(sc.get("tables_waiting_service")), box_tables_wait)
-    tables_clean = max(_safe_nonneg_int(sc.get("tables_needing_cleanup")), box_tables_clean)
-    tables_free = max(_safe_nonneg_int(sc.get("tables_free_vision")), box_tables_free)
     stock_qty_sum = sum(o.estimated_qty for o in stock_obs)
-    stock_visible = max(
-        _safe_nonneg_int(sc.get("stock_containers_visible")),
-        box_stock,
-        stock_qty_sum,
-    )
+    stock_visible = max(box_stock, stock_qty_sum) if (counter_visible or stock_shelf_visible) else 0
 
     scene = VisionHdSceneSummary(
         persons_total=clients_in_room + clients_at_counter + staff_at_counter,
@@ -2648,13 +2746,48 @@ def _parse_hd_vision_json(
         stock_containers_visible=stock_visible,
     )
 
-    summary_fr = str(parsed.get("operational_summary_fr") or "").strip()[:260]
-    if not summary_fr:
-        summary_fr = (
-            f"{clients_in_room} client(s) en salle, {clients_at_counter} au comptoir, "
-            f"{staff_at_counter} employé(s), {drinks_on_counter + drinks_in_room} boisson(s) "
-            f"et {stock_visible} élément(s) de stock visibles."
+    # Generate an always-consistent factual French operational summary matching exact counts
+    parts_fr: list[str] = []
+    if clients_in_room > 0:
+        parts_fr.append(
+            f"{clients_in_room} client{'s' if clients_in_room > 1 else ''} en salle"
         )
+    if clients_at_counter > 0:
+        parts_fr.append(
+            f"{clients_at_counter} client{'s' if clients_at_counter > 1 else ''} au comptoir"
+        )
+    if staff_at_counter > 0:
+        parts_fr.append(
+            f"{staff_at_counter} employé{'s' if staff_at_counter > 1 else ''} visible"
+            f"{'s' if staff_at_counter > 1 else ''}"
+        )
+    if tables_occ > 0 or tables_free > 0:
+        occ_s = "s" if tables_occ > 1 else ""
+        t_txt = f"{tables_occ} table{occ_s} occupée{occ_s}"
+        if tables_wait > 0:
+            t_txt += f" (dont {tables_wait} à servir)"
+        if tables_clean > 0:
+            t_txt += f", {tables_clean} à débarrasser"
+        if tables_free > 0:
+            t_txt += f", {tables_free} libre{'s' if tables_free > 1 else ''}"
+        parts_fr.append(t_txt)
+    if drinks_on_counter > 0:
+        parts_fr.append(
+            f"{drinks_on_counter} commande{'s' if drinks_on_counter > 1 else ''} prête"
+            f"{'s' if drinks_on_counter > 1 else ''} au comptoir"
+        )
+    if drinks_in_room > 0:
+        parts_fr.append(
+            f"{drinks_in_room} boisson{'s' if drinks_in_room > 1 else ''} sur table"
+        )
+    if stock_visible > 0:
+        parts_fr.append(f"{stock_visible} unité(s) de stock bar visible(s)")
+
+    summary_fr = (
+        "Scène vérifiée : " + " · ".join(parts_fr) + "."
+        if parts_fr
+        else "Aucune présence ni commande active détectée sur cette vue."
+    )
 
     return scene, boxes, stock_obs, summary_fr
 
@@ -2699,33 +2832,60 @@ async def _analyze_hd_frame_for_camera(
         )
 
     gemini_key = api_key_obj.get_secret_value().strip()
-    primary_model = (settings.gemini_model or "gemini-2.5-flash").removeprefix("models/")
-    candidate_models = list(dict.fromkeys([primary_model, "gemini-2.5-flash", "gemini-2.0-flash"]))
+    configured_model = (settings.gemini_model or "gemini-3.5-flash-lite").removeprefix("models/")
+    # Prefer flagship Gemini 3.6 Flash for sharp spatial bounding boxes & logic,
+    # falling back seamlessly to configured Gemini 3.5 Flash-Lite if unavailable.
+    candidate_models = list(
+        dict.fromkeys(["gemini-3.6-flash", configured_model, "gemini-3.5-flash-lite"])
+    )
 
     prompt = (
-        "Tu es le moteur de vision industrielle haute précision du SaaS CAFFÉA pour cafés et "
-        "restaurants (conformité stricte Loi 09-08 : ZÉRO reconnaissance faciale, ZÉRO nom, "
-        "ZÉRO biométrie — uniquement comptage spatial opérationnel anonyme). "
-        f"Contexte caméra : nom='{camera.name}', emplacement='{camera.location_label}', "
-        f"rôle='{camera.camera_role}'. "
-        "Inspecte TOUTE l'image en haute résolution, y compris l'arrière-plan éloigné (5 à 15 m), "
-        "les personnes partiellement visibles ou assises, le comptoir, les tables, les boissons/"
-        "plats et les stocks visibles (bouteilles, briques de lait, sirops, paquets de café, "
-        "piles de gobelets/tasses). Ignore la bande noire masquée en haut si présente.\n"
-        "Retourne UNIQUEMENT un objet JSON strict avec exactement cette structure :\n"
+        "Tu es un analyseur de vision spatiale ultra-rigoureux pour cafés et restaurants "
+        "(conformité stricte Loi 09-08 : ZÉRO reconnaissance faciale, ZÉRO nom, ZÉRO biométrie). "
+        "Analyse UNIQUEMENT ce qui est réellement et clairement visible dans cette image, sans "
+        "rien inventer ni supposer. Ignore la bande noire masquée tout en haut si elle existe.\n\n"
+        "ÉTAPE 1 — Vérifie d'abord la structure physique réellement visible :\n"
+        "- counter_visible : true UNIQUEMENT si un vrai bar / comptoir de service / caisse / "
+        "machine espresso est visible dans l'image. Si on voit seulement une salle ou terrasse "
+        "avec des tables et chaises -> false.\n"
+        "- dining_tables_visible : true si des tables clients sont visibles.\n"
+        "- stock_shelf_visible : true UNIQUEMENT si des étagères de stock, frigo boissons, "
+        "briques de lait, bouteilles de sirops, paquets de café ou piles de gobelets de réserve "
+        "sont visibles (JAMAIS les verres des clients sur les tables).\n\n"
+        "ÉTAPE 2 — Détecte avec des boîtes serrées et précises box_2d=[ymin, xmin, ymax, xmax] "
+        "(entiers 0..1000) chaque entité réelle :\n"
+        "1. PERSONNES (y compris les personnes éloignées au fond de la salle ou partiellement "
+        "visibles derrière une table) :\n"
+        "   - client_room ('Client table' ou 'Client salle') : TOUTE personne assise à une table "
+        "(qu'elle soit à gauche, au centre ou à droite de l'image) ou circulant en salle.\n"
+        "   - client_counter ('Client comptoir') : UNIQUEMENT si counter_visible=true ET la "
+        "personne est debout juste devant le comptoir/caisse pour commander ou récupérer.\n"
+        "   - staff_counter ('Employé / Serveur') : UNIQUEMENT une personne clairement derrière "
+        "le comptoir/machine espresso/caisse, ou portant un tablier/uniforme de serveur ou un "
+        "plateau de service. Ne classe JAMAIS un client assis en employé.\n"
+        "2. TABLES :\n"
+        "   - table_occupied ('Table servie') : table avec clients assis ET au moins une tasse, "
+        "verre, bouteille ou assiette dessus.\n"
+        "   - table_waiting ('Table à servir') : table avec clients assis MAIS aucune boisson ni "
+        "plat sur la table.\n"
+        "   - table_cleanup ('Table à débarrasser') : table VIDE (0 client) avec tasses/verres/"
+        "assiettes usagés dessus.\n"
+        "   - table_free ('Table libre') : table VIDE et propre.\n"
+        "3. BOISSONS & COMMANDES :\n"
+        "   - drink_counter ('Commande comptoir') : UNIQUEMENT si counter_visible=true ET la "
+        "tasse/verre/plateau est posé sur le comptoir de retrait.\n"
+        "   - drink_room ('Boisson table') : tasse, verre, carafe ou plat posé sur "
+        "une table client.\n"
+        "4. STOCK BAR :\n"
+        "   - stock_item ('Stock bar') : UNIQUEMENT si stock_shelf_visible=true ou derrière le "
+        "comptoir (rangée de bouteilles/sirops, cartons de lait, sacs de café, pile de gobelets). "
+        "Si aucun stock n'est visible -> n'en mets AUCUN et retourne stock_observations: [].\n\n"
+        "Retourne UNIQUEMENT un JSON valide avec exactement ce schéma :\n"
         "{\n"
-        '  "operational_summary_fr": "1 phrase courte et précise résumant la scène actuelle",\n'
-        '  "scene": {\n'
-        '    "clients_in_room": int,\n'
-        '    "clients_at_counter": int,\n'
-        '    "staff_at_counter": int,\n'
-        '    "drinks_on_counter": int,\n'
-        '    "drinks_in_room": int,\n'
-        '    "tables_occupied_vision": int,\n'
-        '    "tables_free_vision": int,\n'
-        '    "tables_waiting_service": int,\n'
-        '    "tables_needing_cleanup": int,\n'
-        '    "stock_containers_visible": int\n'
+        '  "visual_context": {\n'
+        '    "counter_visible": boolean,\n'
+        '    "dining_tables_visible": boolean,\n'
+        '    "stock_shelf_visible": boolean\n'
         "  },\n"
         '  "detections": [\n'
         "    {\n"
@@ -2733,42 +2893,36 @@ async def _analyze_hd_frame_for_camera(
         '      "kind": "client_room"|"client_counter"|"staff_counter"|"drink_counter"|'
         '"drink_room"|"table_occupied"|"table_waiting"|"table_cleanup"|"table_free"|'
         '"stock_item",\n'
-        '      "label_fr": "étiquette courte en français (ex: Client salle, Serveur, '
-        'Café prêt, Table sans boisson, Stock lait)",\n'
+        '      "label_fr": "étiquette courte précise (ex: Client table, Serveur, Café table)",\n'
         '      "confidence": 0.92\n'
         "    }\n"
         "  ],\n"
         '  "stock_observations": [\n'
-        '    {"item_label": "ex: Bouteilles / Sirops", "estimated_qty": 4, '
+        '    {"item_label": "ex: Sirops / Bouteilles bar", "estimated_qty": 4, '
         '"level": "ok"|"low"|"critical"}\n'
         "  ]\n"
-        "}\n"
-        "Règles impératives :\n"
-        "- box_2d est [ymin, xmin, ymax, xmax] en entiers normalisés de 0 à 1000.\n"
-        "- Détecte TOUTES les personnes visibles même très loin ou partiellement cachées.\n"
-        "- Classe en staff_counter toute personne derrière le comptoir/caisse, en tablier/"
-        "tenue de service ou portant un plateau ; les autres personnes sont client_counter "
-        "(devant comptoir) ou client_room (en salle/assis/debout).\n"
-        "- Si des clients sont à une table sans aucune boisson/plat devant eux -> table_waiting.\n"
-        "- Si une table vide porte des tasses/verres usagés -> table_cleanup.\n"
-        "- N'invente rien qui n'est pas réellement visible dans l'image."
+        "}"
     )
 
-    req_body = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/jpeg", "data": raw_b64}},
-                ]
-            }
-        ],
-        "generationConfig": {
-            "temperature": 0.1,
-            "maxOutputTokens": 2048,
+    def _build_body(with_high_res: bool) -> dict[str, Any]:
+        gen_cfg: dict[str, Any] = {
+            "temperature": 0.0,
+            "maxOutputTokens": 2400,
             "responseMimeType": "application/json",
-        },
-    }
+        }
+        if with_high_res:
+            gen_cfg["mediaResolution"] = "MEDIA_RESOLUTION_HIGH"
+        return {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": prompt},
+                        {"inline_data": {"mime_type": "image/jpeg", "data": raw_b64}},
+                    ]
+                }
+            ],
+            "generationConfig": gen_cfg,
+        }
 
     parsed_result: (
         tuple[
@@ -2779,31 +2933,43 @@ async def _analyze_hd_frame_for_camera(
         ]
         | None
     ) = None
-    model_used = primary_model
+    model_used = candidate_models[0]
     provider_used = "local_fallback"
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=18.0) as client:
         for cand_model in candidate_models:
             url = (
                 "https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{quote(cand_model, safe='')}:generateContent"
             )
-            try:
-                resp = await client.post(
-                    url,
-                    headers={
-                        "x-goog-api-key": gemini_key,
-                        "Content-Type": "application/json",
-                    },
-                    json=req_body,
-                )
-            except httpx.HTTPError:
-                continue
+            headers = {
+                "x-goog-api-key": gemini_key,
+                "Content-Type": "application/json",
+            }
+            resp: httpx.Response | None = None
+            for with_high_res in (True, False):
+                try:
+                    resp = await client.post(
+                        url, headers=headers, json=_build_body(with_high_res)
+                    )
+                    # Transient Gemini overload (500/502/503/504): retry once after 0.6s
+                    if resp.status_code in {500, 502, 503, 504}:
+                        await asyncio.sleep(0.6)
+                        resp = await client.post(
+                            url, headers=headers, json=_build_body(with_high_res)
+                        )
+                except httpx.HTTPError:
+                    resp = None
+                    break
+                # Only fall back to default mediaResolution if the API rejects mediaResolution (400)
+                if resp.status_code == 400 and with_high_res:
+                    continue
+                break
 
-            if resp.status_code in {400, 404}:
+            if resp is None or resp.status_code in {400, 404, 429, 500, 502, 503, 504}:
                 continue
             if resp.status_code != 200:
-                break
+                continue
 
             try:
                 data = resp.json()

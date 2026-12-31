@@ -22,7 +22,6 @@ import {
   createMultiScaleWorkspace,
   loadSmartCafeModel,
   mapHdVisionResponse,
-  mergeHybridBoxes,
   runMultiScaleCafeInference,
   type CocoSsdModelLike,
   type MultiScaleWorkspace,
@@ -356,14 +355,14 @@ export function PhoneCameraNode() {
         video,
         workspaceRef.current,
         polys.maskPolys,
-        1280,
-        0.84
+        1440,
+        0.88
       );
       if (!captured) return;
 
       // Skip redundant API calls if scene is totally static (unless forced or > 14 s stale)
       const msSinceLast = Date.now() - hdBoxesRef.current.atMs;
-      if (!forceScan && captured.sceneDeltaScore < 0.015 && msSinceLast < 14000) {
+      if (!forceScan && captured.sceneDeltaScore < 0.012 && msSinceLast < 14000) {
         return;
       }
 
@@ -558,21 +557,28 @@ export function PhoneCameraNode() {
         });
     };
 
-    // Immediate first HD Vision scan 1.2 s after camera starts
+    // Immediate first HD Vision scan 1.0 s after camera starts
     const firstHdTimer = window.setTimeout(() => {
       if (!cancelled) void runHdVisionScan(true);
-    }, 1200);
+    }, 1000);
 
-    // Repeating HD Vision scan every 6 seconds
+    // Repeating HD Vision scan every 5 seconds
     const hdTimer = window.setInterval(() => {
       if (!cancelled) void runHdVisionScan(false);
-    }, 6000);
+    }, 5000);
 
-    // Fast aspect-preserving local tracker (600ms keeps phone GPU cool for 1080p WebRTC)
+    // Local fallback tracker ONLY when Gemini HD is inactive (> 24 s) AND WebRTC isn't streaming
+    // Keeps 100% of phone GPU dedicated to razor-sharp 1080p WebRTC video!
     const inferTimer = window.setInterval(() => {
       const video = videoRef.current;
       const model = modelRef.current;
       if (!video || !model || detectingRef.current || video.readyState < 2 || video.videoWidth === 0) {
+        return;
+      }
+      const nowCheck = Date.now();
+      const hdHealthy = hdBoxesRef.current.atMs > 0 && nowCheck - hdBoxesRef.current.atMs < 24000;
+      const webrtcLive = rtcPeerRef.current?.connectionState === "connected";
+      if (hdHealthy || webrtcLive) {
         return;
       }
       detectingRef.current = true;
@@ -592,14 +598,7 @@ export function PhoneCameraNode() {
           const c = counterRef.current;
           c.framesProcessed += 1;
 
-          // If Gemini HD Vision ran within last 9 seconds, keep HD boxes & blend new fast motion
-          const hdFresh = nowMs - hdBoxesRef.current.atMs < 9500;
-          if (hdFresh) {
-            setBoxes(mergeHybridBoxes(hdBoxesRef.current.boxes, localBoxes));
-            return;
-          }
-
-          // Fallback to pure local aspect-true multi-tile analytics
+          // Fallback to pure local aspect-true multi-tile analytics only when HD AI is unavailable
           setHdEngineMode("local");
           c.scene = scene;
           c.confidence = scene.avgConfidence;
@@ -797,10 +796,13 @@ export function PhoneCameraNode() {
         ) : (
           <>
             <div className="relative flex w-full items-center justify-center overflow-hidden rounded-2xl border border-[#C2984A]/40 bg-black shadow-2xl">
-              {/* Aspect-ratio-locked inner HD viewport: ZERO stretching or cropping in portrait or landscape */}
+              {/* Mathematically exact aspect-locked HD viewport: NEVER squashes portrait or landscape */}
               <div
-                className="relative w-full max-h-[68vh]"
+                className="relative mx-auto"
                 style={{
+                  width: running
+                    ? `min(100%, calc(70vh * ${videoResolution.w} / ${videoResolution.h}))`
+                    : "100%",
                   aspectRatio: running ? `${videoResolution.w} / ${videoResolution.h}` : "16 / 9",
                 }}
               >
@@ -823,7 +825,7 @@ export function PhoneCameraNode() {
                       setResolutionLabel(`${v.videoWidth}×${v.videoHeight} HD`);
                     }
                   }}
-                  className={`h-full w-full object-fill ${running ? "opacity-100" : "opacity-0"}`}
+                  className={`block h-full w-full object-contain ${running ? "opacity-100" : "opacity-0"}`}
                 />
 
                 {!running ? (
