@@ -5,7 +5,7 @@ For MinIO, set RUN_S3_LIVE_TEST=1, CAFFEA_S3_TEST_BUCKET and the S3 settings.
 For a hosted S3 service such as Backblaze B2, also set CAFFEA_S3_TEST_ENDPOINT to the
 same value as S3_ENDPOINT_URL to confirm that the remote bucket is intended.
 For Cloudflare R2, set RUN_R2_LIVE_TEST=1, CAFFEA_R2_TEST_BUCKET and the R2 settings.
-The test waits for a signed URL to expire and removes its synthetic object.
+The test waits for signed URLs to expire and removes its synthetic objects.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit
-from uuid import UUID
 
 import httpx
 import pytest
@@ -55,7 +54,7 @@ async def _download(client: httpx.AsyncClient, url: str) -> httpx.Response:
         for name in ("r2", "s3")
     ],
 )
-async def test_photo_is_private_tenant_scoped_and_expires(
+async def test_private_files_are_tenant_scoped_and_expire(
     api_client: httpx.AsyncClient,
     test_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
@@ -101,7 +100,28 @@ async def test_photo_is_private_tenant_scoped_and_expires(
     )
     if employee.status_code != 201:
         pytest.fail(f"Creating the synthetic employee returned HTTP {employee.status_code}.")
-    url_path = f"/api/v1/employees/{UUID(employee.json()['id'])}/photo"
+    supplier = await api_client.post(
+        "/api/v1/suppliers",
+        headers=headers,
+        json={"supplier_code": "B2-TEST", "company_name": "Synthetic supplier"},
+    )
+    assert supplier.status_code == 201
+    invoice = await api_client.post(
+        "/api/v1/supplier-invoices",
+        headers=headers,
+        json={
+            "supplier_id": supplier.json()["id"],
+            "invoice_number": "B2-TEST",
+            "issue_date": datetime.now(UTC).date().isoformat(),
+            "amount": "12.00",
+        },
+    )
+    assert invoice.status_code == 201
+    cases = (
+        ("employee_photo", "POST", f"/api/v1/employees/{employee.json()['id']}/photo"),
+        ("organization_logo", "PUT", "/api/v1/organizations/current/logo"),
+        ("supplier_invoice", "POST", f"/api/v1/supplier-invoices/{invoice.json()['id']}/file"),
+    )
     transport = httpx.ASGITransport(app=create_app(test_settings))
     generated_keys: list[str] = []
     upload_to_object_store = storage._upload_to_object_store
@@ -113,55 +133,61 @@ async def test_photo_is_private_tenant_scoped_and_expires(
         upload: ValidatedUpload,
         category: storage.FileCategory,
     ) -> None:
-        if not key.startswith(f"{prefix}org_{org_id}/employee_photo/"):
+        if not key.startswith(f"{prefix}org_{org_id}/{category}/"):
             raise AssertionError("The object is outside the test organization.")
         generated_keys.append(key)
         upload_to_object_store(config, key, data, upload, category)
 
     monkeypatch.setattr(storage, "_upload_to_object_store", capture_upload)
+    deadlines = []
+    signed_links = []
     try:
-        uploaded = await api_client.post(
-            url_path, headers=headers, files={"file": ("r2-smoke.png", _PNG, "image/png")}
-        )
-        if uploaded.status_code != 200 or len(generated_keys) != 1:
-            pytest.fail(f"The upload to the test bucket returned HTTP {uploaded.status_code}.")
-
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as other:
-            await _register_cafe(other)
-            denied = await other.get(url_path)
-            if denied.status_code not in {403, 404} or "location" in denied.headers:
-                pytest.fail("A different organization was not denied access to the employee file.")
-
-        allowed = await api_client.get(url_path, follow_redirects=False)
-        signed = allowed.headers.get("location", "")
-        parts = urlsplit(signed)
-        expected_origin = urlsplit(endpoint)
-        if (
-            allowed.status_code != 307
-            or (parts.scheme, parts.netloc) != (expected_origin.scheme, expected_origin.netloc)
-            or parts.path != f"/{bucket}/{generated_keys[0]}"
+        async with (
+            httpx.AsyncClient(transport=transport, base_url="http://testserver") as other,
+            httpx.AsyncClient(timeout=20, follow_redirects=False) as network,
         ):
-            pytest.fail("The authorized download did not return the expected private redirect.")
-        query = parse_qs(parts.query)
-        expiry = settings.r2_signed_url_ttl_seconds
-        if query.get("X-Amz-Expires") != [str(expiry)]:
-            pytest.fail("The generated URL does not use the application's configured lifetime.")
-        issued_at = datetime.strptime(query["X-Amz-Date"][0], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-
-        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as network:
-            unsigned = await _download(network, parts._replace(query="").geturl())
-            if unsigned.status_code not in {401, 403, 404}:
-                pytest.fail("The test bucket allowed the unsigned download.")
-            downloaded = await _download(network, signed)
-            if downloaded.status_code != 200 or downloaded.content != _PNG:
-                pytest.fail(
-                    "The test bucket did not return the exact synthetic file with the signed URL."
+            other_headers, *_ = await _register_cafe(other)
+            for category, method, url_path in cases:
+                uploaded = await api_client.request(
+                    method,
+                    url_path,
+                    headers=headers,
+                    files={"file": (f"{category}.png", _PNG, "image/png")},
                 )
-            deadline = issued_at + timedelta(seconds=expiry + 3)
-            await asyncio.sleep(max(0, (deadline - datetime.now(UTC)).total_seconds()))
-            expired = await _download(network, signed)
-            if expired.status_code != 403:
-                pytest.fail(f"The expired link unexpectedly returned HTTP {expired.status_code}.")
+                assert uploaded.status_code == 200, (category, uploaded.status_code)
+                denied = await other.get(url_path, headers=other_headers, follow_redirects=False)
+                assert denied.status_code in {403, 404} and "location" not in denied.headers, (
+                    category
+                )
+                allowed = await api_client.get(url_path, headers=headers, follow_redirects=False)
+                signed = allowed.headers.get("location", "")
+                parts = urlsplit(signed)
+                expected_origin = urlsplit(endpoint)
+                assert allowed.status_code == 307, (category, allowed.status_code)
+                assert (parts.scheme, parts.netloc) == (
+                    expected_origin.scheme,
+                    expected_origin.netloc,
+                )
+                assert parts.path == f"/{bucket}/{generated_keys[-1]}"
+                query = parse_qs(parts.query)
+                expiry = settings.r2_signed_url_ttl_seconds
+                assert query.get("X-Amz-Expires") == [str(expiry)]
+                issued_at = datetime.strptime(query["X-Amz-Date"][0], "%Y%m%dT%H%M%SZ").replace(
+                    tzinfo=UTC
+                )
+                unsigned = await _download(network, parts._replace(query="").geturl())
+                assert unsigned.status_code in {401, 403, 404}, (category, unsigned.status_code)
+                downloaded = await _download(network, signed)
+                assert downloaded.status_code == 200 and downloaded.content == _PNG, category
+                signed_links.append((category, signed))
+                deadlines.append(issued_at + timedelta(seconds=expiry + 3))
+            assert len(generated_keys) == len(cases)
+            await asyncio.sleep(max(0, (max(deadlines) - datetime.now(UTC)).total_seconds()))
+            for category, signed in signed_links:
+                expired = await _download(network, signed)
+                is_backblaze = (expected_origin.hostname or "").endswith(".backblazeb2.com")
+                expected_statuses = {401, 403} if is_backblaze else {403}
+                assert expired.status_code in expected_statuses, (category, expired.status_code)
     finally:
         for key in generated_keys:
             try:
