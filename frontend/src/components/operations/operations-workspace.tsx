@@ -114,6 +114,7 @@ import {
   type TableStatus,
   type VisionLiveOperationsData,
 } from "@/lib/api";
+import { formatPriceModifiers, parsePriceModifiers } from "@/lib/product-choices";
 import { cn } from "@/lib/utils";
 
 type OpsTab = "catalogue" | "orders" | "tablesQr" | "reservations" | "pos";
@@ -398,6 +399,8 @@ export function OperationsWorkspace() {
   const [prodIngredients, setProdIngredients] = React.useState("");
   const [prodAllergens, setProdAllergens] = React.useState("");
   const [prodPrepNotes, setProdPrepNotes] = React.useState("");
+  const [prodVariants, setProdVariants] = React.useState("");
+  const [prodOptions, setProdOptions] = React.useState("");
 
   const [orderFilter, setOrderFilter] = React.useState<"all" | "active" | "qr" | "delayed">("all");
 
@@ -556,6 +559,8 @@ export function OperationsWorkspace() {
     setProdIngredients("");
     setProdAllergens("");
     setProdPrepNotes("");
+    setProdVariants("");
+    setProdOptions("");
   };
 
   const startEditProduct = (p: ProductData) => {
@@ -570,6 +575,8 @@ export function OperationsWorkspace() {
     setProdIngredients((p.ingredients ?? []).join(", "));
     setProdAllergens((p.allergens ?? []).join(", "));
     setProdPrepNotes(p.preparation_notes ?? "");
+    setProdVariants(formatPriceModifiers(p.variants ?? []));
+    setProdOptions(formatPriceModifiers(p.options ?? []));
     setMenuViewMode("manage");
   };
 
@@ -768,26 +775,30 @@ export function OperationsWorkspace() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-30 border-b border-border bg-card/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-8">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-3">
             <Link
               href="/dashboard"
-              className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "min-w-0 px-2 sm:px-4")}
             >
-              <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-              <span>{org?.name ?? tBrand("name")}</span>
+              <ArrowLeft className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+              <span className="truncate">{org?.name ?? tBrand("name")}</span>
             </Link>
             {org ? (
               <Link
                 href={`/menu/${org.slug}`}
-                className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+                aria-label={t("openPublicMenu")}
+                className={cn(
+                  buttonVariants({ variant: "secondary", size: "sm" }),
+                  "shrink-0 px-2.5 sm:px-4"
+                )}
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t("openPublicMenu")}</span>
+                <span className="hidden sm:inline">{t("openPublicMenu")}</span>
               </Link>
             ) : null}
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <LocaleSwitcher />
             <ThemeToggle />
           </div>
@@ -1087,6 +1098,8 @@ export function OperationsWorkspace() {
                                 preparation_notes: prodPrepNotes.trim() || null,
                                 promotion_label: prodPromoLabel.trim() || null,
                                 promotion_price: promoNum,
+                                variants: parsePriceModifiers(prodVariants),
+                                options: parsePriceModifiers(prodOptions),
                               });
                             } else {
                               const autoSku =
@@ -1107,6 +1120,8 @@ export function OperationsWorkspace() {
                                 preparation_notes: prodPrepNotes.trim() || null,
                                 promotion_label: prodPromoLabel.trim() || null,
                                 promotion_price: promoNum,
+                                variants: parsePriceModifiers(prodVariants),
+                                options: parsePriceModifiers(prodOptions),
                               });
                             }
                             resetProductForm();
@@ -1177,6 +1192,18 @@ export function OperationsWorkspace() {
                             onChange={(e) => setProdPrepNotes(e.target.value)}
                           />
                         </div>
+                        <Input
+                          label={t("sizesLabel")}
+                          placeholder={t("sizesPlaceholder")}
+                          value={prodVariants}
+                          onChange={(e) => setProdVariants(e.target.value)}
+                        />
+                        <Input
+                          label={t("extrasLabel")}
+                          placeholder={t("extrasPlaceholder")}
+                          value={prodOptions}
+                          onChange={(e) => setProdOptions(e.target.value)}
+                        />
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
                             label="Prix promo (optionnel)"
@@ -1731,7 +1758,9 @@ export function OperationsWorkspace() {
                               <li key={it.id} className="flex justify-between">
                                 <span>
                                   {it.quantity}× {it.product_name_snapshot}
-                                  {it.selected_variant ? ` (${it.selected_variant})` : ""}
+                                  {[it.selected_variant, ...(it.selected_options ?? [])]
+                                    .filter(Boolean)
+                                    .map((choice) => ` · ${choice}`)}
                                 </span>
                                 <span className="font-mono">
                                   {it.line_total} {ord.currency}
@@ -3109,7 +3138,7 @@ export function OperationsWorkspace() {
                           </Badge>
                         </div>
                         <div className="flex items-center gap-2">
-                          <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px]">
+                          <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px]">
                             {posStatus.webhook_url}
                           </code>
                           <Button
@@ -3139,7 +3168,7 @@ export function OperationsWorkspace() {
                                   Zelty, Zapier, Make) :
                                 </p>
                                 <div className="flex items-center gap-2">
-                                  <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
+                                  <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
                                     {fullUrlWithSecret}
                                   </code>
                                   <Button
@@ -3167,7 +3196,7 @@ export function OperationsWorkspace() {
                                 seule fois) :
                               </p>
                               <div className="flex items-center gap-2">
-                                <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
+                                <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
                                   {posSecretOnce}
                                 </code>
                                 <Button

@@ -260,6 +260,27 @@ def test_requested_day_counts_override_selected_period(message: str, days: int) 
     ) == ("custom", today - timedelta(days=days - 1), today)
 
 
+@pytest.mark.parametrize(
+    ("message", "days_ago"),
+    [
+        ("How much did we sell today?", 0),
+        ("Combien a-t-on vendu aujourd'hui ?", 0),
+        ("Combien a-t-on vendu aujourd\u2019hui ?", 0),
+        ("شحال بعنا اليوم؟", 0),
+        ("Ch7al b3na lyoum?", 0),
+        ("What were yesterday sales?", 1),
+        ("Les ventes d'hier", 1),
+        ("شحال بعنا البارح؟", 1),
+    ],
+)
+def test_named_day_overrides_the_page_period(message: str, days_ago: int) -> None:
+    today = date(2026, 12, 27)
+    day = today - timedelta(days=days_ago)
+    assert _reporting_period(
+        AIAssistantAskRequest(message=message, period_preset="7d"), today=today
+    ) == ("custom", day, day)
+
+
 def test_unspecified_period_preserves_selector() -> None:
     assert _reporting_period(
         AIAssistantAskRequest(message="Show sales", period_preset="30d"),

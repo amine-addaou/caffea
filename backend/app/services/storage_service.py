@@ -7,8 +7,6 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-import boto3
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,6 +71,10 @@ def _r2_client(settings: Settings) -> tuple[S3Client, str]:
 def _make_s3_client(
     endpoint: str, region: str, access_key: SecretStr, secret_key: SecretStr
 ) -> S3Client:
+    # Loaded on first use: the SDK is slow to import and most requests never touch files.
+    import boto3
+    from botocore.config import Config
+
     return boto3.session.Session().client(
         "s3",
         endpoint_url=endpoint,

@@ -43,12 +43,9 @@ import {
   type PublicOrderCreatedData,
   type PublicOrderTrackingData,
 } from "@/lib/api";
+import { cartKey, hasChoices, unitPrice, type CartLine } from "@/lib/product-choices";
+import { ProductChoiceSheet } from "@/components/operations/product-choice-sheet";
 import { cn } from "@/lib/utils";
-
-interface CartLine {
-  product: ProductData;
-  quantity: number;
-}
 
 const ORDER_PROGRESS_STEPS = [
   { key: "pending", label: "Reçue" },
@@ -75,6 +72,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [cart, setCart] = React.useState<Record<string, CartLine>>({});
   const [cartOpen, setCartOpen] = React.useState(false);
+  const [choosing, setChoosing] = React.useState<ProductData | null>(null);
 
   // Order placement & table selection
   const [chosenTable, setChosenTable] = React.useState<string>("");
@@ -159,23 +157,28 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
   // On-site orders need the signed QR code of the café; without it only takeaway is offered.
   const canOrderOnSite = Boolean(menu?.cafe.qr_code) && menu?.cafe.order_mode !== "takeaway";
 
-  const adjustCart = (product: ProductData, delta: number) => {
+  const adjustCart = (
+    product: ProductData,
+    delta: number,
+    variant: string | null = null,
+    options: string[] = []
+  ) => {
+    const key = cartKey(product.id, variant, options);
     setCart((prev) => {
-      const current = prev[product.id];
-      const nextQty = (current?.quantity ?? 0) + delta;
+      const nextQty = (prev[key]?.quantity ?? 0) + delta;
       if (nextQty <= 0) {
         const copy = { ...prev };
-        delete copy[product.id];
+        delete copy[key];
         return copy;
       }
-      return { ...prev, [product.id]: { product, quantity: nextQty } };
+      return { ...prev, [key]: { key, product, variant, options, quantity: nextQty } };
     });
   };
 
   const cartLines = Object.values(cart);
   const cartCount = cartLines.reduce((acc, l) => acc + l.quantity, 0);
   const estimatedSubtotal = cartLines.reduce(
-    (acc, l) => acc + Number(l.product.promotion_price ?? l.product.price) * l.quantity,
+    (acc, l) => acc + unitPrice(l.product, l.variant, l.options) * l.quantity,
     0
   );
   const discountPct = loyaltyResult?.found ? loyaltyResult.discount_percent : 0;
@@ -238,6 +241,8 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
         items: cartLines.map((l) => ({
           product_id: l.product.id,
           quantity: l.quantity,
+          selected_variant: l.variant ?? undefined,
+          selected_options: l.options,
         })),
       });
       setLastCreatedOrder(created);
@@ -728,7 +733,10 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
             {/* Product Editorial Grid */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {visibleProducts.map((prod) => {
-                const qty = cart[prod.id]?.quantity ?? 0;
+                const qty = cartLines
+                  .filter((l) => l.product.id === prod.id)
+                  .reduce((sum, l) => sum + l.quantity, 0);
+                const choices = hasChoices(prod);
                 const activePrice = prod.promotion_price ?? prod.price;
                 return (
                   <Card
@@ -798,7 +806,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                         {qty > 0 ? `Dans votre panier (${qty})` : "Préparé à la demande"}
                       </span>
                       <div className="flex items-center gap-2">
-                        {qty > 0 ? (
+                        {qty > 0 && !choices ? (
                           <>
                             <Button
                               size="icon"
@@ -824,10 +832,10 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                           <Button
                             size="sm"
                             variant="gold"
-                            onClick={() => adjustCart(prod, 1)}
+                            onClick={() => (choices ? setChoosing(prod) : adjustCart(prod, 1))}
                           >
                             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{t("addToOrder")}</span>
+                            <span>{t(choices ? "choose" : "addToOrder")}</span>
                           </Button>
                         )}
                       </div>
@@ -844,6 +852,19 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
           </>
         ) : null}
       </main>
+
+      {choosing ? (
+        <ProductChoiceSheet
+          key={choosing.id}
+          product={choosing}
+          currency={menu?.cafe.currency ?? "MAD"}
+          onClose={() => setChoosing(null)}
+          onAdd={(variant, options) => {
+            adjustCart(choosing, 1, variant, options);
+            setChoosing(null);
+          }}
+        />
+      ) : null}
 
       {/* Sticky Bottom Cart Bar */}
       {cartCount > 0 ? (
@@ -893,12 +914,26 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               {/* Items recap */}
               <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm">
                 {cartLines.map((l) => (
-                  <div key={l.product.id} className="flex items-center justify-between gap-2">
-                    <span className="truncate">
+                  <div key={l.key} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1">
                       <strong>{l.quantity}×</strong> {l.product.name}
+                      {l.variant || l.options.length > 0 ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {[l.variant, ...l.options].filter(Boolean).join(" · ")}
+                        </span>
+                      ) : null}
                     </span>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="secondary"
+                      onClick={() => adjustCart(l.product, -1, l.variant, l.options)}
+                      aria-label={`${t("removeOne")} ${l.product.name}`}
+                    >
+                      <Minus className="h-4 w-4" aria-hidden="true" />
+                    </Button>
                     <span className="font-mono text-xs shrink-0">
-                      {(Number(l.product.promotion_price ?? l.product.price) * l.quantity).toFixed(2)}{" "}
+                      {(unitPrice(l.product, l.variant, l.options) * l.quantity).toFixed(2)}{" "}
                       {menu?.cafe.currency ?? "MAD"}
                     </span>
                   </div>

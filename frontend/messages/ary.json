@@ -530,7 +530,16 @@
       "importResult": "{count} تدخلو · {duplicates} مكررين تفوتو · {rejected} ترفضو",
       "rowError": "السطر {row} · التيكي {sale} · {detail}"
     },
+    "sizesLabel": "القياسات (مثلا: صغير، كبير +6)",
+    "sizesPlaceholder": "صغير، متوسط +4، كبير +6",
+    "extrasLabel": "الزيادات (مثلا: سيرو ڤانيلا +5)",
+    "extrasPlaceholder": "سيرو ڤانيلا +5، حليب الشوفان +8، بلا سكر",
     "publicMenu": {
+      "choose": "ختار",
+      "chooseSize": "القياس",
+      "chooseOptions": "زيادات",
+      "close": "سد",
+      "removeOne": "نقص 1",
       "totalTaxIncluded": "المجموع (الضريبة داخلة)",
       "pointsAfterPayment": "من بعد الخلاص",
       "takeawayOnly": "باش تطلب من الطابلة، سكاني QR اللي فوقها. من هنا الطلبية كتديها معاك.",

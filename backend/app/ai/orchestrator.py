@@ -78,6 +78,19 @@ _RECENT_DAYS = re.compile(
     r"|\b(?:آخر|اخر|خلال)\s+(\d+)\s+(?:يوم\w*|أيام|ايام|نهار)\b",
     re.IGNORECASE,
 )
+# Words that name one exact period win over the 7-day default of the page.
+_NAMED_PERIODS: tuple[tuple[re.Pattern[str], int, int], ...] = tuple(
+    (re.compile(rf"(?<!\w)(?:{words})(?!\w)", re.IGNORECASE), first, last)
+    for words, first, last in (
+        (r"yesterday|hier|أمس|امس|البارح|لبارح", 1, 1),
+        (
+            r"today|tonight|aujourd['\u2019]hui|ce jour|du jour|ce soir|"
+            r"اليوم|هاد النهار|هذا النهار|lyoum|lyouma|l['\u2019]?youm",
+            0,
+            0,
+        ),
+    )
+)
 AGENT_CATALOG: tuple[AIAgentCatalogItem, ...] = (
     AIAgentCatalogItem(
         agent_name="owner_assistant",
@@ -473,6 +486,9 @@ def _reporting_period(
 ) -> tuple[PeriodPreset, date | None, date | None]:
     match = _RECENT_DAYS.search(payload.message)
     if match is None:
+        for pattern, first, last in _NAMED_PERIODS:
+            if pattern.search(payload.message):
+                return "custom", today - timedelta(days=first), today - timedelta(days=last)
         return payload.period_preset, None, None
     value = next(value for value in match.groups() if value is not None).lower()
     days = int(value) if value.isdecimal() else _DAY_COUNTS[value]

@@ -7,7 +7,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 
 from app.core.config import Settings
 from app.main import create_app
@@ -128,8 +128,42 @@ async def test_phase6_workforce_equipment_reminders_attachments_and_rls(
         assert shift_resp.status_code == 201
         shift_id = shift_resp.json()["id"]
 
+        # The same person cannot be planned twice at once; back-to-back shifts are fine
+        async def plan(start: str, end: str) -> Response:
+            return await owner_a.post(
+                "/api/v1/workforce/shifts",
+                json={
+                    "branch_id": branch_a,
+                    "employee_profile_id": emp_id,
+                    "shift_date": tomorrow,
+                    "start_time": start,
+                    "end_time": end,
+                },
+                headers={"X-CSRF-Token": csrf_a},
+            )
+
+        async def edit_shift(target: str, **changes: str) -> int:
+            resp = await owner_a.patch(
+                f"/api/v1/workforce/shifts/{target}",
+                json=changes,
+                headers={"X-CSRF-Token": csrf_a},
+            )
+            return resp.status_code
+
+        tomorrow = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
+        morning = (await plan("07:00:00", "15:00:00")).json()["id"]
+        overlap = await plan("14:00:00", "20:00:00")
+        assert (overlap.status_code, overlap.json()["code"]) == (409, "shift_overlap")
+        evening = await plan("15:00:00", "22:00:00")
+        assert evening.status_code == 201
+        assert await edit_shift(evening.json()["id"], start_time="14:30:00") == 409
+        assert await edit_shift(evening.json()["id"], notes="Closing") == 200
+        assert await edit_shift(morning, status="cancelled") == 200
+        assert await edit_shift(evening.json()["id"], start_time="14:30:00") == 200
+        assert await edit_shift(morning, status="scheduled") == 409
+
         # Barista can view branch shifts, but CANNOT create shifts or inspect equipment (403)
-        assert len((await barista_a.get("/api/v1/workforce/shifts")).json()) == 1
+        assert len((await barista_a.get("/api/v1/workforce/shifts")).json()) == 3
         assert (
             await barista_a.post(
                 "/api/v1/workforce/shifts",
@@ -175,6 +209,14 @@ async def test_phase6_workforce_equipment_reminders_attachments_and_rls(
         assert att_out.status_code == 200
         assert att_out.json()["status"] == "clocked_out"
         assert att_out.json()["worked_minutes"] >= 200
+
+        # A second clock-out must not rewrite the recorded hours
+        again = await owner_a.post(
+            f"/api/v1/workforce/attendance/{att_id}/clock-out",
+            json={"break_minutes": 0},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        assert (again.status_code, again.json()["code"]) == (409, "already_clocked_out")
 
         # Operational Task & Shift Handover
         task_resp = await owner_a.post(

@@ -15,7 +15,8 @@ export function LocaleSwitcher({ className }: { className?: string }) {
   const onSelect = (nextLocale: AppLocale) => {
     if (nextLocale === activeLocale) return;
     startTransition(() => {
-      router.replace(pathname, { locale: nextLocale });
+      // Keep the query: it carries the table QR code on the customer menu.
+      router.replace(`${pathname}${window.location.search}`, { locale: nextLocale });
     });
   };
 
