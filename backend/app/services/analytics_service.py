@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import uuid
+from collections.abc import Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -175,6 +176,12 @@ async def get_forecast_sales_history(
         return ForecastSalesHistory(business_date, zone.key, org.currency, days)
 
 
+def _unpaid_total(orders: Iterable[Order]) -> Decimal:
+    return _q2(
+        sum((o.total_amount for o in orders if o.payment_status == "unpaid"), Decimal("0.00"))
+    )
+
+
 async def get_analytics_overview(
     principal: AuthPrincipal,
     *,
@@ -252,9 +259,12 @@ async def get_analytics_overview(
         active_orders = [o for o in orders if o.status != "cancelled"]
         cancelled_count = len(orders) - len(active_orders)
         completed_count = sum(1 for o in active_orders if o.status in ("served", "completed"))
-        total_revenue = _q2(sum((o.total_amount for o in active_orders), Decimal("0.00")))
+        # Revenue is money actually collected; unpaid orders are reported separately.
+        paid_orders = [o for o in active_orders if o.payment_status == "paid"]
+        total_revenue = _q2(sum((o.total_amount for o in paid_orders), Decimal("0.00")))
+        unpaid_total = _unpaid_total(active_orders)
         avg_basket = (
-            _q2(total_revenue / Decimal(len(active_orders))) if active_orders else Decimal("0.00")
+            _q2(total_revenue / Decimal(len(paid_orders))) if paid_orders else Decimal("0.00")
         )
         qr_orders = sum(1 for o in active_orders if o.source == "qr_menu")
         pos_orders = len(active_orders) - qr_orders
@@ -264,24 +274,31 @@ async def get_analytics_overview(
             orders_by_mode[o.order_mode] = orders_by_mode.get(o.order_mode, 0) + 1
 
         # Daily series spanning every day of [p_start, p_end]
-        day_buckets: dict[date, tuple[int, Decimal]] = {}
+        day_buckets: dict[date, tuple[int, int, Decimal]] = {}
         cur = p_start
         while cur <= p_end:
-            day_buckets[cur] = (0, Decimal("0.00"))
+            day_buckets[cur] = (0, 0, Decimal("0.00"))
             cur += timedelta(days=1)
         for o in active_orders:
             d = o.created_at.astimezone(UTC).date()
             if d in day_buckets:
-                cnt, rev = day_buckets[d]
-                day_buckets[d] = (cnt + 1, rev + o.total_amount)
+                cnt, paid_cnt, rev = day_buckets[d]
+                is_paid = o.payment_status == "paid"
+                day_buckets[d] = (
+                    cnt + 1,
+                    paid_cnt + is_paid,
+                    rev + (o.total_amount if is_paid else Decimal("0.00")),
+                )
         daily_series = [
             DailySalesPoint(
                 day=d,
                 orders_count=cnt,
                 revenue=_q2(rev),
-                average_basket=_q2(rev / Decimal(cnt)) if cnt > 0 else Decimal("0.00"),
+                average_basket=(
+                    _q2(rev / Decimal(paid_cnt)) if paid_cnt > 0 else Decimal("0.00")
+                ),
             )
-            for d, (cnt, rev) in sorted(day_buckets.items())
+            for d, (cnt, paid_cnt, rev) in sorted(day_buckets.items())
         ]
 
         # Product performance (actual order_items + active zero-sale products for underperforming)
@@ -289,20 +306,21 @@ async def get_analytics_overview(
         for o in active_orders:
             for it in o.items:
                 key = str(it.product_id) if it.product_id else f"snap:{it.product_name_snapshot}"
+                line_revenue = it.line_total if o.payment_status == "paid" else Decimal("0.00")
                 prev = prod_stats.get(key)
                 if prev is None:
                     prod_stats[key] = (
                         it.product_id,
                         it.product_name_snapshot,
                         it.quantity,
-                        it.line_total,
+                        line_revenue,
                     )
                 else:
                     prod_stats[key] = (
                         prev[0],
                         prev[1],
                         prev[2] + it.quantity,
-                        prev[3] + it.line_total,
+                        prev[3] + line_revenue,
                     )
 
         sold_rows = [
@@ -370,11 +388,12 @@ async def get_analytics_overview(
                 generated_at=now,
                 measurement_basis="actual",
                 assumptions=[
-                    "Cancelled orders are excluded from total revenue and average basket.",
+                    "Revenue and average basket count paid orders only; unpaid is shown apart.",
                     "Inventory valuation equals current_quantity * unit_cost from live stock rows.",
                 ],
             ),
             total_revenue=total_revenue,
+            unpaid_revenue=unpaid_total,
             orders_count=len(active_orders),
             completed_orders_count=completed_count,
             cancelled_orders_count=cancelled_count,
@@ -530,13 +549,11 @@ async def get_financial_summary(
             wastes = list((await db.execute(waste_stmt)).scalars().all())
             maints = list((await db.execute(maint_stmt)).scalars().all())
 
-        gross_rev = _q2(sum((o.total_amount for o in orders), Decimal("0.00")))
-        net_rev = _q2(sum((o.subtotal_amount for o in orders), Decimal("0.00")))
-        tax_total = _q2(sum((o.tax_amount for o in orders), Decimal("0.00")))
-        paid_rev = _q2(
-            sum((o.total_amount for o in orders if o.payment_status == "paid"), Decimal("0.00"))
-        )
-        unpaid_rev = _q2(gross_rev - paid_rev)
+        paid_orders = [o for o in orders if o.payment_status == "paid"]
+        gross_rev = _q2(sum((o.total_amount for o in paid_orders), Decimal("0.00")))
+        net_rev = _q2(sum((o.subtotal_amount for o in paid_orders), Decimal("0.00")))
+        tax_total = _q2(sum((o.tax_amount for o in paid_orders), Decimal("0.00")))
+        unpaid_rev = _unpaid_total(orders)
 
         po_spend = _q2(sum((p.total_amount for p in pos), Decimal("0.00")))
         invoices_total = _q2(sum((i.amount for i in invoices), Decimal("0.00")))
@@ -565,7 +582,7 @@ async def get_financial_summary(
                 assumptions=[
                     (
                         "Sales revenue, tax, procurement POs, waste, and maintenance costs "
-                        "are actual recorded ledger sums."
+                        "are actual recorded ledger sums; only paid orders count as sales."
                     ),
                     (
                         "Estimated operating margin = Net sales ex-tax minus "
@@ -580,7 +597,7 @@ async def get_financial_summary(
             gross_sales_revenue=gross_rev,
             net_sales_ex_tax=net_rev,
             tax_collected=tax_total,
-            paid_orders_revenue=paid_rev,
+            paid_orders_revenue=gross_rev,
             unpaid_orders_revenue=unpaid_rev,
             approved_procurement_spend=po_spend,
             supplier_invoices_total=invoices_total,
@@ -697,7 +714,8 @@ async def get_branch_comparison(
         rows: list[BranchComparisonRow] = []
         for b in branches:
             b_orders = [o for o in orders if o.branch_id == b.id]
-            b_rev = _q2(sum((o.total_amount for o in b_orders), Decimal("0.00")))
+            b_paid = [o for o in b_orders if o.payment_status == "paid"]
+            b_rev = _q2(sum((o.total_amount for o in b_paid), Decimal("0.00")))
             rows.append(
                 BranchComparisonRow(
                     branch_id=b.id,
@@ -706,7 +724,7 @@ async def get_branch_comparison(
                     orders_count=len(b_orders),
                     revenue=b_rev,
                     average_basket=(
-                        _q2(b_rev / Decimal(len(b_orders))) if b_orders else Decimal("0.00")
+                        _q2(b_rev / Decimal(len(b_paid))) if b_paid else Decimal("0.00")
                     ),
                     low_stock_count=sum(
                         1

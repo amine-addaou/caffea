@@ -531,6 +531,9 @@
       "rowError": "Row {row} · Sale {sale} · {detail}"
     },
     "publicMenu": {
+      "totalTaxIncluded": "Total (tax included)",
+      "pointsAfterPayment": "after payment",
+      "takeawayOnly": "To order at your table, scan the QR code on it. Orders from this page are takeaway.",
       "allCategories": "Full Menu",
       "addToOrder": "Add",
       "cartTitle": "Your Order",
@@ -648,6 +651,7 @@
     "dashboardLink": "Dashboard"
   },
   "analytics": {
+    "unpaidHint": "Paid orders only · Still to collect: {amount}",
     "eyebrow": "INSIGHTS & REPORTS",
     "title": "Sales, Margins & Financial Summaries",
     "subtitle": "Clear numbers calculated live from your real orders, costs, and stock records — ready to export whenever you need.",

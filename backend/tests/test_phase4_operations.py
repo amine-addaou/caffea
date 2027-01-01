@@ -149,7 +149,7 @@ async def test_phase4_menu_csv_qr_ordering_tables_reservations_and_isolation(
         assert menu_data["cafe"]["table_number"] == "T-04"
         assert len(menu_data["products"]) == 3
 
-        # 5. Customer submits QR order -> backend computes exact price (32 + 6 + 5) * 2 = 86 + 20%
+        # 5. Customer submits QR order -> backend computes (32 + 6 + 5) * 2 = 86, tax included
         order_resp = await customer.post(
             "/api/v1/public/orders",
             json={
@@ -169,9 +169,9 @@ async def test_phase4_menu_csv_qr_ordering_tables_reservations_and_isolation(
         )
         assert order_resp.status_code == 201
         ord_data = order_resp.json()
-        assert Decimal(ord_data["subtotal_amount"]) == Decimal("86.00")
-        assert Decimal(ord_data["tax_amount"]) == Decimal("17.20")
-        assert Decimal(ord_data["total_amount"]) == Decimal("103.20")
+        assert Decimal(ord_data["subtotal_amount"]) == Decimal("71.67")
+        assert Decimal(ord_data["tax_amount"]) == Decimal("14.33")
+        assert Decimal(ord_data["total_amount"]) == Decimal("86.00")
         tracking_token = ord_data["tracking_token"]
 
         # Table T-04 automatically transitioned to 'occupied'

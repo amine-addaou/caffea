@@ -1618,7 +1618,7 @@ export function OperationsWorkspace() {
                       ],
                       [
                         "qr",
-                        `Commandes QR (${orders.filter((o) => o.source === "qr_customer").length})`,
+                        `Commandes QR (${orders.filter((o) => o.source === "qr_menu").length})`,
                       ],
                       [
                         "delayed",
@@ -1647,7 +1647,7 @@ export function OperationsWorkspace() {
                     const isDelayed =
                       !["served", "completed", "cancelled"].includes(ord.status) && wMin >= 12;
                     if (orderFilter === "active") return isActive;
-                    if (orderFilter === "qr") return ord.source === "qr_customer";
+                    if (orderFilter === "qr") return ord.source === "qr_menu";
                     if (orderFilter === "delayed") return isDelayed;
                     return true;
                   })
@@ -1683,7 +1683,7 @@ export function OperationsWorkspace() {
                               ) : (
                                 <Badge variant="outline">Comptoir / Carte QR</Badge>
                               )}
-                              {ord.source === "qr_customer" ? (
+                              {ord.source === "qr_menu" ? (
                                 <Badge variant="sage">QR Client</Badge>
                               ) : null}
                               {hasLoyaltyTag ? (
@@ -1706,12 +1706,16 @@ export function OperationsWorkspace() {
                                 {ORDER_STATUS_LABELS[ord.status] ?? ord.status}
                               </Badge>
                               <Badge variant={ord.payment_status === "paid" ? "sage" : "default"}>
-                                {ord.payment_status === "paid" ? "Payée" : "À encaisser"}
+                                {ord.payment_status === "paid"
+                                  ? "Payée"
+                                  : ord.payment_status === "refunded"
+                                    ? "Remboursée"
+                                    : "À encaisser"}
                               </Badge>
                             </div>
                           </div>
                           <CardDescription>
-                            {ord.source === "qr_customer"
+                            {ord.source === "qr_menu"
                               ? ord.table_number
                                 ? `Commande QR · Table ${ord.table_number} (${targetServer.zoneLabel})`
                                 : "Commande QR Carte Générale · Retrait Comptoir"
@@ -1823,7 +1827,7 @@ export function OperationsWorkspace() {
                                   : `Passer → ${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}`}
                               </Button>
                             ) : null}
-                            {ord.payment_status !== "paid" ? (
+                            {ord.payment_status === "unpaid" && ord.status !== "cancelled" ? (
                               <Button
                                 size="sm"
                                 type="button"
