@@ -928,8 +928,8 @@ async def _extract_with_gemini(
 
         detected_lang = str(parsed.get("detected_language") or reporting_language or "fr")[:12]
         summary_fr = str(parsed.get("summary_fr") or "").strip() or (
-            f"Analyse IA terminée : {len(categories)} catégorie(s) et "
-            f"{len(products)} produit(s) structurés."
+            f"Carte prête : {len(categories)} catégorie(s) et "
+            f"{len(products)} article(s) structurés."
         )
         return model, detected_lang, summary_fr, categories, products
     except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
@@ -1222,8 +1222,8 @@ async def import_menu_with_ai(
         model_used = "caffea-menu-structurer-v1"
         detected_lang = rep_lang
         summary_fr = (
-            f"Menu structuré automatiquement : {len(categories)} catégorie(s) et "
-            f"{len(products)} produit(s). Les prix, compositions et allergènes absents "
+            f"Carte prête : {len(categories)} catégorie(s) et "
+            f"{len(products)} article(s). Les prix, compositions et allergènes absents "
             "du document sont à vérifier."
         )
 

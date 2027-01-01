@@ -447,7 +447,7 @@ export function CustomersWorkspace() {
                           <div>
                             <CardTitle className="flex items-center gap-2 text-base">
                               <Target className="h-4 w-4 text-brass" aria-hidden="true" />
-                              <span>{tx("aiRfmSegments")}{rfmInsights.total_customers} {tx("customers")}</span>
+                              <span>{tx("aiRfmSegments")} ({rfmInsights.total_customers})</span>
                             </CardTitle>
                             <CardDescription>
                               {tx("recencyFrequencyAndAmountFromYour")}{" "}
@@ -670,7 +670,7 @@ export function CustomersWorkspace() {
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    {tx("aiCustomerExperienceReviewsComplaints")}{feedback.length})
+                    {tx("aiCustomerExperienceReviewsComplaints")} ({feedback.length})
                   </CardTitle>
                   <CardDescription>
                     {tx("automaticAnalysisOfMoodAndCategory")}
