@@ -1840,7 +1840,7 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
             org_row = (
                 await db.execute(select(Organization).where(Organization.id == org_id))
             ).scalar_one_or_none()
-            if org_row is not None:
+            if isinstance(org_row, Organization):
                 prefs = (
                     org_row.business_preferences
                     if isinstance(org_row.business_preferences, dict)

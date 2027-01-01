@@ -153,6 +153,7 @@ async def test_appsec_batch_qr_rfm_daily_report_and_account_deletion(
     async with (
         AsyncClient(transport=transport, base_url="http://testserver") as client_a,
         AsyncClient(transport=transport, base_url="http://testserver") as client_b,
+        AsyncClient(transport=transport, base_url="http://testserver") as guest,
     ):
         csrf_a, pass_a, slug_a, branch_a = await _provision_owner(
             client_a, prefix="alfa", cafe_name="Cafe Alfa"
@@ -197,7 +198,7 @@ async def test_appsec_batch_qr_rfm_daily_report_and_account_deletion(
         assert "CAFFÉA" in (preview.json()["html_preview"] or "")
 
         # 4. Feedback draft reply in Darija & cross-tenant isolation
-        fb_pub = await client_a.post(
+        fb_pub = await guest.post(
             f"/api/v1/public/feedback/{slug_a}",
             json={"rating": 2, "comment": "Attente un peu longue", "customer_name": "Karim"},
         )

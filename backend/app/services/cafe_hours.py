@@ -62,8 +62,10 @@ def _parse_hhmm(raw: object) -> time | None:
 
 
 def _safe_zone(timezone_name: str | None) -> ZoneInfo:
+    if not isinstance(timezone_name, str) or not timezone_name.strip():
+        return ZoneInfo("Africa/Casablanca")
     try:
-        return ZoneInfo((timezone_name or "Africa/Casablanca").strip() or "Africa/Casablanca")
+        return ZoneInfo(timezone_name.strip())
     except ZoneInfoNotFoundError:
         return ZoneInfo("UTC")
 
