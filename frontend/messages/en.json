@@ -530,7 +530,16 @@
       "importResult": "{count} imported · {duplicates} duplicates skipped · {rejected} rejected",
       "rowError": "Row {row} · Sale {sale} · {detail}"
     },
+    "sizesLabel": "Sizes (e.g. Small, Large +6)",
+    "sizesPlaceholder": "Small, Medium +4, Large +6",
+    "extrasLabel": "Extras (e.g. Vanilla syrup +5)",
+    "extrasPlaceholder": "Vanilla syrup +5, Oat milk +8, No sugar",
     "publicMenu": {
+      "choose": "Choose",
+      "chooseSize": "Size",
+      "chooseOptions": "Extras",
+      "close": "Close",
+      "removeOne": "Remove 1",
       "totalTaxIncluded": "Total (tax included)",
       "pointsAfterPayment": "after payment",
       "takeawayOnly": "To order at your table, scan the QR code on it. Orders from this page are takeaway.",

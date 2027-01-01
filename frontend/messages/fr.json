@@ -530,7 +530,16 @@
       "importResult": "{count} importés · {duplicates} doublons ignorés · {rejected} rejetés",
       "rowError": "Ligne {row} · Ticket {sale} · {detail}"
     },
+    "sizesLabel": "Tailles (ex. Petit, Grand +6)",
+    "sizesPlaceholder": "Petit, Moyen +4, Grand +6",
+    "extrasLabel": "Suppléments (ex. Sirop vanille +5)",
+    "extrasPlaceholder": "Sirop vanille +5, Lait d'avoine +8, Sans sucre",
     "publicMenu": {
+      "choose": "Choisir",
+      "chooseSize": "Taille",
+      "chooseOptions": "Suppléments",
+      "close": "Fermer",
+      "removeOne": "Retirer 1",
       "totalTaxIncluded": "Total (TVA incluse)",
       "pointsAfterPayment": "après paiement",
       "takeawayOnly": "Pour commander à table, scannez le QR code posé sur votre table. Ici, la commande est à emporter.",

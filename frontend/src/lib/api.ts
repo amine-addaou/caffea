@@ -765,6 +765,11 @@ export interface CategoryData {
   is_active: boolean;
 }
 
+export interface PriceModifierInput {
+  name: string;
+  price_delta: number;
+}
+
 export interface ProductData {
   id: string;
   organization_id: string;
@@ -1060,6 +1065,8 @@ export const createProduct = (payload: {
   preparation_notes?: string | null;
   promotion_label?: string | null;
   promotion_price?: number | null;
+  variants?: PriceModifierInput[];
+  options?: PriceModifierInput[];
 }) =>
   apiRequest<ProductData>("/products", {
     method: "POST",
@@ -1079,6 +1086,8 @@ export const updateProduct = (
     preparation_notes?: string | null;
     promotion_label?: string | null;
     promotion_price?: number | null;
+    variants?: PriceModifierInput[];
+    options?: PriceModifierInput[];
     is_available?: boolean;
     display_order?: number;
   }

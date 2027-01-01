@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError, ForbiddenError
@@ -150,6 +151,40 @@ async def list_shifts(
         return [ShiftResponse.model_validate(r) for r in rows]
 
 
+async def _ensure_no_shift_overlap(
+    db: AsyncSession,
+    *,
+    employee_profile_id: uuid.UUID,
+    shift_date: date,
+    start_time: time,
+    end_time: time,
+    exclude_id: uuid.UUID | None = None,
+) -> None:
+    """Refuse planning one person twice at the same time; back-to-back shifts are fine."""
+    # Locking the employee serialises two managers planning at the same moment.
+    await db.execute(
+        select(EmployeeProfile.id)
+        .where(EmployeeProfile.id == employee_profile_id)
+        .with_for_update()
+    )
+    stmt = select(WorkforceShift.id).where(
+        WorkforceShift.employee_profile_id == employee_profile_id,
+        WorkforceShift.shift_date == shift_date,
+        WorkforceShift.status != "cancelled",
+        WorkforceShift.start_time < end_time,
+        WorkforceShift.end_time > start_time,
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(WorkforceShift.id != exclude_id)
+    if (await db.execute(stmt.limit(1))).scalar_one_or_none() is not None:
+        raise AppError(
+            code="shift_overlap",
+            title="Shift Overlap",
+            detail="This employee already has a shift at this time.",
+            status_code=409,
+        )
+
+
 async def create_shift(payload: ShiftCreateRequest, *, principal: AuthPrincipal) -> ShiftResponse:
     assert principal.organization_id is not None
     _ensure_branch_scope(principal, payload.branch_id)
@@ -188,6 +223,13 @@ async def create_shift(payload: ShiftCreateRequest, *, principal: AuthPrincipal)
                 status_code=404,
             )
 
+        await _ensure_no_shift_overlap(
+            db,
+            employee_profile_id=emp.id,
+            shift_date=payload.shift_date,
+            start_time=payload.start_time,
+            end_time=payload.end_time,
+        )
         shift = WorkforceShift(
             organization_id=principal.organization_id,
             branch_id=payload.branch_id,
@@ -221,7 +263,11 @@ async def update_shift(
                 status_code=404,
             )
         _ensure_branch_scope(principal, shift.branch_id)
+        previous_slot = (shift.shift_date, shift.start_time, shift.end_time)
+        was_cancelled = shift.status == "cancelled"
         for k, v in updates.items():
+            if v is None and k != "notes":
+                continue
             setattr(shift, k, v)
         if shift.end_time <= shift.start_time:
             raise AppError(
@@ -229,6 +275,18 @@ async def update_shift(
                 title="Invalid Shift Time",
                 detail="Shift end_time must be after start_time.",
                 status_code=422,
+            )
+        if shift.status != "cancelled" and (
+            was_cancelled
+            or (shift.shift_date, shift.start_time, shift.end_time) != previous_slot
+        ):
+            await _ensure_no_shift_overlap(
+                db,
+                employee_profile_id=shift.employee_profile_id,
+                shift_date=shift.shift_date,
+                start_time=shift.start_time,
+                end_time=shift.end_time,
+                exclude_id=shift.id,
             )
         await db.flush()
         return ShiftResponse.model_validate(shift)
@@ -327,6 +385,13 @@ async def clock_out_attendance(
                 status_code=404,
             )
         _ensure_branch_scope(principal, rec.branch_id)
+        if rec.status != "clocked_in":
+            raise AppError(
+                code="already_clocked_out",
+                title="Already Clocked Out",
+                detail="This employee has already clocked out.",
+                status_code=409,
+            )
         if clock_out_time < rec.clock_in_at:
             raise AppError(
                 code="invalid_clock_out",
