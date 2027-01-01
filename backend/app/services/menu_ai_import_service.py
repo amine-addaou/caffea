@@ -208,104 +208,6 @@ _CATEGORY_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
 )
 
-_ALLERGEN_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (
-        "lait",
-        (
-            "latte",
-            "cappuccino",
-            "flat white",
-            "macchiato",
-            "mocha",
-            "chocolat chaud",
-            "milkshake",
-            "fromage",
-            "cheese",
-            "cheesecake",
-            "tiramisu",
-            "beurre",
-            "butter",
-            "crème",
-            "creme",
-            "croque",
-            "nous nous",
-            "nous-nous",
-            "yaourt",
-            "lait",
-            "milk",
-        ),
-    ),
-    (
-        "gluten",
-        (
-            "croissant",
-            "pain",
-            "brioche",
-            "muffin",
-            "cookie",
-            "brownie",
-            "tarte",
-            "cake",
-            "gâteau",
-            "gateau",
-            "crêpe",
-            "crepe",
-            "gaufre",
-            "waffle",
-            "pancake",
-            "sandwich",
-            "panini",
-            "burger",
-            "wrap",
-            "tacos",
-            "pizza",
-            "pasta",
-            "pâtes",
-            "toast",
-            "tartine",
-            "msemen",
-            "baghrir",
-            "harcha",
-            "quiche",
-            "croque",
-        ),
-    ),
-    (
-        "oeufs",
-        (
-            "omelette",
-            "oeuf",
-            "egg",
-            "tiramisu",
-            "crêpe",
-            "crepe",
-            "gaufre",
-            "pancake",
-            "quiche",
-            "mayonnaise",
-            "césar",
-            "cesar",
-            "brioche",
-            "fondant",
-        ),
-    ),
-    (
-        "fruits à coque",
-        (
-            "amande",
-            "almond",
-            "noisette",
-            "hazelnut",
-            "pistache",
-            "pistachio",
-            "noix",
-            "praliné",
-            "nutella",
-            "pécan",
-        ),
-    ),
-)
-
 _MENU_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -332,7 +234,7 @@ _MENU_JSON_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "name": {"type": "string"},
                     "category_name": {"type": "string"},
-                    "price": {"type": "number"},
+                    "price": {"type": ["number", "null"]},
                     "description": {"type": "string"},
                     "ingredients": {"type": "array", "items": {"type": "string"}},
                     "allergens": {"type": "array", "items": {"type": "string"}},
@@ -619,61 +521,6 @@ def _infer_category(product_name: str, fallback: str = "Sélection Maison") -> t
     return fallback, "Spécialités et créations maison du café"
 
 
-def _infer_allergens(name: str, ingredients: list[str]) -> list[str]:
-    hay = f"{name} {' '.join(ingredients)}".lower()
-    found: list[str] = []
-    for allergen, keywords in _ALLERGEN_HINTS:
-        if any(kw in hay for kw in keywords):
-            found.append(allergen)
-    return found
-
-
-def _infer_ingredients(name: str, category_name: str) -> list[str]:
-    low = name.lower()
-    if "spanish latte" in low:
-        return ["Double espresso 100% Arabica", "Lait frais velouté", "Lait concentré sucré"]
-    if "cappuccino" in low:
-        return ["Espresso 100% Arabica", "Lait frais chauffé", "Mousse de lait onctueuse"]
-    if "latte" in low or "nous nous" in low or "nous-nous" in low:
-        return ["Espresso 100% Arabica", "Lait frais texturé"]
-    if "espresso" in low or "expresso" in low or "ristretto" in low:
-        return ["Café de spécialité 100% Arabica fraîchement moulu", "Eau filtrée"]
-    if "americano" in low:
-        return ["Double espresso 100% Arabica", "Eau chaude filtrée"]
-    if "mocha" in low or "moka" in low:
-        return ["Espresso 100% Arabica", "Chocolat noir", "Lait frais velouté"]
-    if "matcha" in low:
-        return ["Thé vert matcha cérémoniel", "Lait frais ou végétal"]
-    if "thé" in low or "tea" in low:
-        return ["Feuilles de thé sélectionnées", "Menthe fraîche ou arômes naturels", "Eau filtrée"]
-    if "mojito" in low:
-        return [
-            "Citron vert frais",
-            "Feuilles de menthe fraîche",
-            "Sucre de canne",
-            "Eau pétillante",
-        ]
-    if "jus" in low or "juice" in low or "orange" in low:
-        return ["Fruits frais de saison pressés à la minute"]
-    if "smoothie" in low:
-        return ["Fruits frais mixés", "Base lait ou yaourt glacé"]
-    if "croissant" in low or "pain au chocolat" in low:
-        return ["Pâte feuilletée pur beurre", "Farine de blé", "Levure boulangère"]
-    if "cheesecake" in low:
-        return ["Fromage frais crémeux", "Base biscuitée au beurre", "Coulis maison"]
-    if "tiramisu" in low:
-        return ["Crème mascarpone", "Biscuits imbibés à l'espresso", "Cacao amer"]
-    if "crêpe" in low or "crepe" in low or "gaufre" in low or "pancake" in low:
-        return ["Pâte maison (farine, oeufs, lait, beurre)", "Garniture au choix"]
-    if "salade" in low:
-        return ["Jeunes pousses fraîches", "Légumes croquants de saison", "Vinaigrette maison"]
-    if "sandwich" in low or "panini" in low or "club" in low or "burger" in low:
-        return ["Pain artisanal toasté", "Garniture fraîche du jour", "Sauce maison"]
-    if "boisson" in category_name.lower() or "café" in category_name.lower():
-        return ["Ingrédients sélectionnés", "Préparé à la minute au bar"]
-    return ["Ingrédients frais sélectionnés", "Préparation maison"]
-
-
 def _infer_prep_note(name: str, category_name: str) -> str:
     low = f"{name} {category_name}".lower()
     if any(k in low for k in ("iced", "glacé", "glace", "smoothie", "mojito", "jus", "fraîche")):
@@ -685,27 +532,16 @@ def _infer_prep_note(name: str, category_name: str) -> str:
     return "Préparé à la commande en cuisine · 6-10 min"
 
 
-def _estimate_default_price(category_name: str) -> Decimal:
-    low = category_name.lower()
-    if "café" in low or "chaude" in low:
-        return Decimal("22.00")
-    if "fraîche" in low or "jus" in low:
-        return Decimal("28.00")
-    if "viennoiserie" in low or "pâtisserie" in low:
-        return Decimal("24.00")
-    if "petit-déjeuner" in low or "brunch" in low:
-        return Decimal("55.00")
-    if "plat" in low or "snack" in low or "sandwich" in low:
-        return Decimal("48.00")
-    return Decimal("25.00")
-
-
 def _enrich_product_draft(
     draft: AiMenuProductDraft,
     *,
     default_currency: str,
 ) -> AiMenuProductDraft:
-    """Ensure every product has category, description, ingredients, allergens and prep notes."""
+    """Tidy a draft and flag what the document did not say.
+
+    Price, ingredients and allergens are never guessed: a wrong price costs money and a wrong
+    allergen can hurt a customer. They stay empty and are listed in ``needs_review_fields``.
+    """
     enriched = list(draft.ai_enriched_fields)
     name = draft.name.strip()
     cat_name = (draft.category_name or "").strip()
@@ -717,31 +553,18 @@ def _enrich_product_draft(
             enriched.append("category_name")
 
     price = _quantize(draft.price)
-    if price <= Decimal("0.00"):
-        price = _estimate_default_price(cat_name)
-        if "price" not in enriched:
-            enriched.append("price")
-
     ingredients = [i.strip() for i in draft.ingredients if i and i.strip()]
-    if not ingredients:
-        ingredients = _infer_ingredients(name, cat_name)
-        if "ingredients" not in enriched:
-            enriched.append("ingredients")
-
     allergens = [a.strip().lower() for a in draft.allergens if a and a.strip()]
-    if not allergens:
-        inferred_all = _infer_allergens(name, ingredients)
-        if inferred_all:
-            allergens = inferred_all
-            if "allergens" not in enriched:
-                enriched.append("allergens")
-
     description = (draft.description or "").strip()
-    if not description:
-        top_ing = ", ".join(ingredients[:3]).lower()
-        description = f"{name} préparé maison à base de {top_ing}."
-        if "description" not in enriched:
-            enriched.append("description")
+    needs_review = [
+        field
+        for field, missing in (
+            ("price", price <= Decimal("0.00")),
+            ("ingredients", not ingredients),
+            ("allergens", not allergens),
+        )
+        if missing
+    ]
 
     prep_notes = (draft.preparation_notes or "").strip()
     if not prep_notes:
@@ -763,13 +586,18 @@ def _enrich_product_draft(
         price=price,
         currency=(draft.currency or default_currency).upper()[:3],
         sku=draft.sku,
-        description=description[:1000],
+        description=description[:1000] or None,
         ingredients=ingredients[:12],
         allergens=list(dict.fromkeys(allergens))[:8],
         preparation_notes=prep_notes[:400],
         promotion_label=(draft.promotion_label or "").strip()[:80] or None,
         promotion_price=promo_price,
-        ai_enriched_fields=list(dict.fromkeys(enriched)),
+        ai_enriched_fields=[
+            f
+            for f in dict.fromkeys(enriched)
+            if f not in ("price", "ingredients", "allergens")
+        ],
+        needs_review_fields=needs_review,
         confidence=draft.confidence,
     )
 
@@ -951,11 +779,12 @@ async def _extract_with_gemini(
         "catégories professionnelles claires (ex. Cafés & Boissons Chaudes, Boissons Fraîches "
         "& Jus, Viennoiseries & Pâtisseries, Petit-Déjeuner & Brunch, Snacks & Plats) et place "
         "chaque produit dans sa catégorie exacte.\n"
-        "4. Si une information manque pour un produit (description appétissante, composition / "
-        "ingrédients détaillés, allergènes réalistes comme lait/gluten/oeufs/fruits à coque, "
-        "note de préparation bar/cuisine, ou même un prix manquant), COMPLÈTE-LA intelligemment "
-        f"et réalistement en {lang_label} (devise {currency}) et liste les noms des champs "
-        "complétés dans `ai_enriched_fields`.\n"
+        "4. N'INVENTE JAMAIS un prix, un ingrédient ou un allergène : s'il n'est pas écrit dans "
+        "le document, mets `price` à null et laisse les listes `ingredients` / `allergens` vides ; "
+        "le gérant les vérifiera. Garde le nom de chaque produit exactement comme écrit, dans sa "
+        "langue d'origine, sans le traduire ni le renommer. Tu peux seulement proposer une courte "
+        f"description neutre en {lang_label} (sans ingrédient ni promesse non écrits) et une note "
+        "de préparation ; liste alors ces champs dans `ai_enriched_fields`.\n"
         "5. Ne duplique jamais un même produit, convertis les prix en nombres décimaux propres "
         "(ex. 28.00), et fournis un résumé court en français dans `summary_fr`."
     )
@@ -984,8 +813,8 @@ async def _extract_with_gemini(
             {
                 "text": (
                     "Analyse intégralement ce document menu (toutes les pages et colonnes), "
-                    "confirme les catégories exactes et complète intelligemment toute "
-                    "information manquante (description, composition, allergènes, note bar)."
+                    "confirme les catégories exactes et laisse vide toute information "
+                    "absente du document (prix, composition, allergènes)."
                 )
             }
         )
@@ -1045,7 +874,7 @@ async def _extract_with_gemini(
                 continue
             seen_prods.add(nk)
             try:
-                price_dec = Decimal(str(item.get("price", 0)))
+                price_dec = Decimal(str(item.get("price") or 0))
             except InvalidOperation:
                 price_dec = Decimal("0.00")
             promo_raw = item.get("promotion_price")
@@ -1213,7 +1042,8 @@ async def _persist_ai_menu_in_db(
         if target is not None:
             if overwrite_existing:
                 target.name = p_draft.name
-                target.price = _quantize(p_draft.price)
+                if p_draft.price > 0:
+                    target.price = _quantize(p_draft.price)
                 if cat_obj is not None:
                     target.category_id = cat_obj.id
                 if p_draft.description:
@@ -1228,7 +1058,8 @@ async def _persist_ai_menu_in_db(
                     target.promotion_label = p_draft.promotion_label
                 if p_draft.promotion_price is not None:
                     target.promotion_price = _quantize(p_draft.promotion_price)
-                target.is_available = True
+                if target.price > 0:
+                    target.is_available = True
                 prods_updated += 1
             persisted_products.append(target)
         else:
@@ -1260,7 +1091,8 @@ async def _persist_ai_menu_in_db(
                     if p_draft.promotion_price is not None
                     else None
                 ),
-                is_available=True,
+                # Without a price the product stays hidden until the owner sets one.
+                is_available=p_draft.price > 0,
                 branch_availability={},
                 display_order=idx,
             )
@@ -1391,7 +1223,8 @@ async def import_menu_with_ai(
         detected_lang = rep_lang
         summary_fr = (
             f"Carte prête : {len(categories)} catégorie(s) et "
-            f"{len(products)} article(s) enrichis (descriptions, compositions et allergènes)."
+            f"{len(products)} article(s). Les prix, compositions et allergènes absents "
+            "du document sont à vérifier."
         )
 
     enriched_count = sum(1 for p in products if len(p.ai_enriched_fields) > 0)

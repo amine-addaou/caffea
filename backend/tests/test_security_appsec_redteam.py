@@ -139,10 +139,11 @@ def test_universal_menu_importer_word_excel_and_auto_enrichment() -> None:
     assert len(prods) == 2
     latte = next(p for p in prods if "Spanish Latte" in p.name)
     assert latte.price == Decimal("32.00")
-    assert len(latte.ingredients) >= 2
-    assert "lait" in latte.allergens
-    assert "ingredients" in latte.ai_enriched_fields
-    assert "description" in latte.ai_enriched_fields
+    # Nothing the document does not say is invented; it is flagged for the owner instead.
+    assert latte.ingredients == []
+    assert latte.allergens == []
+    assert latte.description is None
+    assert latte.needs_review_fields == ["ingredients", "allergens"]
 
     # Build minimal real .xlsx in memory
     xlsx_buf = io.BytesIO()

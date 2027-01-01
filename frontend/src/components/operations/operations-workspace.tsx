@@ -463,7 +463,7 @@ export function OperationsWorkspace() {
           perms.has("reservations.manage")
             ? fetchReservations(controller.signal)
             : Promise.resolve([]),
-          perms.has("orders.update")
+          perms.has("branches.manage")
             ? fetchPosConnectorStatus(controller.signal).catch(() => null)
             : Promise.resolve(null),
           perms.has("vision.manage")

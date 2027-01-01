@@ -1350,6 +1350,16 @@ async def receive_purchase_order_goods(
                         status_code=409,
                     )
                 reviewed_lines.add(po_line.id)
+            elif qty_now > po_line.quantity_ordered - po_line.quantity_received:
+                raise AppError(
+                    code="receipt_exceeds_order",
+                    title="Receipt Exceeds Order",
+                    detail=(
+                        f"'{po_line.item_name}': only "
+                        f"{po_line.quantity_ordered - po_line.quantity_received} left to receive."
+                    ),
+                    status_code=409,
+                )
             po_line.quantity_received = _q3(po_line.quantity_received + qty_now)
 
             if po_line.inventory_item_id is not None:

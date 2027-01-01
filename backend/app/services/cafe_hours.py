@@ -93,6 +93,36 @@ def normalize_opening_hours(raw: dict[str, Any] | None) -> dict[str, Any]:
     return result
 
 
+def is_open_at(
+    opening_hours: dict[str, Any] | None, timezone_name: str | None, moment: datetime
+) -> bool:
+    """Tell whether the cafe is open at a given moment, including late-night schedules."""
+    local = moment.astimezone(_safe_zone(timezone_name))
+    hours = normalize_opening_hours(opening_hours)
+    now_t = local.time()
+
+    def _bounds(weekday: int) -> tuple[time, time] | None:
+        entry = hours[DAY_KEYS[weekday % 7]]
+        if entry["closed"]:
+            return None
+        return (
+            _parse_hhmm(entry["open"]) or time(7, 0),
+            _parse_hhmm(entry["close"]) or time(23, 0),
+        )
+
+    today = _bounds(local.weekday())
+    if today is not None:
+        opens, closes = today
+        if opens < closes:
+            if opens <= now_t < closes:
+                return True
+        elif now_t >= opens:
+            return True
+    # Before closing time of a schedule that started yesterday (e.g. 18:00 -> 02:00).
+    yesterday = _bounds(local.weekday() - 1)
+    return yesterday is not None and yesterday[1] <= yesterday[0] and now_t < yesterday[1]
+
+
 def get_cafe_hours_status(
     opening_hours: dict[str, Any] | None,
     timezone_name: str | None = "Africa/Casablanca",

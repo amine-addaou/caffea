@@ -1022,6 +1022,7 @@ export interface AiMenuProductDraft {
   promotion_label?: string | null;
   promotion_price?: string | number | null;
   ai_enriched_fields: string[];
+  needs_review_fields?: string[];
   confidence?: number;
 }
 

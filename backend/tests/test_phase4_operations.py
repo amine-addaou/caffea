@@ -227,7 +227,11 @@ async def test_phase4_menu_csv_qr_ordering_tables_reservations_and_isolation(
         assert blocked_qr_order.status_code == 404
 
         # 6. Public reservation + Staff waitlist & table assignment
-        future_time = (datetime.now(UTC) + timedelta(hours=3)).isoformat()
+        future_time = (
+            (datetime.now(UTC) + timedelta(days=1))
+            .replace(hour=12, minute=0, second=0, microsecond=0)
+            .isoformat()
+        )
         pub_res = await customer.post(
             f"/api/v1/public/reservations/{slug_a}",
             json={

@@ -40,10 +40,7 @@ const ACCEPTED_MENU_TYPES =
 
 const ENRICHED_FIELD_LABELS_FR: Record<string, string> = {
   category_name: "catégorie",
-  price: "prix estimé",
   description: "description",
-  ingredients: "composition",
-  allergens: "allergènes",
   preparation_notes: "note bar/cuisine",
 };
 
@@ -53,6 +50,15 @@ function formatEnrichedTooltip(fields: string[]): string {
     .filter(Boolean);
   if (translated.length === 0) return "";
   return `Champs pré-remplis automatiquement : ${translated.join(", ")} (modifiables).`;
+}
+
+// What the document did not say. The owner fills it in; the AI never guesses it.
+function reviewLabels(item: AiMenuProductDraft): string[] {
+  return [
+    Number(item.price) > 0 ? "" : "prix",
+    item.ingredients.length > 0 ? "" : "composition",
+    item.allergens.length > 0 ? "" : "allergènes",
+  ].filter(Boolean);
 }
 
 export function AiMenuImporterCard({
@@ -181,7 +187,7 @@ export function AiMenuImporterCard({
       {
         name: "Nouvel article",
         category_name: defaultCat,
-        price: 25,
+        price: 0,
         currency,
         description: "",
         ingredients: [],
@@ -233,8 +239,8 @@ export function AiMenuImporterCard({
                 </h2>
               </div>
               <p className="text-sm text-muted-foreground">
-                Déposez une photo, un PDF, un fichier Word ou Excel — vos catégories, tarifs et
-                compositions sont prêts en quelques secondes.
+                Déposez une photo, un PDF, un fichier Word ou Excel — vos catégories et tarifs
+                sont prêts en quelques secondes, et ce qui manque est signalé.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -629,6 +635,12 @@ export function AiMenuImporterCard({
                       </div>
                     </div>
 
+                    {reviewLabels(item).length > 0 ? (
+                      <p className="mt-1 pl-9 pr-4 text-xs font-medium text-brass">
+                        À vérifier : {reviewLabels(item).join(", ")}
+                      </p>
+                    ) : null}
+
                     {/* Subtle inline preview of description when collapsed */}
                     {!isExpanded && item.description ? (
                       <p className="mt-1 pl-9 pr-4 truncate text-xs text-muted-foreground">
@@ -685,8 +697,8 @@ export function AiMenuImporterCard({
             {/* Clean Sticky Footer */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-6 py-4">
               <p className="text-xs text-muted-foreground">
-                Mise à jour instantanée sur votre carte digitale, vos QR codes de tables et votre
-                stock.
+                Les articles avec un prix seront visibles sur votre carte digitale. Ceux sans prix
+                restent masqués jusqu&apos;à ce que vous en indiquiez un.
               </p>
               <div className="flex items-center gap-2.5">
                 <Button

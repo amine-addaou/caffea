@@ -578,6 +578,21 @@ async def test_phase5_inventory_transfers_procurement_and_supplier_portal_isolat
         assert len(cafe_msgs) == 1
         assert cafe_msgs[0]["sender_type"] == "supplier"
 
+        # More than ordered is refused, in one line or split over two
+        for quantities in (["11.000"], ["6.000", "6.000"]):
+            too_much = await inv_mgr_client.post(
+                f"/api/v1/purchase-orders/{po_id}/receive",
+                json={
+                    "items": [
+                        {"purchase_order_item_id": po_item_id, "quantity_received_now": q}
+                        for q in quantities
+                    ]
+                },
+                headers={"X-CSRF-Token": csrf_mgr},
+            )
+            assert too_much.status_code == 409
+            assert too_much.json()["code"] == "receipt_exceeds_order"
+
         # 5. Goods receipt atomically credits Branch 1 inventory (3.5 + 10.0 = 13.5 kg!)
         receipt = await inv_mgr_client.post(
             f"/api/v1/purchase-orders/{po_id}/receive",
