@@ -1874,6 +1874,7 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
                                 db,
                                 organization_id=org_id,
                                 recipient_user_id=owner_user_id,
+                                branch_id=None,
                                 category="analytics",
                                 severity="info",
                                 channel="in_app",

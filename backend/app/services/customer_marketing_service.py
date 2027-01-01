@@ -661,7 +661,9 @@ async def get_rfm_insights(principal: AuthPrincipal) -> RfmInsightsResponse:
                 .group_by(OrderItem.product_id)
             )
         ).all()
-        sold_by_prod = {row[0]: int(row[1]) for row in sold_rows}
+        sold_by_prod: dict[uuid.UUID, int] = {
+            row[0]: int(row[1]) for row in sold_rows if row[0] is not None
+        }
 
         ranked_slow = sorted(prods, key=lambda p: sold_by_prod.get(p.id, 0))[:4]
         slow_suggestions = [

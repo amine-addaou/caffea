@@ -27,7 +27,7 @@ DAY_LABELS_FR: dict[str, str] = {
     "sun": "Dimanche",
 }
 
-DEFAULT_OPENING_HOURS: dict[str, dict[str, Any]] = {
+DEFAULT_OPENING_HOURS: dict[str, Any] = {
     day: {"open": "07:00", "close": "23:00", "closed": False} for day in DAY_KEYS
 }
 
@@ -68,9 +68,9 @@ def _safe_zone(timezone_name: str | None) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-def normalize_opening_hours(raw: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+def normalize_opening_hours(raw: dict[str, Any] | None) -> dict[str, Any]:
     """Return a clean 7-day opening hours dictionary."""
-    result: dict[str, dict[str, Any]] = {}
+    result: dict[str, Any] = {}
     src = raw if isinstance(raw, dict) else {}
     for day in DAY_KEYS:
         entry = src.get(day)
@@ -106,7 +106,8 @@ def get_cafe_hours_status(
     day_fr = DAY_LABELS_FR[today_key]
 
     hours = normalize_opening_hours(opening_hours)
-    entry = hours[today_key]
+    raw_entry = hours.get(today_key)
+    entry: dict[str, Any] = raw_entry if isinstance(raw_entry, dict) else {}
     if entry.get("closed"):
         return CafeHoursStatus(
             is_open=False,

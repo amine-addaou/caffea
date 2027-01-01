@@ -958,6 +958,15 @@ async def change_password(
     user_agent: str | None,
 ) -> dict[str, object]:
     """Verify current password, update Argon2id hash, and optionally revoke other sessions."""
+    try:
+        validate_password_strength(payload.new_password)
+    except ValueError as exc:
+        raise AppError(
+            code="weak_password",
+            title="Weak Password",
+            detail=str(exc),
+            status_code=422,
+        ) from exc
     now = datetime.now(UTC)
     async with db_session(user_id=user_id, organization_id=organization_id) as db:
         user = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
@@ -1022,7 +1031,7 @@ async def list_active_sessions(
                     Session.revoked_at.is_(None),
                     Session.expires_at > now,
                 )
-                .order_by(Session.last_seen_at.desc())
+                .order_by(Session.updated_at.desc())
                 .limit(20)
             )
         ).scalars().all()
@@ -1032,7 +1041,7 @@ async def list_active_sessions(
                 ip_address=s.ip_address,
                 user_agent=s.user_agent,
                 created_at=s.created_at,
-                last_seen_at=s.last_seen_at,
+                last_seen_at=s.updated_at,
                 is_current=(s.id == current_session_id),
             )
             for s in rows

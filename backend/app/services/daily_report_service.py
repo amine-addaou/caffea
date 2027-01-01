@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import html
+import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -179,7 +179,7 @@ async def build_daily_cafe_report(
         .scalars()
         .all()
     )
-    att_by_emp: dict[Any, AttendanceRecord] = {a.employee_profile_id: a for a in att_rows}
+    att_by_emp: dict[uuid.UUID, AttendanceRecord] = {a.employee_profile_id: a for a in att_rows}
     staff_on_time = 0
     staff_late = 0
     for sh in shifts:
@@ -588,7 +588,7 @@ async def send_daily_report_for_org(
     org: Organization,
     *,
     recipient_email: str,
-    actor_user_id: Any,
+    actor_user_id: uuid.UUID | None,
     settings: Settings,
     report_date: date | None = None,
     trigger_source: str = "manual",
