@@ -701,10 +701,17 @@
     "retrySucceeded": "The retry succeeded.",
     "retryFailed": "The retry failed.",
     "whatsappConsent": "I agree to receive CAFFÉA alerts on my account’s international phone number via WhatsApp.",
-    "whatsappTemplates": {
-      "daily_report": "Send the daily report notice via WhatsApp",
-      "critical_stock": "Send the critical stock alert via WhatsApp",
-      "purchase_approval": "Send the purchase approval request via WhatsApp"
+    "telegramConsent": "Receive CAFFÉA notifications in a private Telegram chat.",
+    "telegramLinked": "Telegram account linked.",
+    "telegramUnlink": "Unlink Telegram",
+    "telegramLink": "Link Telegram",
+    "telegramOpen": "Open Telegram and start the bot",
+    "telegramRefresh": "Check connection",
+    "telegramError": "Telegram connection unavailable. Try again later.",
+    "telegramTemplates": {
+      "daily_report": "Send the daily report notice via Telegram",
+      "critical_stock": "Send the critical stock alert via Telegram",
+      "purchase_approval": "Send the purchase approval request via Telegram"
     },
     "retryBlocked": {
       "outside_branch": "You cannot retry executions for this branch.",

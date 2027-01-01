@@ -701,10 +701,17 @@
     "retrySucceeded": "المحاولة نجحات.",
     "retryFailed": "المحاولة ما نجحاتش.",
     "whatsappConsent": "كنوافق نتوصل بتنبيهات CAFFÉA فواتساب على النمرة الدولية ديال الحساب ديالي.",
-    "whatsappTemplates": {
-      "daily_report": "صيفط الإشعار ديال التقرير اليومي فواتساب",
-      "critical_stock": "صيفط التنبيه ديال خصاص الستوك فواتساب",
-      "purchase_approval": "صيفط طلب الموافقة على الشرا فواتساب"
+    "telegramConsent": "توصل بتنبيهات CAFFÉA فمحادثة خاصة فتيليغرام.",
+    "telegramLinked": "حساب تيليغرام مربوط.",
+    "telegramUnlink": "حيد الربط مع تيليغرام",
+    "telegramLink": "ربط تيليغرام",
+    "telegramOpen": "حل تيليغرام وبدا مع البوت",
+    "telegramRefresh": "تأكد من الربط",
+    "telegramError": "الربط مع تيليغرام ما متاحش دابا. عاود جرّب من بعد.",
+    "telegramTemplates": {
+      "daily_report": "صيفط الإشعار ديال التقرير اليومي فتيليغرام",
+      "critical_stock": "صيفط التنبيه ديال خصاص الستوك فتيليغرام",
+      "purchase_approval": "صيفط طلب الموافقة على الشرا فتيليغرام"
     },
     "retryBlocked": {
       "outside_branch": "ما عندكش الصلاحية تعاود المحاولة فهاد الفرع.",

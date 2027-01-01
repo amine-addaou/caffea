@@ -701,10 +701,17 @@
     "retrySucceeded": "L’exécution relancée a réussi.",
     "retryFailed": "La relance a échoué.",
     "whatsappConsent": "J’accepte de recevoir les alertes CAFFÉA par WhatsApp sur le numéro international de mon compte.",
-    "whatsappTemplates": {
-      "daily_report": "Notifier le rapport quotidien par WhatsApp",
-      "critical_stock": "Envoyer l’alerte de stock critique par WhatsApp",
-      "purchase_approval": "Notifier la demande d’approbation d’achat par WhatsApp"
+    "telegramConsent": "Recevoir les notifications CAFFÉA dans un chat Telegram privé.",
+    "telegramLinked": "Compte Telegram associé.",
+    "telegramUnlink": "Dissocier Telegram",
+    "telegramLink": "Associer Telegram",
+    "telegramOpen": "Ouvrir Telegram et démarrer le bot",
+    "telegramRefresh": "Vérifier la connexion",
+    "telegramError": "Connexion Telegram indisponible. Réessaie plus tard.",
+    "telegramTemplates": {
+      "daily_report": "Notifier le rapport quotidien par Telegram",
+      "critical_stock": "Envoyer l’alerte de stock critique par Telegram",
+      "purchase_approval": "Notifier la demande d’approbation d’achat par Telegram"
     },
     "retryBlocked": {
       "outside_branch": "Vous n’avez pas accès à la relance pour ce site.",

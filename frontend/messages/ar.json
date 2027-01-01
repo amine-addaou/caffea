@@ -701,10 +701,17 @@
     "retrySucceeded": "نجحت إعادة المحاولة.",
     "retryFailed": "فشلت إعادة المحاولة.",
     "whatsappConsent": "أوافق على تلقي تنبيهات CAFFÉA عبر واتساب على رقم حسابي بالصيغة الدولية.",
-    "whatsappTemplates": {
-      "daily_report": "إرسال إشعار التقرير اليومي عبر واتساب",
-      "critical_stock": "إرسال تنبيه المخزون الحرج عبر واتساب",
-      "purchase_approval": "إرسال طلب الموافقة على الشراء عبر واتساب"
+    "telegramConsent": "استلم إشعارات CAFFÉA في محادثة تيليغرام خاصة.",
+    "telegramLinked": "تم ربط حساب تيليغرام.",
+    "telegramUnlink": "إلغاء ربط تيليغرام",
+    "telegramLink": "ربط تيليغرام",
+    "telegramOpen": "افتح تيليغرام وابدأ المحادثة مع البوت",
+    "telegramRefresh": "تحقّق من الربط",
+    "telegramError": "ربط تيليغرام غير متاح. حاول لاحقًا.",
+    "telegramTemplates": {
+      "daily_report": "إرسال إشعار التقرير اليومي عبر تيليغرام",
+      "critical_stock": "إرسال تنبيه المخزون الحرج عبر تيليغرام",
+      "purchase_approval": "إرسال طلب الموافقة على الشراء عبر تيليغرام"
     },
     "retryBlocked": {
       "outside_branch": "لا تملك صلاحية إعادة المحاولة في هذا الفرع.",

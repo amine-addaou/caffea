@@ -16,6 +16,7 @@ from app.api.v1.inventory import router as inventory_router
 from app.api.v1.operations import router as operations_router
 from app.api.v1.organizations import router as organizations_router
 from app.api.v1.pos import router as pos_router
+from app.api.v1.telegram import router as telegram_router
 from app.api.v1.vision import router as vision_router
 from app.api.v1.whatsapp import router as whatsapp_router
 from app.api.v1.workforce_equipment import router as workforce_equipment_router
@@ -36,3 +37,4 @@ api_v1_router.include_router(customers_router)
 api_v1_router.include_router(vision_router)
 api_v1_router.include_router(billing_router)
 api_v1_router.include_router(whatsapp_router)
+api_v1_router.include_router(telegram_router)

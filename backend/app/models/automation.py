@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -169,6 +170,13 @@ class NotificationPreference(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, Timest
     )
     opted_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     whatsapp_opt_in_phone: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    telegram_link_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    telegram_link_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def telegram_linked(self) -> bool:
+        return self.telegram_chat_id is not None
 
     @property
     def whatsapp_opted_in(self) -> bool:
