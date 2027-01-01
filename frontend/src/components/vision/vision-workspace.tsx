@@ -5,16 +5,13 @@ import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
   ArrowLeft,
-  CalendarClock,
+  ArrowUpRight,
   Camera,
   CheckCircle2,
-  Clock,
   Coffee,
   Download,
-  Eye,
   KeyRound,
-  MessageCircle,
-  Package,
+  LayoutGrid,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -27,14 +24,12 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  UserCheck,
   Users,
+  UtensilsCrossed,
   Video,
   Wand2,
 } from "lucide-react";
-import {
-  CafeFloorplanMap,
-  type FloorplanTableNode,
-} from "@/components/operations/cafe-floorplan-map";
 import {
   buildZeroDockerBridgeLauncher,
   CameraQrConnectModal,
@@ -44,7 +39,6 @@ import {
   DEFAULT_STREET_PRIVACY_MASK,
   EdgeConfigExportButton,
   EdgeHeartbeatBadge,
-  TableQrPrintModal,
   VisionTrafficChart,
 } from "@/components/vision/vision-edge-tools";
 import { Link } from "@/i18n/navigation";
@@ -68,10 +62,8 @@ import {
   createVisionBridgePairing,
   decideVisionReview,
   deleteVisionCamera,
-  dispatchVisionDelayAlert,
   fetchAuthMe,
   fetchBranches,
-  fetchTables,
   fetchVisionBridges,
   fetchVisionCameras,
   fetchVisionEvents,
@@ -79,11 +71,9 @@ import {
   fetchVisionOverview,
   fetchVisionReviews,
   generateAiCafeFloorplan,
-  reconcileVisionAiCalibration,
   registerVisionCamera,
   revokeVisionBridge,
   rotateCameraEdgeToken,
-  updateTableStatus,
   updateVisionCamera,
   type AuthMeResponse,
   type BranchData,
@@ -91,14 +81,12 @@ import {
   type CameraAiCalibrateData,
   type CameraAiFloorplanData,
   type CameraDeviceData,
-  type TableData,
   type VisionAlertReviewData,
   type VisionEventData,
   type VisionLiveOperationsData,
   type VisionOverviewData,
 } from "@/lib/api";
 
-type VisionTab = "cameras" | "tables" | "counter" | "stock" | "staff" | "traffic" | "reviews";
 type VisionModuleKey =
   | "people_counting"
   | "occupancy_intelligence"
@@ -174,13 +162,6 @@ const CAMERA_BRAND_PRESETS: ReadonlyArray<{
   },
 ];
 
-const MODULE_LABELS_FR: Record<string, string> = {
-  people_counting: "Comptage clients",
-  occupancy_intelligence: "Occupation tables",
-  counter_eye: "Attente comptoir",
-  smart_till_check: "Contrôle caisse",
-};
-
 const ROLE_LABELS_FR: Record<string, string> = {
   entrance: "Entrée",
   dining_room: "Salle & tables",
@@ -194,7 +175,6 @@ const ROLE_LABELS_FR: Record<string, string> = {
 export function VisionWorkspace() {
   const t = useTranslations("vision");
 
-  const [tab, setTab] = React.useState<VisionTab>("cameras");
   const [authMe, setAuthMe] = React.useState<AuthMeResponse | null>(null);
   const [branches, setBranches] = React.useState<BranchData[]>([]);
   const [overview, setOverview] = React.useState<VisionOverviewData | null>(null);
@@ -211,11 +191,6 @@ export function VisionWorkspace() {
     cameraName: string;
     token: string;
   } | null>(null);
-  const [tableQrModal, setTableQrModal] = React.useState<{
-    tableNumber: string;
-    zone: string;
-    menuPath: string;
-  } | null>(null);
   const [calibratingCamId, setCalibratingCamId] = React.useState<string | null>(null);
   const [calibrationByCam, setCalibrationByCam] = React.useState<
     Record<string, CameraAiCalibrateData>
@@ -224,9 +199,6 @@ export function VisionWorkspace() {
     Record<string, CameraAiFloorplanData>
   >({});
   const [floorplanCamId, setFloorplanCamId] = React.useState<string | null>(null);
-  const [tablesMeta, setTablesMeta] = React.useState<TableData[]>([]);
-  const [alertingKey, setAlertingKey] = React.useState<string | null>(null);
-  const [reconcilingAi, setReconcilingAi] = React.useState(false);
   const [issuedToken, setIssuedToken] = React.useState<{
     cameraName: string;
     token: string;
@@ -349,7 +321,7 @@ export function VisionWorkspace() {
           setLoading(false);
           return;
         }
-        const [branchList, ov, opsData, camList, bridgeList, evList, revList, tblList] =
+        const [branchList, ov, opsData, camList, bridgeList, evList, revList] =
           await Promise.all([
             fetchBranches(controller.signal),
             fetchVisionOverview(undefined, controller.signal, statsSince),
@@ -358,9 +330,6 @@ export function VisionWorkspace() {
             fetchVisionBridges(controller.signal).catch(() => [] as BridgePairingData[]),
             fetchVisionEvents({ limit: 80, since: statsSince }, controller.signal),
             fetchVisionReviews(controller.signal),
-            me.permissions.includes("tables.manage")
-              ? fetchTables(controller.signal).catch(() => [] as TableData[])
-              : Promise.resolve([] as TableData[]),
           ]);
         if (!active) return;
         setBranches(branchList);
@@ -370,7 +339,6 @@ export function VisionWorkspace() {
         setBridges(bridgeList);
         setEvents(evList);
         setReviews(revList);
-        setTablesMeta(tblList);
         if (camList.length === 0) {
           setShowAddForm(true);
         }
@@ -619,44 +587,6 @@ export function VisionWorkspace() {
     }
   };
 
-  const handleNotifyDelay = async (params: {
-    key: string;
-    tableNumber?: string | null;
-    orderNumber?: string | null;
-    waitMinutes: number;
-    serverName?: string | null;
-    serverPhone?: string | null;
-    customNote?: string | null;
-  }) => {
-    setError(null);
-    setNotice(null);
-    setAlertingKey(params.key);
-    try {
-      const res = await dispatchVisionDelayAlert({
-        table_number: params.tableNumber ?? undefined,
-        order_number: params.orderNumber ?? undefined,
-        wait_minutes: params.waitMinutes,
-        server_name: params.serverName ?? undefined,
-        server_phone: params.serverPhone ?? undefined,
-        custom_note: params.customNote ?? undefined,
-      });
-      setNotice(
-        res.whatsapp_url
-          ? `Alerte enregistrée pour le gérant et prête à envoyer sur WhatsApp à ${params.serverName ?? "l'équipe"} !`
-          : `Alerte retard enregistrée dans votre centre de notifications (${res.alert_message_fr}).`
-      );
-      if (res.whatsapp_url && typeof window !== "undefined") {
-        window.open(res.whatsapp_url, "_blank", "noopener,noreferrer");
-      }
-    } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.detail : "Impossible d'envoyer l'alerte de retard."
-      );
-    } finally {
-      setAlertingKey(null);
-    }
-  };
-
   const handleDeleteCamera = async (camera: CameraDeviceData) => {
     const ok = window.confirm(
       `Supprimer la caméra « ${camera.name} » ? Sa clé d'accès sera immédiatement révoquée.`
@@ -690,42 +620,21 @@ export function VisionWorkspace() {
     }
   };
 
-  const handleReconcileAi = async () => {
-    setError(null);
-    setNotice(null);
-    setReconcilingAi(true);
-    try {
-      const res = await reconcileVisionAiCalibration();
-      setNotice(
-        `Auto-calibration IA Caméra terminée (facteur x${res.calibration_factor}, précision ${res.camera_vs_pos_accuracy_pct} %).`
-      );
-      refresh();
-    } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.detail
-          : "Impossible de recalibrer l'IA Caméra avec le POS."
-      );
-    } finally {
-      setReconcilingAi(false);
-    }
-  };
-
   const handleSubmitReview = async (reviewId: string) => {
     setError(null);
     setNotice(null);
     const notes = (reviewNotes[reviewId] ?? "").trim();
     const statusChoice = reviewDecisions[reviewId] ?? "verified_benign";
     if (notes.length < 5) {
-      setError("Please enter at least 5 characters explaining your human verification.");
+      setError("Veuillez saisir au moins 5 caractères pour enregistrer votre vérification.");
       return;
     }
     try {
       await decideVisionReview(reviewId, { status: statusChoice, reviewer_notes: notes });
-      setNotice("Human review decision saved to audit trail.");
+      setNotice("Vérification enregistrée dans le journal d'audit.");
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to save human review.");
+      setError(err instanceof ApiClientError ? err.detail : "Échec de l'enregistrement.");
     }
   };
 
@@ -733,7 +642,18 @@ export function VisionWorkspace() {
   const trafficEvents = events.filter(
     (e) => e.event_type === "people_count" || e.event_type === "occupancy_snapshot"
   );
-  const counterEvents = events.filter((e) => e.event_type === "counter_eye");
+  const pendingReviews = reviews.filter((r) => r.status === "pending_human_review");
+
+  const fusion = liveOps?.live_camera_fusion;
+  const capacityMax = Math.max(1, overview?.latest_occupancy_capacity ?? 24);
+  const guestsInRoom = fusion?.clients_in_room_now ?? overview?.latest_occupancy_count ?? 0;
+  const occupancyPct = Math.min(100, Math.round((guestsInRoom / capacityMax) * 100));
+  const counterQueueNow = fusion?.clients_at_counter_now ?? 0;
+  const avgWaitSec = overview?.avg_counter_wait_seconds_24h ?? 0;
+  const totalAttentionCount =
+    (overview?.pending_human_reviews ?? 0) +
+    (liveOps?.low_stock_count ?? 0) +
+    (liveOps?.delayed_orders_count ?? 0);
 
   return (
     <WorkspaceBackdrop>
@@ -831,10 +751,7 @@ export function VisionWorkspace() {
                 variant="gold"
                 type="button"
                 className="btn-sheen"
-                onClick={() => {
-                  setTab("cameras");
-                  setShowAddForm((v) => !v);
-                }}
+                onClick={() => setShowAddForm((v) => !v)}
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>{showAddForm ? t("closeAdd") : t("addCamera")}</span>
@@ -922,151 +839,336 @@ export function VisionWorkspace() {
           </Card>
         ) : (
           <>
-            {/* KPI Summary Row */}
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="animate-hero-enter transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
-                <CardHeader className="pb-1">
-                  <CardDescription className="text-xs uppercase">
-                    {t("kpiActiveCameras")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-baseline justify-between">
-                  <span className="font-mono text-2xl font-semibold">
-                    {overview?.active_cameras ?? 0} / {overview?.total_cameras ?? 0}
-                  </span>
-                  <Badge variant="sage">{overview?.cndp_acknowledged_cameras ?? 0} CNDP OK</Badge>
-                </CardContent>
-              </Card>
+            {/* Unified Pro Real-Time Café Cockpit — Clear, Human-Friendly, Zero Tech Jargon */}
+            <section className="rounded-3xl border border-brass/35 bg-card/90 p-5 sm:p-6 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full ${
+                        (fusion?.cameras_online_now ?? 0) > 0
+                          ? "bg-emerald-400 animate-pulse"
+                          : "bg-brass"
+                      }`}
+                    />
+                    <h2 className="font-editorial text-xl font-semibold text-foreground">
+                      Activité du café en direct
+                    </h2>
+                    <Badge
+                      variant={(fusion?.cameras_online_now ?? 0) > 0 ? "sage" : "outline"}
+                    >
+                      {(fusion?.cameras_online_now ?? 0) > 0
+                        ? `${fusion?.cameras_online_now} caméra connectée`
+                        : "En attente du direct"}
+                      {fusion?.last_detection_at
+                        ? ` · ${new Date(fusion.last_detection_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : ""}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Synthèse en temps réel synchronisée automatiquement avec vos tables, commandes,
+                    stocks et votre équipe.
+                  </p>
+                </div>
 
-              <Card className="animate-hero-enter-delay-1 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
-                <CardHeader className="pb-1">
-                  <CardDescription className="text-xs uppercase">
-                    {t("kpiClients24h")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-baseline justify-between">
-                  <span className="font-mono text-2xl font-semibold">
-                    +{overview?.people_in_24h ?? 0} / -{overview?.people_out_24h ?? 0}
-                  </span>
-                  <Badge variant="outline">{t("anonymous")}</Badge>
-                </CardContent>
-              </Card>
-
-              <Card className="animate-hero-enter-delay-2 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
-                <CardHeader className="pb-1">
-                  <CardDescription className="text-xs uppercase">
-                    {t("kpiOccupancy")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-baseline justify-between">
-                  <span className="font-mono text-2xl font-semibold">
-                    {overview?.latest_occupancy_count !== null &&
-                    overview?.latest_occupancy_count !== undefined
-                      ? `${overview.latest_occupancy_count}/${overview.latest_occupancy_capacity ?? "?"}`
-                      : "—"}
-                  </span>
-                  <Badge variant="brass">
-                    {overview?.avg_counter_wait_seconds_24h !== null &&
-                    overview?.avg_counter_wait_seconds_24h !== undefined
-                      ? `${overview.avg_counter_wait_seconds_24h}s`
-                      : t("waiting")}
-                  </Badge>
-                </CardContent>
-              </Card>
-
-              <Card className="animate-hero-enter-delay-3 transition-all duration-300 hover:-translate-y-1 hover:border-brass/60">
-                <CardHeader className="pb-1">
-                  <CardDescription className="text-xs uppercase">
-                    {t("kpiTillReviews")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-baseline justify-between">
-                  <span className="font-mono text-2xl font-semibold">
-                    {overview?.pending_human_reviews ?? 0}
-                  </span>
-                  <Badge
-                    variant={(overview?.pending_human_reviews ?? 0) > 0 ? "terracotta" : "sage"}
+                {/* Direct Jump Links to Dedicated Modules (Replaces Cluttered Tabs) */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Link
+                    href="/operations"
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
                   >
-                    {t("humanReview")}
-                  </Badge>
-                </CardContent>
-              </Card>
+                    <span>Tables &amp; Commandes</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href="/inventory"
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                  >
+                    <span>Stock</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href="/workforce"
+                    className={buttonVariants({ variant: "secondary", size: "sm" })}
+                  >
+                    <span>Équipe</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+
+              {/* 6 Crystal-Clear Human-Readable Live Metric Cards */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {/* 1. Clients en salle */}
+                <div className="rounded-2xl border border-border/80 bg-background/85 p-4 space-y-3 transition-all hover:border-brass/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sage/15 text-sage">
+                        <Users className="h-4.5 w-4.5" aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">
+                        Clients en salle
+                      </span>
+                    </div>
+                    <Badge
+                      variant={
+                        occupancyPct >= 80
+                          ? "terracotta"
+                          : occupancyPct >= 40
+                            ? "brass"
+                            : "sage"
+                      }
+                    >
+                      {occupancyPct >= 80
+                        ? "Salle pleine"
+                        : occupancyPct >= 40
+                          ? "Affluence modérée"
+                          : "Salle calme"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-bold text-foreground">
+                      {guestsInRoom}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      client{guestsInRoom > 1 ? "s" : ""} présent{guestsInRoom > 1 ? "s" : ""} sur{" "}
+                      {capacityMax} places
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-sage transition-all duration-500"
+                      style={{ width: `${occupancyPct}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {overview?.people_in_24h ?? 0} entrée
+                    {(overview?.people_in_24h ?? 0) > 1 ? "s" : ""} enregistrée
+                    {(overview?.people_in_24h ?? 0) > 1 ? "s" : ""} aujourd&apos;hui
+                  </p>
+                </div>
+
+                {/* 2. File au comptoir */}
+                <div className="rounded-2xl border border-border/80 bg-background/85 p-4 space-y-3 transition-all hover:border-brass/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brass/15 text-primary">
+                        <Coffee className="h-4.5 w-4.5" aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">
+                        File au comptoir
+                      </span>
+                    </div>
+                    <Badge
+                      variant={
+                        counterQueueNow >= 5
+                          ? "terracotta"
+                          : counterQueueNow >= 2
+                            ? "brass"
+                            : "sage"
+                      }
+                    >
+                      {counterQueueNow >= 5
+                        ? "Forte attente"
+                        : counterQueueNow >= 2
+                          ? "File modérée"
+                          : "Fluide"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-bold text-foreground">
+                      {counterQueueNow}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      personne{counterQueueNow > 1 ? "s" : ""} devant le comptoir
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground pt-1">
+                    {avgWaitSec > 0
+                      ? `Temps d'attente moyen estimé : ${avgWaitSec < 60 ? `${avgWaitSec} sec` : `${Math.round(avgWaitSec / 60)} min`}`
+                      : "Aucune attente au comptoir en ce moment"}
+                  </p>
+                </div>
+
+                {/* 3. État des tables en direct */}
+                <div className="rounded-2xl border border-border/80 bg-background/85 p-4 space-y-3 transition-all hover:border-brass/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brass/15 text-primary">
+                        <LayoutGrid className="h-4.5 w-4.5" aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">
+                        État des tables
+                      </span>
+                    </div>
+                    {(fusion?.tables_waiting_service_now ?? 0) > 0 ? (
+                      <Badge variant="terracotta">
+                        {fusion?.tables_waiting_service_now} à servir
+                      </Badge>
+                    ) : (
+                      <Badge variant="sage">Service fluide</Badge>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-0.5 text-center">
+                    <div className="rounded-xl bg-muted/45 px-2 py-2">
+                      <p className="font-mono text-lg font-bold text-foreground">
+                        {fusion?.tables_occupied_vision_now ?? liveOps?.tables_occupied ?? 0}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">Occupées</p>
+                    </div>
+                    <div className="rounded-xl bg-muted/45 px-2 py-2">
+                      <p
+                        className={`font-mono text-lg font-bold ${
+                          (fusion?.tables_waiting_service_now ?? 0) > 0
+                            ? "text-terracotta"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {fusion?.tables_waiting_service_now ?? 0}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">À servir</p>
+                    </div>
+                    <div className="rounded-xl bg-muted/45 px-2 py-2">
+                      <p
+                        className={`font-mono text-lg font-bold ${
+                          (fusion?.tables_needing_cleanup_now ?? 0) > 0
+                            ? "text-primary"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {fusion?.tables_needing_cleanup_now ?? 0}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">À débarrasser</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {liveOps?.tables_available ?? 0} table
+                    {(liveOps?.tables_available ?? 0) > 1 ? "s" : ""} libre
+                    {(liveOps?.tables_available ?? 0) > 1 ? "s" : ""} sur le plan du café
+                  </p>
+                </div>
+
+                {/* 4. Commandes & Boissons */}
+                <div className="rounded-2xl border border-border/80 bg-background/85 p-4 space-y-3 transition-all hover:border-brass/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brass/15 text-primary">
+                        <UtensilsCrossed className="h-4.5 w-4.5" aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">
+                        Commandes &amp; Boissons
+                      </span>
+                    </div>
+                    {(fusion?.drinks_on_counter_now ?? 0) > 0 ? (
+                      <Badge variant="brass">
+                        {fusion?.drinks_on_counter_now} prête
+                        {(fusion?.drinks_on_counter_now ?? 0) > 1 ? "s" : ""}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">En suivi</Badge>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                    <div className="rounded-xl bg-muted/45 px-3 py-2">
+                      <p className="font-mono text-xl font-bold text-primary">
+                        {fusion?.drinks_on_counter_now ?? 0}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">Prêtes au comptoir</p>
+                    </div>
+                    <div className="rounded-xl bg-muted/45 px-3 py-2">
+                      <p className="font-mono text-xl font-bold text-foreground">
+                        {fusion?.drinks_in_room_now ?? 0}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">Servies en salle</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {Math.max(
+                      liveOps?.orders_served_today ?? 0,
+                      fusion?.vision_drinks_estimated_today ?? 0
+                    )}{" "}
+                    boisson(s) / commande(s) suivies aujourd&apos;hui
+                  </p>
+                </div>
+
+                {/* 5. Équipe au poste */}
+                <div className="rounded-2xl border border-border/80 bg-background/85 p-4 space-y-3 transition-all hover:border-brass/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+                        <UserCheck className="h-4.5 w-4.5" aria-hidden="true" />
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">
+                        Équipe au poste
+                      </span>
+                    </div>
+                    <Badge variant={(liveOps?.staff_late_count ?? 0) > 0 ? "terracotta" : "sage"}>
+                      {(liveOps?.staff_late_count ?? 0) > 0
+                        ? `${liveOps?.staff_late_count} retard`
+                        : "À l'heure"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-bold text-foreground">
+                      {fusion?.staff_at_counter_now ?? 0}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      membre{(fusion?.staff_at_counter_now ?? 0) > 1 ? "s" : ""} présent
+                      {(fusion?.staff_at_counter_now ?? 0) > 1 ? "s" : ""} au comptoir
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground pt-1">
+                    {liveOps?.staff_on_time_count ?? 0} serveur(s) pointé(s) à l&apos;heure
+                    aujourd&apos;hui
+                  </p>
+                </div>
+
+                {/* 6. Alertes, Stock & Caisse */}
+                <div className="rounded-2xl border border-border/80 bg-background/85 p-4 space-y-3 transition-all hover:border-brass/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${
+                          totalAttentionCount > 0
+                            ? "bg-terracotta/15 text-terracotta"
+                            : "bg-sage/15 text-sage"
+                        }`}
+                      >
+                        {totalAttentionCount > 0 ? (
+                          <AlertTriangle className="h-4.5 w-4.5" aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">
+                        Alertes &amp; Caisse
+                      </span>
+                    </div>
+                    <Badge variant={totalAttentionCount > 0 ? "terracotta" : "sage"}>
+                      {totalAttentionCount > 0 ? "À vérifier" : "Tout est fluide"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-bold text-foreground">
+                      {totalAttentionCount}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      point{totalAttentionCount > 1 ? "s" : ""} d&apos;attention en cours
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground pt-1">
+                    {overview?.pending_human_reviews ?? 0} contrôle caisse ·{" "}
+                    {liveOps?.low_stock_count ?? 0} stock bas ·{" "}
+                    {liveOps?.delayed_orders_count ?? 0} commande en retard
+                  </p>
+                </div>
+              </div>
             </section>
 
-            {/* Real-Time Multi-Entity Camera AI Live Fusion Strip */}
-            {liveOps?.live_camera_fusion ? (
-              <section className="rounded-2xl border border-brass/35 bg-card/90 p-4 shadow-xs space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <p className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                      Détection Caméra IA en Direct (Longue Portée · Clients · Équipe · Tables ·
-                      Commandes · Stock)
-                    </p>
-                  </div>
-                  <Badge variant={liveOps.live_camera_fusion.cameras_online_now > 0 ? "sage" : "outline"}>
-                    {liveOps.live_camera_fusion.cameras_online_now > 0
-                      ? `${liveOps.live_camera_fusion.cameras_online_now} caméra(s) en ligne`
-                      : "En attente du signal caméra"}
-                    {liveOps.live_camera_fusion.last_detection_at
-                      ? ` · ${new Date(liveOps.live_camera_fusion.last_detection_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
-                      : ""}
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
-                    <p className="text-[10px] uppercase text-muted-foreground">Clients salle</p>
-                    <p className="font-mono text-lg font-semibold text-sage">
-                      {liveOps.live_camera_fusion.clients_in_room_now}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
-                    <p className="text-[10px] uppercase text-muted-foreground">Clients comptoir</p>
-                    <p className="font-mono text-lg font-semibold text-primary">
-                      {liveOps.live_camera_fusion.clients_at_counter_now}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
-                    <p className="text-[10px] uppercase text-muted-foreground">Personnel au poste</p>
-                    <p className="font-mono text-lg font-semibold text-sky-400">
-                      {liveOps.live_camera_fusion.staff_at_counter_now}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
-                    <p className="text-[10px] uppercase text-muted-foreground">
-                      Commandes / Boissons
-                    </p>
-                    <p className="font-mono text-lg font-semibold text-foreground">
-                      {liveOps.live_camera_fusion.drinks_on_counter_now} compt. ·{" "}
-                      {liveOps.live_camera_fusion.drinks_in_room_now} salle
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
-                    <p className="text-[10px] uppercase text-muted-foreground">
-                      Tables IA (Attente / Nett.)
-                    </p>
-                    <p className="font-mono text-lg font-semibold text-foreground">
-                      {liveOps.live_camera_fusion.tables_occupied_vision_now} occ. ·{" "}
-                      <span className="text-terracotta">
-                        {liveOps.live_camera_fusion.tables_waiting_service_now}
-                      </span>{" "}
-                      / {liveOps.live_camera_fusion.tables_needing_cleanup_now}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-background/85 px-3 py-2">
-                    <p className="text-[10px] uppercase text-muted-foreground">
-                      Stock repéré / Boissons (j)
-                    </p>
-                    <p className="font-mono text-lg font-semibold text-foreground">
-                      {liveOps.live_camera_fusion.stock_containers_visible_now} ·{" "}
-                      {liveOps.live_camera_fusion.vision_drinks_estimated_today}
-                    </p>
-                  </div>
-                </div>
-              </section>
-            ) : null}
-
-            {/* Live Cross-System Operational Alerts (Tables, POS Delays, Reservations, Staff) */}
+            {/* Live Cross-System Operational Alerts (Only shown when alerts exist) */}
             {liveOps && liveOps.operational_alerts.length > 0 ? (
               <section className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {liveOps.operational_alerts.slice(0, 4).map((al, idx) => (
@@ -1087,52 +1189,7 @@ export function VisionWorkspace() {
               </section>
             ) : null}
 
-            {/* Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-border pb-3">
-              {(
-                [
-                  { id: "cameras", label: t("tabCameras"), icon: Camera },
-                  {
-                    id: "tables",
-                    label: `${t("tabTables")} (${liveOps?.tables_total ?? 0})`,
-                    icon: CalendarClock,
-                  },
-                  {
-                    id: "counter",
-                    label: `${t("tabCounter")} (${liveOps?.active_counter_orders_count ?? 0})`,
-                    icon: Coffee,
-                  },
-                  {
-                    id: "stock",
-                    label: `${t("tabStock")} (${liveOps?.stock_consumption_live.length ?? 0})`,
-                    icon: Package,
-                  },
-                  {
-                    id: "staff",
-                    label: `${t("tabStaff")} (${liveOps?.staff_punctuality_live.length ?? 0})`,
-                    icon: Clock,
-                  },
-                  { id: "traffic", label: t("tabTraffic"), icon: Users },
-                  { id: "reviews", label: t("tabReviews"), icon: Eye },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Button
-                    key={item.id}
-                    size="sm"
-                    variant={tab === item.id ? "primary" : "secondary"}
-                    onClick={() => setTab(item.id)}
-                  >
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </Button>
-                );
-              })}
-            </div>
-
-            {tab === "cameras" ? (
-              <section className="space-y-6">
+            <section className="space-y-6">
                 {showAddForm ? (
                 <Card>
                   <CardHeader>
@@ -1534,22 +1591,19 @@ export function VisionWorkspace() {
                 </Card>
                 ) : null}
 
-                {/* Stacked Full-Width Camera List: Active Cameras First, One Below Another */}
+                {/* Stacked Full-Width Camera List — Clean, Essential Controls Only */}
                 <Card>
                   <CardHeader>
                     <CardTitle>
-                      Caméras du café ({cameras.filter((c) => c.status === "active").length} active
-                      {cameras.filter((c) => c.status === "active").length > 1 ? "s" : ""} ·{" "}
-                      {cameras.length} au total)
+                      Caméras en direct ({cameras.filter((c) => c.status === "active").length}{" "}
+                      active{cameras.filter((c) => c.status === "active").length > 1 ? "s" : ""})
                     </CardTitle>
-                    <CardDescription>
-                      Les caméras actives apparaissent en premier, organisées une au-dessous de l&apos;autre avec leur affichage vidéo en direct.
-                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
                     {cameras.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                        Aucune caméra ajoutée. Votre café fonctionne à 100 % sans matériel vidéo.
+                        Aucune caméra connectée. Cliquez sur « Ajouter une caméra » pour relier un
+                        téléphone, une tablette ou une caméra de surveillance.
                       </p>
                     ) : (
                       [...cameras]
@@ -1560,933 +1614,229 @@ export function VisionWorkspace() {
                               ? 1
                               : 0
                         )
-                        .map((cam) => (
-                        <div
-                          key={cam.id}
-                          className={`space-y-4 rounded-2xl border p-5 transition-all hover:shadow-md ${
-                            cam.status === "active"
-                              ? "border-sage/50 bg-background/95 shadow-xs"
-                              : "border-border bg-background/80"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-foreground">{cam.name}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {cam.location_label} · {ROLE_LABELS_FR[cam.camera_role] ?? cam.camera_role} · Conservation :{" "}
-                                {cam.retention_days} j
-                              </p>
-                              {cam.rtsp_host_masked ? (
-                                <p className="font-mono text-[11px] text-muted-foreground">
-                                  {cam.rtsp_host_masked}
-                                </p>
-                              ) : null}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge variant={cam.status === "active" ? "sage" : "brass"}>
-                                {cam.status === "active" ? "Active" : "Prête à activer"}
-                              </Badge>
-                              <EdgeHeartbeatBadge
-                                lastHeartbeatAt={cam.last_heartbeat_at}
-                                softwareVersion={cam.edge_software_version}
+                        .map((cam) => {
+                          const isQrDevice = !cam.rtsp_host_masked;
+                          return (
+                            <div
+                              key={cam.id}
+                              className={`space-y-4 rounded-2xl border p-5 transition-all ${
+                                cam.status === "active"
+                                  ? "border-brass/40 bg-background/95 shadow-xs"
+                                  : "border-border bg-background/80"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-3">
+                                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brass/15 text-primary">
+                                    {isQrDevice ? (
+                                      <Smartphone className="h-5 w-5" aria-hidden="true" />
+                                    ) : (
+                                      <Video className="h-5 w-5" aria-hidden="true" />
+                                    )}
+                                  </span>
+                                  <div>
+                                    <p className="text-base font-semibold text-foreground">
+                                      {cam.name}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {cam.location_label}
+                                      {isQrDevice
+                                        ? " · Téléphone / Tablette QR"
+                                        : ` · ${ROLE_LABELS_FR[cam.camera_role] ?? cam.camera_role}`}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <EdgeHeartbeatBadge lastHeartbeatAt={cam.last_heartbeat_at} />
+                                  {cam.status !== "active" ? (
+                                    <Badge variant="brass">En pause</Badge>
+                                  ) : null}
+                                </div>
+                              </div>
+
+                              <CameraZoneBlueprintSvg
+                                camera={cam}
+                                onTelemetrySent={refresh}
+                                onOpenQr={
+                                  isQrDevice ? () => void handleOpenPhoneQr(cam) : undefined
+                                }
                               />
-                              <Badge variant="outline">Sans visage</Badge>
-                            </div>
-                          </div>
 
-                          <CameraZoneBlueprintSvg camera={cam} onTelemetrySent={refresh} />
+                              {calibrationByCam[cam.id] ? (
+                                <div className="rounded-xl border border-sage/45 bg-sage/10 p-3 text-xs space-y-1">
+                                  <p className="font-semibold text-sage">
+                                    Zone détectée :{" "}
+                                    {ROLE_LABELS_FR[calibrationByCam[cam.id]!.detected_role] ??
+                                      calibrationByCam[cam.id]!.detected_role}
+                                  </p>
+                                  <p className="text-foreground">
+                                    {calibrationByCam[cam.id]!.scene_summary_fr}
+                                  </p>
+                                </div>
+                              ) : null}
 
-                          <div className="flex flex-wrap gap-1.5">
-                            {cam.enabled_modules.map((m) => (
-                              <Badge key={m} variant="default">
-                                {MODULE_LABELS_FR[m] ?? m}
-                              </Badge>
-                            ))}
-                          </div>
+                              {floorplanByCam[cam.id] ? (
+                                <div className="rounded-xl border border-brass/45 bg-brass/10 p-3 text-xs space-y-1">
+                                  <p className="font-semibold text-foreground">
+                                    Plan 2D mis à jour :{" "}
+                                    {floorplanByCam[cam.id]!.detected_tables.length} tables
+                                    détectées ({floorplanByCam[cam.id]!.tables_created} créées ·{" "}
+                                    {floorplanByCam[cam.id]!.qr_codes_created} QR générés)
+                                  </p>
+                                  <p className="text-muted-foreground">
+                                    {floorplanByCam[cam.id]!.layout_summary_fr}
+                                  </p>
+                                </div>
+                              ) : null}
 
-                          {calibrationByCam[cam.id] ? (
-                            <div className="rounded-xl border border-sage/45 bg-sage/10 p-3 text-xs space-y-1">
-                              <p className="font-semibold text-sage">
-                                Assistant Calibration IA · Rôle détecté :{" "}
-                                {ROLE_LABELS_FR[calibrationByCam[cam.id]!.detected_role] ??
-                                  calibrationByCam[cam.id]!.detected_role}
-                              </p>
-                              <p className="text-foreground">
-                                {calibrationByCam[cam.id]!.scene_summary_fr}
-                              </p>
-                            </div>
-                          ) : null}
+                              {!cam.cndp_review_acknowledged || !cam.public_signage_confirmed ? (
+                                <div className="space-y-2 rounded-lg border border-brass/35 bg-brass/5 p-3">
+                                  <p className="text-xs font-medium text-foreground">
+                                    Étape obligatoire (Loi 09-08 / CNDP) : confirmez l&apos;affichage
+                                    d&apos;information en salle avant d&apos;activer la caméra.
+                                  </p>
+                                  <div className="flex flex-wrap items-end gap-2">
+                                    <div className="flex-1 min-w-[180px]">
+                                      <Input
+                                        label="Référence déclaration CNDP (Optionnel)"
+                                        value={cndpRefByCam[cam.id] ?? ""}
+                                        onChange={(e) =>
+                                          setCndpRefByCam((prev) => ({
+                                            ...prev,
+                                            [cam.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="CNDP-MA-2026-..."
+                                      />
+                                    </div>
+                                    <Button
+                                      size="sm"
+                                      variant="gold"
+                                      onClick={() => void handleConfirmCndp(cam.id)}
+                                    >
+                                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>{t("confirmCndp")}</span>
+                                    </Button>
+                                  </div>
+                                </div>
+                              ) : null}
 
-                          {floorplanByCam[cam.id] ? (
-                            <div className="rounded-xl border border-brass/45 bg-brass/10 p-3 text-xs space-y-1">
-                              <p className="font-semibold text-foreground">
-                                Plan 2D IA appliqué · {floorplanByCam[cam.id]!.detected_tables.length}{" "}
-                                tables détectées ({floorplanByCam[cam.id]!.tables_created} créées ·{" "}
-                                {floorplanByCam[cam.id]!.qr_codes_created} QR générés)
-                              </p>
-                              <p className="text-muted-foreground">
-                                {floorplanByCam[cam.id]!.layout_summary_fr}
-                              </p>
-                            </div>
-                          ) : null}
-
-                          {!cam.cndp_review_acknowledged || !cam.public_signage_confirmed ? (
-                            <div className="space-y-2 rounded-lg border border-brass/35 bg-brass/5 p-3">
-                              <p className="text-xs font-medium text-foreground">
-                                Étape obligatoire (Loi 09-08 / CNDP) : confirmez l&apos;affichage
-                                d&apos;information en salle avant d&apos;activer la caméra.
-                              </p>
-                              <div className="flex flex-wrap items-end gap-2">
-                                <div className="flex-1 min-w-[180px]">
-                                  <Input
-                                    label="Référence déclaration CNDP (Optionnel)"
-                                    value={cndpRefByCam[cam.id] ?? ""}
-                                    onChange={(e) =>
-                                      setCndpRefByCam((prev) => ({
-                                        ...prev,
-                                        [cam.id]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="CNDP-MA-2026-..."
-                                  />
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {cam.status !== "active" ? (
+                                    <Button
+                                      size="sm"
+                                      variant="primary"
+                                      onClick={() => void handleCameraStatus(cam.id, "active")}
+                                    >
+                                      <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>{t("activateCamera")}</span>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      onClick={() => void handleCameraStatus(cam.id, "paused")}
+                                    >
+                                      <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                      <span>{t("pauseCamera")}</span>
+                                    </Button>
+                                  )}
+                                  <label
+                                    className={`${buttonVariants({ variant: "secondary", size: "sm" })} cursor-pointer ${
+                                      floorplanCamId === cam.id
+                                        ? "pointer-events-none opacity-60"
+                                        : ""
+                                    }`}
+                                  >
+                                    <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>
+                                      {floorplanCamId === cam.id
+                                        ? "Cartographie IA..."
+                                        : "Plan 2D IA"}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void handleAiFloorplanPhotoForCam(cam, f);
+                                        e.target.value = "";
+                                      }}
+                                    />
+                                  </label>
+                                  {!isQrDevice ? (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        type="button"
+                                        disabled={calibratingCamId === cam.id}
+                                        onClick={() => void handleAiCalibrateCamera(cam)}
+                                      >
+                                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>
+                                          {calibratingCamId === cam.id
+                                            ? t("calibratingAi")
+                                            : t("calibrateAi")}
+                                        </span>
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={() => void handleRotateToken(cam)}
+                                      >
+                                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>{t("rotateToken")}</span>
+                                      </Button>
+                                      <EdgeConfigExportButton camera={cam} />
+                                    </>
+                                  ) : null}
                                 </div>
                                 <Button
                                   size="sm"
-                                  variant="gold"
-                                  onClick={() => void handleConfirmCndp(cam.id)}
+                                  variant="destructive"
+                                  type="button"
+                                  onClick={() => void handleDeleteCamera(cam)}
                                 >
-                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>{t("confirmCndp")}</span>
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{t("deleteCam")}</span>
                                 </Button>
                               </div>
                             </div>
-                          ) : (
-                            <p className="text-xs text-sage">
-                              Conformité Loi 09-08 et affichage en salle confirmés
-                              {cam.cndp_declaration_reference
-                                ? ` (Ref: ${cam.cndp_declaration_reference})`
-                                : ""}
-                              .
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {cam.status !== "active" ? (
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => void handleCameraStatus(cam.id, "active")}
-                              >
-                                <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t("activateCamera")}</span>
-                              </Button>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => void handleCameraStatus(cam.id, "paused")}
-                              >
-                                <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t("pauseCamera")}</span>
-                              </Button>
-                            )}
-                            {!cam.rtsp_host_masked ? (
-                              <Button
-                                size="sm"
-                                variant="gold"
-                                type="button"
-                                onClick={() => void handleOpenPhoneQr(cam)}
-                              >
-                                <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t("phoneQrBtn")}</span>
-                              </Button>
-                            ) : (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => void handleRotateToken(cam)}
-                                >
-                                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>{t("rotateToken")}</span>
-                                </Button>
-                                <EdgeConfigExportButton camera={cam} />
-                              </>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              type="button"
-                              disabled={calibratingCamId === cam.id}
-                              onClick={() => void handleAiCalibrateCamera(cam)}
-                            >
-                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>
-                                {calibratingCamId === cam.id
-                                  ? t("calibratingAi")
-                                  : t("calibrateAi")}
-                              </span>
-                            </Button>
-                            <label
-                              className={`${buttonVariants({ variant: "secondary", size: "sm" })} cursor-pointer ${
-                                floorplanCamId === cam.id ? "pointer-events-none opacity-60" : ""
-                              }`}
-                            >
-                              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>
-                                {floorplanCamId === cam.id
-                                  ? "Cartographie IA..."
-                                  : "Plan 2D IA (Photo)"}
-                              </span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) void handleAiFloorplanPhotoForCam(cam, f);
-                                  e.target.value = "";
-                                }}
-                              />
-                            </label>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              type="button"
-                              onClick={() => {
-                                setPrintCndpRef(cam.cndp_declaration_reference ?? null);
-                                setCndpModalOpen(true);
-                              }}
-                            >
-                              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Affiche CNDP</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              type="button"
-                              onClick={() => void handleDeleteCamera(cam)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>{t("deleteCam")}</span>
-                            </Button>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-              </section>
-            ) : null}
-
-            {tab === "tables" ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("tablesTitle")}</CardTitle>
-                  <CardDescription>
-                    Vue synchronisée en temps réel entre votre plan de salle, vos codes QR de
-                    commande, vos réservations et les temps de livraison POS.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-border bg-background/80 p-3">
-                      <p className="text-[11px] text-muted-foreground">Tables libres</p>
-                      <p className="font-mono text-xl font-semibold text-sage">
-                        {liveOps?.tables_available ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-border bg-background/80 p-3">
-                      <p className="text-[11px] text-muted-foreground">Tables occupées</p>
-                      <p className="font-mono text-xl font-semibold text-foreground">
-                        {liveOps?.tables_occupied ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-border bg-background/80 p-3">
-                      <p className="text-[11px] text-muted-foreground">Tables réservées</p>
-                      <p className="font-mono text-xl font-semibold text-primary">
-                        {liveOps?.tables_reserved ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-border bg-background/80 p-3">
-                      <p className="text-[11px] text-muted-foreground">Tables avec QR actif</p>
-                      <p className="font-mono text-xl font-semibold text-foreground">
-                        {liveOps?.tables_with_qr ?? 0} / {liveOps?.tables_total ?? 0}
-                      </p>
-                    </div>
-                  </div>
-
-                  {!liveOps || liveOps.tables_live.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                      Aucune table configurée dans cet établissement. Ajoutez vos tables et codes QR
-                      dans l&apos;onglet Opérations ou utilisez « Plan 2D IA (Photo) » sur une
-                      caméra.
-                    </p>
-                  ) : (
-                    <>
-                      <CafeFloorplanMap
-                        tables={liveOps.tables_live.map((lt): FloorplanTableNode => {
-                          const meta = tablesMeta.find((tm) => tm.id === lt.table_id);
-                          return {
-                            id: lt.table_id,
-                            tableNumber: lt.table_number,
-                            zone: lt.zone,
-                            capacity: lt.capacity,
-                            status: lt.status,
-                            posX: meta?.pos_x ?? 0,
-                            posY: meta?.pos_y ?? 0,
-                            qrCode: lt.qr_public_code ?? null,
-                            activeOrderNumber: lt.active_order_number ?? null,
-                            activeOrderStatus: lt.active_order_status ?? null,
-                            waitMinutes: lt.order_wait_minutes ?? null,
-                            deliveryDelayed: lt.delivery_delayed,
-                            assignedServerName: lt.assigned_server_name ?? null,
-                            assignedServerPhone: lt.assigned_server_phone ?? null,
-                            nextReservationName: lt.next_reservation_name ?? null,
-                            nextReservationAt: lt.next_reservation_at ?? null,
-                          };
-                        })}
-                        counterOrdersCount={liveOps.active_counter_orders_count}
-                        drinksOnCounterCount={liveOps.live_camera_fusion.drinks_on_counter_now}
-                        onStatusChange={
-                          authMe?.permissions.includes("tables.manage")
-                            ? (tableId, nextStatus) => {
-                                void updateTableStatus(tableId, nextStatus)
-                                  .then(() => {
-                                    setNotice("Statut de la table mis à jour.");
-                                    refresh();
-                                  })
-                                  .catch((err) =>
-                                    setError(
-                                      err instanceof ApiClientError
-                                        ? err.detail
-                                        : "Impossible de modifier la table."
-                                    )
-                                  );
-                              }
-                            : undefined
-                        }
-                        onOpenQr={(node) => {
-                          const match = liveOps.tables_live.find((x) => x.table_id === node.id);
-                          setTableQrModal({
-                            tableNumber: node.tableNumber,
-                            zone: node.zone,
-                            menuPath:
-                              match?.qr_menu_path ??
-                              `/fr/menu/${liveOps.organization_slug}?table=${encodeURIComponent(node.tableNumber)}`,
-                          });
-                        }}
-                        onAlertDelay={(node) =>
-                          void handleNotifyDelay({
-                            key: `map-${node.id}`,
-                            tableNumber: node.tableNumber,
-                            orderNumber: node.activeOrderNumber,
-                            waitMinutes: node.waitMinutes ?? 10,
-                            serverName: node.assignedServerName,
-                            serverPhone: node.assignedServerPhone,
-                          })
-                        }
-                      />
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {liveOps.tables_live.map((tbl) => (
-                        <div
-                          key={tbl.table_id}
-                          className={`space-y-2.5 rounded-2xl border p-4 ${
-                            tbl.delivery_delayed
-                              ? "border-terracotta/60 bg-terracotta/8"
-                              : tbl.status === "occupied"
-                                ? "border-brass/50 bg-background/95"
-                                : "border-border bg-background/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-foreground">
-                                Table {tbl.table_number}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                {tbl.zone} · {tbl.capacity} places
-                              </p>
-                            </div>
-                            <Badge
-                              variant={
-                                tbl.delivery_delayed
-                                  ? "terracotta"
-                                  : tbl.status === "available"
-                                    ? "sage"
-                                    : "brass"
-                              }
-                            >
-                              {tbl.delivery_delayed
-                                ? `Retard +${tbl.order_wait_minutes ?? 0} min`
-                                : tbl.status === "available"
-                                  ? "Libre"
-                                  : tbl.status === "reserved"
-                                    ? "Réservée"
-                                    : "Occupée"}
-                            </Badge>
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5 text-[11px]">
-                            <Badge variant={tbl.qr_linked ? "sage" : "outline"}>
-                              {tbl.qr_linked ? "Code QR actif" : "QR prêt à imprimer"}
-                            </Badge>
-                            <Badge variant="outline">
-                              {tbl.dual_verified_status === "occupée_confirmée"
-                                ? "Confirmée POS + Salle"
-                                : tbl.dual_verified_status === "réservée_confirmée"
-                                  ? "Réservée confirmée"
-                                  : tbl.dual_verified_status === "commande_en_retard"
-                                    ? "Retard détecté"
-                                    : "Vérifiée libre"}
-                            </Badge>
-                            {tbl.active_order_number ? (
-                              <Badge variant="default">
-                                {tbl.active_order_number} ·{" "}
-                                {tbl.active_order_source === "qr_menu" ? "QR" : "POS"} (
-                                {tbl.order_wait_minutes ?? 0} min
-                                {tbl.estimated_ready_minutes !== null
-                                  ? ` · Prête ~${tbl.estimated_ready_minutes} min`
-                                  : ""}
-                                )
-                              </Badge>
-                            ) : null}
-                          </div>
-
-                          {tbl.assigned_server_name ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Serveur zone :{" "}
-                              <strong className="text-foreground">
-                                {tbl.assigned_server_name}
-                              </strong>
-                              {tbl.replacement_server_name
-                                ? ` · Relève : ${tbl.replacement_server_name}`
-                                : ""}
-                            </p>
-                          ) : null}
-
-                          {tbl.next_reservation_name && tbl.next_reservation_at ? (
-                            <p className="rounded-lg bg-primary/8 px-2.5 py-1.5 text-[11px] text-foreground">
-                              Réservation : <strong>{tbl.next_reservation_name}</strong> (
-                              {tbl.next_reservation_party_size ?? 2} pers. à{" "}
-                              {new Date(tbl.next_reservation_at).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                              )
-                            </p>
-                          ) : null}
-
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            {tbl.qr_menu_path ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                type="button"
-                                onClick={() =>
-                                  setTableQrModal({
-                                    tableNumber: tbl.table_number,
-                                    zone: tbl.zone,
-                                    menuPath: tbl.qr_menu_path ?? "",
-                                  })
-                                }
-                              >
-                                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t("printQr")}</span>
-                              </Button>
-                            ) : null}
-                            {tbl.active_order_number ? (
-                              <Button
-                                size="sm"
-                                variant={tbl.delivery_delayed ? "destructive" : "gold"}
-                                type="button"
-                                disabled={alertingKey === `tbl-${tbl.table_id}`}
-                                onClick={() =>
-                                  void handleNotifyDelay({
-                                    key: `tbl-${tbl.table_id}`,
-                                    tableNumber: tbl.table_number,
-                                    orderNumber: tbl.active_order_number,
-                                    waitMinutes: tbl.order_wait_minutes ?? 10,
-                                    serverName: tbl.assigned_server_name,
-                                    serverPhone: tbl.assigned_server_phone,
-                                  })
-                                }
-                              >
-                                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>
-                                  {alertingKey === `tbl-${tbl.table_id}`
-                                    ? t("sending")
-                                    : t("alertServer")}
-                                </span>
-                              </Button>
-                            ) : null}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {tab === "stock" ? (
-              <Card>
-                <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
-                  <div>
-                    <CardTitle>{t("stockCardTitle")}</CardTitle>
-                    <CardDescription>
-                      Croisement temps réel entre votre stock enregistré, les commandes sorties au
-                      comptoir / QR aujourd&apos;hui ({liveOps?.orders_served_today ?? 0} commandes)
-                      et l&apos;estimation des paquets restants.
-                    </CardDescription>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href="/operations?tab=pos"
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    >
-                      <Coffee className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t("connectPos")}</span>
-                    </Link>
-                    <Link
-                      href="/inventory"
-                      className={buttonVariants({ variant: "gold", size: "sm" })}
-                    >
-                      <Package className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t("manageInventory")}</span>
-                    </Link>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {liveOps?.ai_calibration ? (
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs ${
-                        liveOps.ai_calibration.calibration_status === "drift_detected"
-                          ? "border-terracotta/55 bg-terracotta/10"
-                          : "border-sage/45 bg-sage/10"
-                      }`}
-                    >
-                      <div className="space-y-1 max-w-2xl">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            variant={
-                              liveOps.ai_calibration.calibration_status === "drift_detected"
-                                ? "terracotta"
-                                : "sage"
-                            }
-                          >
-                            {t("aiAccuracyBadge")} :{" "}
-                            {liveOps.ai_calibration.camera_vs_pos_accuracy_pct} %
-                          </Badge>
-                          <Badge variant="outline">
-                            Caméra : {liveOps.ai_calibration.camera_detections_today} · POS/QR :{" "}
-                            {liveOps.ai_calibration.pos_orders_today} · Facteur x
-                            {liveOps.ai_calibration.calibration_factor}
-                          </Badge>
-                        </div>
-                        <p className="text-foreground">
-                          {liveOps.ai_calibration.recommendation_fr}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant={
-                          liveOps.ai_calibration.calibration_status === "drift_detected"
-                            ? "primary"
-                            : "secondary"
-                        }
-                        type="button"
-                        disabled={reconcilingAi}
-                        onClick={() => void handleReconcileAi()}
-                      >
-                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {reconcilingAi ? t("reconcilingAi") : t("reconcileAi")}
-                        </span>
-                      </Button>
-                    </div>
-                  ) : null}
-                  {!liveOps || liveOps.stock_consumption_live.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border p-6 text-center space-y-2">
-                      <p className="text-sm text-muted-foreground">
-                        Aucun article de stock enregistré pour le moment.
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Ajoutez vos articles (nom, quantité, paquets, seuil d&apos;alerte) dans{" "}
-                        <strong>Stock &amp; Fournisseurs</strong> pour activer le suivi automatique
-                        de consommation.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {liveOps.stock_consumption_live.map((st) => (
-                        <div
-                          key={st.item_id}
-                          className={`space-y-2 rounded-2xl border p-4 text-xs ${
-                            st.stock_status === "critical_stock"
-                              ? "border-terracotta/65 bg-terracotta/10"
-                              : st.stock_status === "low_stock"
-                                ? "border-brass/60 bg-brass/10"
-                                : "border-border bg-background/85"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-semibold text-sm text-foreground">{st.name}</p>
-                              <p className="text-[11px] text-muted-foreground">
-                                {st.category}
-                                {st.storage_location ? ` · ${st.storage_location}` : ""}
-                              </p>
-                            </div>
-                            <Badge
-                              variant={
-                                st.stock_status === "critical_stock"
-                                  ? "terracotta"
-                                  : st.stock_status === "low_stock"
-                                    ? "brass"
-                                    : "sage"
-                              }
-                            >
-                              {st.stock_status === "critical_stock"
-                                ? "Critique"
-                                : st.stock_status === "low_stock"
-                                  ? "Stock bas"
-                                  : "OK"}
-                            </Badge>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/35 p-2.5">
-                            <div>
-                              <p className="text-[10px] text-muted-foreground">Stock actuel</p>
-                              <p className="font-mono font-semibold text-foreground">
-                                {st.current_quantity} {st.unit}
-                              </p>
-                              <p className="text-[10px] text-muted-foreground">
-                                ~{st.estimated_packs_remaining} paquets
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] text-muted-foreground">
-                                Consommé (aujourd&apos;hui)
-                              </p>
-                              <p className="font-mono font-semibold text-primary">
-                                {st.estimated_consumed_today} {st.unit}
-                              </p>
-                              <p className="text-[10px] text-muted-foreground">
-                                {st.projected_hours_left !== null
-                                  ? `Autonomie ~${st.projected_hours_left}h`
-                                  : `Seuil min : ${st.min_stock_level} ${st.unit}`}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {tab === "staff" ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("staffTitle")}</CardTitle>
-                  <CardDescription>
-                    Suivi des horaires prévus et des pointages réels de votre équipe (100 % basé sur
-                    les plannings &amp; pointages, sans reconnaissance faciale).
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {!liveOps || liveOps.staff_punctuality_live.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                      Aucun shift planifié aujourd&apos;hui. Planifiez vos shifts dans
-                      l&apos;espace Équipe &amp; Planning pour suivre la ponctualité ici en direct.
-                    </p>
-                  ) : (
-                    liveOps.staff_punctuality_live.map((st) => (
-                      <div
-                        key={st.shift_id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-background/85 px-4 py-3 text-xs"
-                      >
-                        <div>
-                          <p className="font-semibold text-foreground">{st.employee_name}</p>
-                          <p className="text-muted-foreground">
-                            {st.role_label} · Shift prévu : {st.scheduled_start} –{" "}
-                            {st.scheduled_end}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {st.clock_in_at ? (
-                            <span className="font-mono text-muted-foreground">
-                              Pointé à{" "}
-                              {new Date(st.clock_in_at).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </span>
-                          ) : null}
-                          <Badge
-                            variant={
-                              st.punctuality_status === "on_time"
-                                ? "sage"
-                                : st.punctuality_status === "upcoming"
-                                  ? "outline"
-                                  : "terracotta"
-                            }
-                          >
-                            {st.punctuality_status === "on_time"
-                              ? "À l'heure"
-                              : st.punctuality_status === "late"
-                                ? `Retard +${st.late_minutes} min`
-                                : st.punctuality_status === "not_clocked_in"
-                                  ? `Non pointé (+${st.late_minutes} min)`
-                                  : "À venir"}
-                          </Badge>
-                          {st.punctuality_status === "late" ||
-                          st.punctuality_status === "not_clocked_in" ? (
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              type="button"
-                              disabled={alertingKey === `staff-${st.shift_id}`}
-                              onClick={() =>
-                                void handleNotifyDelay({
-                                  key: `staff-${st.shift_id}`,
-                                  tableNumber: `Poste ${st.role_label}`,
-                                  waitMinutes: Math.max(1, st.late_minutes),
-                                  serverName: st.employee_name,
-                                  customNote:
-                                    st.punctuality_status === "not_clocked_in"
-                                      ? `Shift ${st.scheduled_start}-${st.scheduled_end} : non pointé (${st.late_minutes} min après le début).`
-                                      : `Shift ${st.scheduled_start}-${st.scheduled_end} : arrivée avec ${st.late_minutes} min de retard.`,
-                                })
-                              }
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Alerter responsable</span>
-                            </Button>
-                          ) : null}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {tab === "traffic" ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Comptage clients &amp; occupation en temps réel</CardTitle>
-                  <CardDescription>
-                    Mesures anonymes reçues automatiquement de vos caméras (aucune photo stockée,
-                    zéro reconnaissance faciale).
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2.5">
-                  <VisionTrafficChart events={trafficEvents} />
-                  {trafficEvents.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Aucun passage ou comptage reçu pour le moment. Activez une caméra pour voir
-                      l&apos;affluence apparaître en direct.
-                    </p>
-                  ) : (
-                    trafficEvents.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/85 px-4 py-3 text-xs"
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="brass">
-                              {ev.event_type === "people_count"
-                                ? "Passage client"
-                                : "Occupation salle"}
-                            </Badge>
-                            <span className="font-semibold text-foreground">
-                              {ev.zone_name ?? ev.zone_id ?? "Salle du café"}
-                            </span>
-                          </div>
-                          <p className="text-muted-foreground">
-                            {ev.confidence !== null && ev.confidence !== undefined
-                              ? `Fiabilité : ${Math.round(Number(ev.confidence) * 100)} %`
-                              : "Mesure vérifiée"}{" "}
-                            · {new Date(ev.captured_at).toLocaleTimeString()}
-                          </p>
-                        </div>
-                        <div className="font-mono text-sm font-semibold text-foreground">
-                          {ev.event_type === "people_count"
-                            ? `Entrées +${ev.people_in ?? 0} · Sorties -${ev.people_out ?? 0}`
-                            : `${ev.occupancy_count ?? 0} / ${ev.occupancy_capacity ?? "?"} places`}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {tab === "counter" ? (
-              <div className="space-y-4">
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("counterTitle")}</CardTitle>
-                    <CardDescription>
-                      Vérifiez en direct les commandes à sortir au comptoir et repérez
-                      immédiatement tout retard de préparation ou de livraison.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-2.5">
-                    {!liveOps || liveOps.counter_orders_live.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">
-                        Aucune commande en attente ou en préparation actuellement dans le POS.
-                      </p>
-                    ) : (
-                      liveOps.counter_orders_live.map((ord) => (
-                        <div
-                          key={ord.order_id}
-                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs ${
-                            ord.is_delayed
-                              ? "border-terracotta/55 bg-terracotta/8"
-                              : "border-border/70 bg-background/85"
-                          }`}
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant={ord.is_delayed ? "terracotta" : "brass"}>
-                                {ord.order_number}
-                              </Badge>
-                              <span className="font-semibold text-foreground">
-                                {ord.table_number ? `Table ${ord.table_number}` : "Comptoir"} ·{" "}
-                                {ord.source === "qr_menu" ? "Commande QR" : "Caisse POS"}
-                              </span>
-                            </div>
-                            <p className="text-muted-foreground">
-                              {ord.customer_name ? `${ord.customer_name} · ` : ""}
-                              {ord.total_amount} {ord.currency} · Statut : {ord.status}
-                              {ord.assigned_server_name
-                                ? ` · Serveur : ${ord.assigned_server_name}`
-                                : ""}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant={ord.is_delayed ? "terracotta" : "sage"}>
-                              {ord.is_delayed
-                                ? `Retard : ${ord.wait_minutes} min`
-                                : `En cours : ${ord.wait_minutes} min · Prête ~${ord.estimated_ready_minutes} min`}
-                            </Badge>
-                            <Button
-                              size="sm"
-                              variant={ord.is_delayed ? "destructive" : "secondary"}
-                              type="button"
-                              disabled={alertingKey === `ord-${ord.order_id}`}
-                              onClick={() =>
-                                void handleNotifyDelay({
-                                  key: `ord-${ord.order_id}`,
-                                  tableNumber: ord.table_number,
-                                  orderNumber: ord.order_number,
-                                  waitMinutes: ord.wait_minutes,
-                                  serverName: ord.assigned_server_name,
-                                  serverPhone: ord.assigned_server_phone,
-                                })
-                              }
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Alerter</span>
-                            </Button>
-                          </div>
-                        </div>
-                      ))
+                          );
+                        })
                     )}
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Mesures Caméra — File &amp; Temps d&apos;attente Comptoir</CardTitle>
-                    <CardDescription>
-                      Flux anonymisé détecté au comptoir pour anticiper les heures de pointe.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-2.5">
-                    {counterEvents.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">
-                        Aucune mesure comptoir reçue pour le moment.
-                      </p>
-                    ) : (
-                      counterEvents.map((ev) => (
+                {/* Pending Human-Review Cash Alerts (Shown ONLY when action is needed) */}
+                {pendingReviews.length > 0 ? (
+                  <Card className="border-terracotta/45">
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        Vérifications caisse à valider ({pendingReviews.length})
+                      </CardTitle>
+                      <CardDescription>
+                        Vérification humaine uniquement — aucune décision automatique.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      {pendingReviews.map((rev) => (
                         <div
-                          key={ev.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/85 px-4 py-3 text-xs"
+                          key={rev.id}
+                          className="space-y-3 rounded-xl border border-border/70 bg-background/85 p-4"
                         >
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <Badge variant="sage">{ev.counter_stage ?? "Comptoir"}</Badge>
-                              <span className="font-semibold text-foreground">
-                                {ev.zone_name ?? ev.zone_id ?? "Comptoir"}
-                              </span>
-                            </div>
-                            <p className="text-muted-foreground">
-                              {new Date(ev.captured_at).toLocaleTimeString()}
-                            </p>
-                          </div>
-                          <div className="font-mono text-sm font-semibold text-foreground">
-                            File : {ev.queue_length ?? 0} · Attente moy. : {ev.avg_wait_seconds ?? 0}s
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-              </div>
-            ) : null}
-
-            {tab === "reviews" ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Vérification Caisse — Alertes à valider par le gérant</CardTitle>
-                  <CardDescription>
-                    Chaque écart éventuel entre la caisse et le comptoir est signalé uniquement pour
-                    vérification humaine par le gérant — jamais de décision automatique.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {reviews.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Aucune alerte caisse en attente — tout est conforme.
-                    </p>
-                  ) : (
-                    reviews.map((rev) => (
-                      <div
-                        key={rev.id}
-                        className="space-y-3 rounded-xl border border-border/70 bg-background/85 p-4"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <Badge
-                              variant={rev.severity === "high" ? "terracotta" : "brass"}
-                            >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Badge variant={rev.severity === "high" ? "terracotta" : "brass"}>
                               {rev.alert_type}
                             </Badge>
-                            <Badge
-                              variant={
-                                rev.status === "pending_human_review" ? "terracotta" : "sage"
-                              }
-                            >
-                              {rev.status === "pending_human_review"
-                                ? "À vérifier"
-                                : "Vérifié"}
-                            </Badge>
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {new Date(rev.created_at).toLocaleString()}
+                            </span>
                           </div>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {new Date(rev.created_at).toLocaleString()}
-                          </span>
-                        </div>
-
-                        <p className="text-sm text-foreground">{rev.summary}</p>
-
-                        {rev.status === "pending_human_review" ? (
+                          <p className="text-sm text-foreground">{rev.summary}</p>
                           <div className="grid gap-3 pt-1 md:grid-cols-12">
                             <div className="md:col-span-3">
                               <select
@@ -2534,17 +1884,25 @@ export function VisionWorkspace() {
                               </Button>
                             </div>
                           </div>
-                        ) : (
-                          <p className="rounded-lg bg-muted/40 p-2.5 text-xs text-muted-foreground">
-                            Note enregistrée : {rev.reviewer_notes}
-                          </p>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            ) : null}
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                ) : null}
+
+                {/* Subtle Collapsible Traffic Trend Curve */}
+                {trafficEvents.length > 0 ? (
+                  <details className="rounded-2xl border border-border/80 bg-card/85 p-4">
+                    <summary className="cursor-pointer text-sm font-semibold text-foreground select-none">
+                      Courbe d&apos;affluence du jour ({trafficEvents.length} mesures)
+                    </summary>
+                    <div className="pt-4">
+                      <VisionTrafficChart events={trafficEvents} />
+                    </div>
+                  </details>
+                ) : null}
+              </section>
+
           </>
         )}
       </main>
@@ -2559,14 +1917,6 @@ export function VisionWorkspace() {
         onClose={() => setQrModal(null)}
         cameraName={qrModal?.cameraName ?? ""}
         edgeToken={qrModal?.token ?? ""}
-      />
-      <TableQrPrintModal
-        open={Boolean(tableQrModal)}
-        onClose={() => setTableQrModal(null)}
-        cafeName={branches[0]?.name ?? "Votre Café CAFFÉA"}
-        tableNumber={tableQrModal?.tableNumber ?? ""}
-        zone={tableQrModal?.zone ?? ""}
-        menuPath={tableQrModal?.menuPath ?? ""}
       />
     </WorkspaceBackdrop>
   );

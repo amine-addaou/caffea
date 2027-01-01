@@ -113,53 +113,45 @@ function computeHeartbeatState(lastHeartbeatAt: string | null): {
   pulse: boolean;
 } {
   if (!lastHeartbeatAt) {
-    return { label: "En attente de connexion", variant: "outline", pulse: false };
+    return { label: "Prête à connecter", variant: "outline", pulse: false };
   }
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(lastHeartbeatAt).getTime()) / 1000));
   if (diffSec <= 180) {
     return {
-      label: `Caméra en ligne (${diffSec < 60 ? `${diffSec}s` : `${Math.floor(diffSec / 60)} min`})`,
+      label: "En ligne",
       variant: "sage",
       pulse: true,
     };
   }
   if (diffSec <= 900) {
     return {
-      label: `Signal tardif (${Math.floor(diffSec / 60)} min)`,
+      label: "En veille",
       variant: "brass",
       pulse: false,
     };
   }
   return {
-    label: `Hors ligne (${Math.floor(diffSec / 60)} min)`,
-    variant: "terracotta",
+    label: "Hors ligne",
+    variant: "outline",
     pulse: false,
   };
 }
 
 export function EdgeHeartbeatBadge({
   lastHeartbeatAt,
-  softwareVersion,
 }: {
   lastHeartbeatAt: string | null;
-  softwareVersion: string | null;
+  softwareVersion?: string | null;
 }) {
   const state = computeHeartbeatState(lastHeartbeatAt);
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Badge variant={state.variant} className="inline-flex items-center gap-1.5">
-        <Radio
-          className={`h-3 w-3 ${state.pulse ? "animate-pulse" : ""}`}
-          aria-hidden="true"
-        />
-        <span>{state.label}</span>
-      </Badge>
-      {softwareVersion ? (
-        <Badge variant="outline" className="font-mono text-[10px]">
-          {softwareVersion}
-        </Badge>
-      ) : null}
-    </div>
+    <Badge variant={state.variant} className="inline-flex items-center gap-1.5">
+      <Radio
+        className={`h-3 w-3 ${state.pulse ? "animate-pulse" : ""}`}
+        aria-hidden="true"
+      />
+      <span>{state.label}</span>
+    </Badge>
   );
 }
 
@@ -184,9 +176,11 @@ function zoneFillColor(zoneType: string): { fill: string; stroke: string } {
 export function CameraZoneBlueprintSvg({
   camera,
   onTelemetrySent,
+  onOpenQr,
 }: {
   camera: CameraDeviceData;
   onTelemetrySent?: () => void;
+  onOpenQr?: () => void;
 }) {
   const zones = camera.zones.length > 0 ? camera.zones : DEFAULT_CAFE_ZONES;
   const masks =
@@ -277,7 +271,6 @@ export function CameraZoneBlueprintSvg({
   const [camError, setCamError] = React.useState<string | null>(null);
   const [hdEngineMode, setHdEngineMode] = React.useState<"hd_ai" | "local">("local");
   const [hdScanning, setHdScanning] = React.useState(false);
-  const [hdLatencyMs, setHdLatencyMs] = React.useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
   const monitorContainerRef = React.useRef<HTMLDivElement | null>(null);
   const hdInFlightRef = React.useRef(false);
@@ -286,43 +279,6 @@ export function CameraZoneBlueprintSvg({
     atMs: 0,
   });
   const lastHdIngestMsRef = React.useRef<number>(0);
-  const [liveStats, setLiveStats] = React.useState<{
-    personsNow: number;
-    clientsRoom: number;
-    occupancy: number;
-    capacity: number;
-    queue: number;
-    staffNow: number;
-    drinksCounter: number;
-    drinksRoom: number;
-    drinksNow: number;
-    tablesOcc: number;
-    tablesWait: number;
-    tablesClean: number;
-    tablesFree: number;
-    stockNow: number;
-    entries: number;
-    sentCount: number;
-    lastSync: string | null;
-  }>({
-    personsNow: 0,
-    clientsRoom: 0,
-    occupancy: 0,
-    capacity: 24,
-    queue: 0,
-    staffNow: 0,
-    drinksCounter: 0,
-    drinksRoom: 0,
-    drinksNow: 0,
-    tablesOcc: 0,
-    tablesWait: 0,
-    tablesClean: 0,
-    tablesFree: 0,
-    stockNow: 0,
-    entries: 0,
-    sentCount: 0,
-    lastSync: null,
-  });
 
   React.useEffect(() => {
     const onFsChange = () => {
@@ -584,7 +540,6 @@ export function CameraZoneBlueprintSvg({
           }
 
           const guestsNow = mapped.scene.clientsInRoom + mapped.scene.clientsAtCounter;
-          const addedEntry = Math.max(0, guestsNow - st.committedOcc);
           st.committedOcc = guestsNow;
           st.prevDrinksOnCounter = mapped.scene.drinksOnCounter;
 
@@ -598,31 +553,7 @@ export function CameraZoneBlueprintSvg({
           };
 
           setHdEngineMode("hd_ai");
-          setHdLatencyMs(res.latency_ms);
           setDetections(mapped.boxes);
-          setLiveStats((s) => ({
-            ...s,
-            personsNow: guestsNow,
-            clientsRoom: mapped.scene.clientsInRoom,
-            occupancy: Math.min(seatingCap, guestsNow),
-            queue: mapped.scene.clientsAtCounter,
-            staffNow: mapped.scene.staffAtCounter,
-            drinksCounter: mapped.scene.drinksOnCounter,
-            drinksRoom: mapped.scene.drinksInRoom,
-            drinksNow: mapped.scene.drinksOnCounter + mapped.scene.drinksInRoom,
-            tablesOcc: mapped.scene.tablesOccupiedVision,
-            tablesWait: mapped.scene.tablesWaitingService,
-            tablesClean: mapped.scene.tablesNeedingCleanup,
-            tablesFree: mapped.scene.tablesFreeVision,
-            stockNow: mapped.scene.stockContainersVisible,
-            entries: s.entries + addedEntry,
-            sentCount: s.sentCount + res.ingested_events,
-            lastSync: new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            }),
-          }));
           // Immediately refresh linked /vision, /operations, /inventory & /workforce modules
           onTelemetrySentRef.current?.();
         }
@@ -767,15 +698,6 @@ export function CameraZoneBlueprintSvg({
       pushing = true;
       void Promise.all(payloads.map((p) => ingestBrowserVisionEvent(camera.id, p)))
         .then(() => {
-          setLiveStats((s) => ({
-            ...s,
-            sentCount: s.sentCount + payloads.length,
-            lastSync: new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            }),
-          }));
           onTelemetrySentRef.current?.();
         })
         .catch(() => undefined)
@@ -918,23 +840,6 @@ export function CameraZoneBlueprintSvg({
           };
 
           setDetections(localBoxes);
-          setLiveStats((s) => ({
-            ...s,
-            personsNow: st.committedOcc,
-            clientsRoom: scene.clientsInRoom,
-            occupancy: Math.min(seatingCapacity, Math.max(scene.clientsInRoom, st.committedOcc)),
-            capacity: seatingCapacity,
-            queue: scene.clientsAtCounter,
-            staffNow: scene.staffAtCounter,
-            drinksCounter: scene.drinksOnCounter,
-            drinksRoom: scene.drinksInRoom,
-            drinksNow: scene.drinksOnCounter + scene.drinksInRoom,
-            tablesOcc: scene.tablesOccupiedVision,
-            tablesWait: scene.tablesWaitingService,
-            tablesClean: scene.tablesNeedingCleanup,
-            stockNow: scene.stockContainersVisible,
-            entries: s.entries + addedEntry,
-          }));
 
           const sig = [
             st.committedOcc,
@@ -1208,38 +1113,34 @@ export function CameraZoneBlueprintSvg({
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <div>
-          <span className="font-semibold text-foreground">
-            {isIpCamera ? "Caméra de surveillance en direct" : "Flux caméra en direct"}
-          </span>
-          <p className="text-[11px] text-muted-foreground">
-            Analyse temps réel en salle, comptoir et caisse · Zéro vidéo enregistrée.
-          </p>
-        </div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-muted-foreground">
+          {isIpCamera ? "Flux caméra de surveillance" : "Flux en direct (Téléphone / Tablette QR)"}
+        </span>
         <div className="flex flex-wrap items-center gap-2">
           {liveOn || webrtcMode === "connected" ? (
             <button
               type="button"
               disabled={hdScanning}
               onClick={() => void runViewerHdScan(true, true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-brass/70 bg-brass/15 px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-brass/25 disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-brass/65 bg-brass/15 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:bg-brass/25 disabled:opacity-60 cursor-pointer"
             >
               <ScanEye
                 className={`h-3.5 w-3.5 text-brass ${hdScanning ? "animate-pulse" : ""}`}
                 aria-hidden="true"
               />
-              <span>{hdScanning ? "Analyse IA HD..." : "Analyser HD maintenant"}</span>
+              <span>{hdScanning ? "Analyse en cours..." : "Analyser maintenant"}</span>
             </button>
           ) : null}
-          {liveOn || edgePreviewOn || webrtcMode === "connected" ? (
+          {!isIpCamera && onOpenQr ? (
             <button
               type="button"
-              onClick={() => setShowZonesOverlay((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
+              onClick={onOpenQr}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-brass/60 cursor-pointer"
             >
-              <span>{showZonesOverlay ? "Masquer les zones" : "Afficher les zones"}</span>
+              <QrCode className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
+              <span>QR Code</span>
             </button>
           ) : null}
           <input
@@ -1265,67 +1166,71 @@ export function CameraZoneBlueprintSvg({
                   <span>
                     {webrtcMode === "connecting"
                       ? "Connexion au téléphone..."
-                      : "Arrêter le direct téléphone"}
+                      : "Arrêter le direct"}
                   </span>
                 </>
               ) : (
                 <>
                   <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Voir le téléphone en direct</span>
+                  <span>Voir le direct</span>
                 </>
               )}
             </button>
           ) : (
+            <>
+              <button
+                type="button"
+                onClick={handleToggleEdgePreview}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
+                  edgePreviewOn
+                    ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+                    : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
+                }`}
+              >
+                {edgePreviewOn ? (
+                  <>
+                    <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Arrêter le direct</span>
+                  </>
+                ) : (
+                  <>
+                    <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Voir le direct</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleLiveCamera()}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                  liveOn
+                    ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
+                    : "border-border bg-card text-foreground hover:border-brass/60"
+                }`}
+              >
+                {liveOn ? (
+                  <>
+                    <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Arrêter</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Caméra de ce PC</span>
+                  </>
+                )}
+              </button>
+            </>
+          )}
+          {liveOn || edgePreviewOn || webrtcMode === "connected" ? (
             <button
               type="button"
-              onClick={handleToggleEdgePreview}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-all cursor-pointer shadow-xs ${
-                edgePreviewOn
-                  ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
-                  : "border-brass/60 bg-primary text-primary-foreground hover:opacity-95 btn-sheen"
-              }`}
+              onClick={() => setShowZonesOverlay((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
             >
-              {edgePreviewOn ? (
-                <>
-                  <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Arrêter l&apos;affichage</span>
-                </>
-              ) : (
-                <>
-                  <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Voir la caméra IP en direct</span>
-                </>
-              )}
+              <span>{showZonesOverlay ? "Masquer zones" : "Zones"}</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleToggleLiveCamera()}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-              liveOn
-                ? "border-terracotta/50 bg-terracotta text-white hover:bg-terracotta/90"
-                : "border-border bg-card text-foreground hover:border-brass/60"
-            }`}
-          >
-            {liveOn ? (
-              <>
-                <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Arrêter cet appareil</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Caméra de cet appareil</span>
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
-          >
-            <span>Tester vidéo / photo</span>
-          </button>
+          ) : null}
         </div>
       </div>
 
@@ -1382,23 +1287,16 @@ export function CameraZoneBlueprintSvg({
                 }`}
               />
               <span>
-                {liveOn || webrtcMode === "connected"
+                {liveOn || webrtcMode === "connected" || edgePreviewOn
                   ? hdEngineMode === "hd_ai"
-                    ? "DIRECT HD · IA ACTIVE"
+                    ? "DIRECT HD · ANALYSE ACTIVE"
                     : "DIRECT HD"
-                  : edgePreviewOn
-                    ? "DIRECT HD · RT-DETR"
-                    : "MONITEUR CAMÉRA HD"}
+                  : "EN VEILLE"}
               </span>
             </span>
             {videoDims ? (
               <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] text-[#E5C17B]">
-                {videoDims} HD · 30 FPS
-              </span>
-            ) : null}
-            {hdLatencyMs ? (
-              <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                IA {(hdLatencyMs / 1000).toFixed(1)}s
+                {videoDims} HD
               </span>
             ) : null}
           </div>
@@ -1407,11 +1305,6 @@ export function CameraZoneBlueprintSvg({
               <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#E5C17B]">
                 <ScanEye className="h-3 w-3 animate-pulse" aria-hidden="true" />
                 <span>Analyse...</span>
-              </span>
-            ) : null}
-            {liveStats.lastSync ? (
-              <span className="hidden sm:inline font-mono text-[10px] text-white/65">
-                Synchro {liveStats.lastSync}
               </span>
             ) : null}
             {liveOn || webrtcMode === "connected" || edgePreviewOn ? (
@@ -1541,24 +1434,8 @@ export function CameraZoneBlueprintSvg({
               </pattern>
             </defs>
 
-            {(!liveOn && !edgePreviewOn && webrtcMode !== "connected") || showZonesOverlay ? (
+            {showZonesOverlay && (liveOn || edgePreviewOn || webrtcMode === "connected") ? (
               <>
-                <line
-                  x1="0"
-                  y1="500"
-                  x2="1000"
-                  y2="500"
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeDasharray="12 12"
-                />
-                <line
-                  x1="500"
-                  y1="0"
-                  x2="500"
-                  y2="1000"
-                  stroke="rgba(255,255,255,0.10)"
-                  strokeDasharray="12 12"
-                />
                 {zones.map((z, idx) => {
                   const zObj = z as Record<string, unknown>;
                   const pts = toSvgPoints(zObj.polygon ?? zObj.points);
@@ -1568,7 +1445,7 @@ export function CameraZoneBlueprintSvg({
                     <polygon
                       key={String(zObj.zone_id ?? idx)}
                       points={pts}
-                      fill={liveOn || edgePreviewOn ? "rgba(0,0,0,0.06)" : colors.fill}
+                      fill="rgba(0,0,0,0.06)"
                       stroke={colors.stroke}
                       strokeWidth="4"
                     />
@@ -1577,31 +1454,57 @@ export function CameraZoneBlueprintSvg({
               </>
             ) : null}
 
-            {masks.map((m, idx) => {
-              const mObj = m as Record<string, unknown>;
-              const pts = toSvgPoints(mObj.polygon ?? mObj.points);
-              if (!pts) return null;
-              return (
-                <polygon
-                  key={String(mObj.mask_id ?? idx)}
-                  points={pts}
-                  fill={`url(#maskHatch-${camera.id})`}
-                  stroke="#d6a34f"
-                  strokeWidth="3"
-                  strokeDasharray="10 6"
-                />
-              );
-            })}
+            {liveOn || edgePreviewOn || webrtcMode === "connected"
+              ? masks.map((m, idx) => {
+                  const mObj = m as Record<string, unknown>;
+                  const pts = toSvgPoints(mObj.polygon ?? mObj.points);
+                  if (!pts) return null;
+                  return (
+                    <polygon
+                      key={String(mObj.mask_id ?? idx)}
+                      points={pts}
+                      fill={`url(#maskHatch-${camera.id})`}
+                      stroke="#d6a34f"
+                      strokeWidth="3"
+                      strokeDasharray="10 6"
+                    />
+                  );
+                })
+              : null}
           </svg>
 
-          {/* Compact Law 09-08 top strip label */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-3 py-1">
-            <span className="rounded bg-[#0d0b0a]/85 px-2 py-0.5 font-mono text-[9px] text-[#d6a34f]">
-              MASQUE RUE (LOI 09-08) · 0 VIDÉO STOCKÉE
-            </span>
-          </div>
+          {/* Clean Idle Overlay when live stream is not yet started */}
+          {!liveOn && !edgePreviewOn && webrtcMode !== "connected" ? (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-[#160F0B] via-[#120C09] to-[#0B0705] px-6 text-center">
+              <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-brass/35 bg-brass/12 text-brass-soft">
+                {isIpCamera ? (
+                  <Video className="h-6 w-6" aria-hidden="true" />
+                ) : (
+                  <Smartphone className="h-6 w-6" aria-hidden="true" />
+                )}
+              </span>
+              <div className="space-y-1 max-w-sm">
+                <p className="text-sm font-semibold text-[#F7F1E7]">
+                  {webrtcMode === "connecting"
+                    ? "Connexion en cours à votre appareil..."
+                    : "Moniteur en veille"}
+                </p>
+                <p className="text-xs text-white/60">
+                  {isIpCamera
+                    ? "Cliquez sur « Voir le direct » ci-dessus pour afficher votre caméra."
+                    : "Ouvrez le lien QR sur votre téléphone ou tablette, puis cliquez sur « Voir le direct »."}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-3 py-1.5">
+              <span className="rounded bg-[#0d0b0a]/80 px-2 py-0.5 font-mono text-[9px] text-[#d6a34f]">
+                Zone rue masquée · Zéro vidéo enregistrée
+              </span>
+            </div>
+          )}
 
-          {(!liveOn && !edgePreviewOn && webrtcMode !== "connected") || showZonesOverlay ? (
+          {showZonesOverlay && (liveOn || edgePreviewOn || webrtcMode === "connected") ? (
             <div className="pointer-events-none absolute inset-0 z-10">
               {zones.map((z, idx) => {
                 const zObj = z as Record<string, unknown>;
