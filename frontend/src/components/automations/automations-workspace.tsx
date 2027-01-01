@@ -29,8 +29,10 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
+  createTelegramLink,
   createWorkflow,
   decideWorkflowExecution,
+  deleteTelegramLink,
   fetchAuthMe,
   fetchBranches,
   fetchNotificationPreferences,
@@ -91,7 +93,9 @@ export function AutomationsWorkspace() {
   const [prefQuietStart, setPrefQuietStart] = React.useState("");
   const [prefQuietEnd, setPrefQuietEnd] = React.useState("");
   const [prefOptOut, setPrefOptOut] = React.useState(false);
-  const [prefWhatsApp, setPrefWhatsApp] = React.useState(false);
+  const [telegramLink, setTelegramLink] = React.useState<string | null>(null);
+  const [telegramBusy, setTelegramBusy] = React.useState(false);
+  const [telegramError, setTelegramError] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -124,7 +128,6 @@ export function AutomationsWorkspace() {
         setPrefQuietStart(prefData.quiet_hours_start ?? "");
         setPrefQuietEnd(prefData.quiet_hours_end ?? "");
         setPrefOptOut(prefData.opted_out);
-        setPrefWhatsApp(prefData.whatsapp_opted_in);
         setWorkflows(wfList);
         setExecutions(execList);
       } catch (err) {
@@ -167,8 +170,8 @@ export function AutomationsWorkspace() {
         trigger_type: wfTrigger,
         action_type: wfAction,
         action_config: wfWhatsApp && whatsAppTemplate ? {
-          channel: "whatsapp_business",
-          whatsapp_template: whatsAppTemplate,
+          channel: "telegram",
+          telegram_template: whatsAppTemplate,
           category: whatsAppTemplate === "daily_report" ? "reports" : "inventory",
           severity: whatsAppTemplate === "critical_stock" ? "critical" : "info",
         } : undefined,
@@ -258,7 +261,6 @@ export function AutomationsWorkspace() {
         quiet_hours_start: prefQuietStart || null,
         quiet_hours_end: prefQuietEnd || null,
         opted_out: prefOptOut,
-        whatsapp_opt_in: prefWhatsApp === prefs?.whatsapp_opted_in ? undefined : prefWhatsApp,
       });
       setBanner(tx("notificationPreferencesSaved"));
       refresh();
@@ -486,7 +488,7 @@ export function AutomationsWorkspace() {
                               checked={wfWhatsApp}
                               onChange={(e) => setWfWhatsApp(e.target.checked)}
                             />
-                            {t(`whatsappTemplates.${whatsAppTemplate}`)}
+                            {t(`telegramTemplates.${whatsAppTemplate}`)}
                           </label>
                         )}
                         <select
@@ -720,14 +722,56 @@ export function AutomationsWorkspace() {
                           />
                           {tx("optOutOfNonCriticalNotifications")}
                         </label>
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <input
-                            type="checkbox"
-                            checked={prefWhatsApp}
-                            onChange={(e) => setPrefWhatsApp(e.target.checked)}
-                          />
-                          {t("whatsappConsent")}
-                        </label>
+                        <div className="space-y-2 text-xs text-muted-foreground">
+                          <p>{t(prefs?.telegram_linked ? "telegramLinked" : "telegramConsent")}</p>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={telegramBusy}
+                            onClick={async () => {
+                              setTelegramBusy(true);
+                              setTelegramError(false);
+                              try {
+                                if (prefs?.telegram_linked) {
+                                  await deleteTelegramLink();
+                                  setTelegramLink(null);
+                                  setPrefs(await fetchNotificationPreferences());
+                                } else {
+                                  setTelegramLink((await createTelegramLink()).url);
+                                }
+                              } catch {
+                                setTelegramError(true);
+                              } finally {
+                                setTelegramBusy(false);
+                              }
+                            }}
+                          >
+                            {t(prefs?.telegram_linked ? "telegramUnlink" : "telegramLink")}
+                          </Button>
+                          {telegramLink && !prefs?.telegram_linked && (
+                            <div className="flex items-center gap-2">
+                              <a href={telegramLink} target="_blank" rel="noopener noreferrer">
+                                {t("telegramOpen")}
+                              </a>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={telegramBusy}
+                                onClick={async () => {
+                                  try {
+                                    setTelegramError(false);
+                                    setPrefs(await fetchNotificationPreferences());
+                                  } catch {
+                                    setTelegramError(true);
+                                  }
+                                }}
+                              >
+                                {t("telegramRefresh")}
+                              </Button>
+                            </div>
+                          )}
+                          {telegramError && <p role="alert">{t("telegramError")}</p>}
+                        </div>
                         <Button type="submit" className="w-full">
                           {tx("savePreferences")}
                         </Button>

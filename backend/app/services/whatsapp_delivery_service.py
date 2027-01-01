@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import Settings
 from app.database.session import tenant_scoped_session
-from app.integrations import whatsapp_cloud
+from app.integrations import telegram_bot, whatsapp_cloud
 from app.models.automation import Notification, NotificationPreference
 from app.models.identity import User
 from app.models.tenant import OrganizationMembership, Role
@@ -35,21 +35,31 @@ class _Delivery:
     phone: str
     template: str
     locale: str
+    telegram_chat_id: int | None = None
 
 
 async def _claim_deliveries(
-    settings: Settings, *, organization_id: uuid.UUID, owner_id: uuid.UUID, local_now: datetime
+    settings: Settings,
+    *,
+    organization_id: uuid.UUID,
+    owner_id: uuid.UUID,
+    local_now: datetime,
+    channel: str = "whatsapp_business",
 ) -> list[_Delivery]:
     now = local_now.astimezone(UTC)
     claimed: list[_Delivery] = []
+    telegram = channel == "telegram"
+    pending = "telegram_pending" if telegram else PENDING
+    dispatching = "telegram_dispatching" if telegram else DISPATCHING
+    consent_status = "suppressed_telegram_consent" if telegram else "suppressed_whatsapp_consent"
     async with tenant_scoped_session(organization_id, user_id=owner_id) as db:
         # A terminated worker might already have sent its message. Never requeue these rows.
         await db.execute(
             update(Notification)
             .where(
                 Notification.organization_id == organization_id,
-                Notification.channel == "whatsapp_business",
-                Notification.delivery_status == DISPATCHING,
+                Notification.channel == channel,
+                Notification.delivery_status == dispatching,
                 Notification.whatsapp_attempted_at <= now - timedelta(minutes=10),
             )
             .values(delivery_status="delivery_unknown")
@@ -59,8 +69,8 @@ async def _claim_deliveries(
                 select(Notification)
                 .where(
                     Notification.organization_id == organization_id,
-                    Notification.channel == "whatsapp_business",
-                    Notification.delivery_status == PENDING,
+                    Notification.channel == channel,
+                    Notification.delivery_status == pending,
                 )
                 .order_by(Notification.created_at, Notification.id)
                 .limit(8)
@@ -69,7 +79,9 @@ async def _claim_deliveries(
         ).all()
         for notification in queue:
             if notification.created_at < now - timedelta(days=1):
-                notification.delivery_status = "whatsapp_expired"
+                notification.delivery_status = (
+                    "telegram_expired" if telegram else "whatsapp_expired"
+                )
                 continue
             target = (
                 await db.execute(
@@ -91,17 +103,21 @@ async def _claim_deliveries(
                 )
             ).one_or_none()
             if target is None:
-                notification.delivery_status = "suppressed_whatsapp_consent"
+                notification.delivery_status = consent_status
                 continue
             saved_phone, pref, membership, role_slug = target
             phone = whatsapp_cloud.normalized_phone(saved_phone)
-            if (
-                phone is None
-                or phone != pref.whatsapp_opt_in_phone
-                or not pref.whatsapp_opted_in
-                or pref.opted_out
-            ):
-                notification.delivery_status = "suppressed_whatsapp_consent"
+            consent = (
+                pref.telegram_linked
+                if telegram
+                else (
+                    phone is not None
+                    and phone == pref.whatsapp_opt_in_phone
+                    and pref.whatsapp_opted_in
+                )
+            )
+            if not consent or pref.opted_out:
+                notification.delivery_status = consent_status
                 continue
             if (
                 role_slug not in {"owner", "general_manager"}
@@ -129,21 +145,40 @@ async def _claim_deliveries(
                 if _in_quiet_hours(local_now, pref.quiet_hours_start, pref.quiet_hours_end):
                     notification.delivery_status = "suppressed_quiet_hours"
                     continue
-            name = whatsapp_cloud.template_name(settings, notification.whatsapp_template or "")
+            kind = notification.whatsapp_template or ""
+            name = kind if telegram else whatsapp_cloud.template_name(settings, kind)
             if name is None:
                 notification.delivery_status = "suppressed_whatsapp_template"
                 continue
-            notification.delivery_status = DISPATCHING
+            notification.delivery_status = dispatching
             notification.whatsapp_attempted_at = now
-            claimed.append(_Delivery(notification.id, phone, name, pref.language))
+            claimed.append(
+                _Delivery(
+                    notification.id,
+                    phone or "",
+                    name,
+                    pref.language,
+                    pref.telegram_chat_id if telegram else None,
+                )
+            )
     return claimed
 
 
 async def dispatch_queued_whatsapp(
-    settings: Settings, *, organization_id: uuid.UUID, owner_id: uuid.UUID, local_now: datetime
+    settings: Settings,
+    *,
+    organization_id: uuid.UUID,
+    owner_id: uuid.UUID,
+    local_now: datetime,
+    channel: str = "whatsapp_business",
 ) -> int:
+    options = {"channel": channel} if channel == "telegram" else {}
     deliveries = await _claim_deliveries(
-        settings, organization_id=organization_id, owner_id=owner_id, local_now=local_now
+        settings,
+        organization_id=organization_id,
+        owner_id=owner_id,
+        local_now=local_now,
+        **options,
     )
     if not deliveries:
         return 0
@@ -151,7 +186,11 @@ async def dispatch_queued_whatsapp(
     async with httpx.AsyncClient(timeout=6, follow_redirects=False) as client:
         results = await asyncio.gather(
             *(
-                whatsapp_cloud.send_template(
+                telegram_bot.send_notification(
+                    settings, delivery.telegram_chat_id, delivery.template
+                )
+                if delivery.telegram_chat_id is not None
+                else whatsapp_cloud.send_template(
                     client,
                     settings,
                     phone=delivery.phone,
@@ -170,8 +209,9 @@ async def dispatch_queued_whatsapp(
                 .where(
                     Notification.id == delivery.notification_id,
                     Notification.organization_id == organization_id,
-                    Notification.channel == "whatsapp_business",
-                    Notification.delivery_status == DISPATCHING,
+                    Notification.channel == channel,
+                    Notification.delivery_status
+                    == ("telegram_dispatching" if channel == "telegram" else DISPATCHING),
                 )
                 .values(delivery_status=result.status, whatsapp_provider_id=result.message_id)
             )

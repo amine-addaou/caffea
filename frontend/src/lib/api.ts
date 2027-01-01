@@ -2639,6 +2639,7 @@ export interface NotificationPreferenceData {
   categories: string[];
   opted_out: boolean;
   whatsapp_opted_in: boolean;
+  telegram_linked: boolean;
 }
 
 export interface NotificationData {
@@ -2717,6 +2718,12 @@ export const decideWorkflowExecution = (
 
 export const fetchNotificationPreferences = (signal?: AbortSignal) =>
   apiRequest<NotificationPreferenceData>("/notifications/preferences", { signal });
+
+export const createTelegramLink = () =>
+  apiRequest<{ url: string }>("/notifications/telegram/link", { method: "POST" });
+
+export const deleteTelegramLink = () =>
+  apiRequest<{ ok: boolean }>("/notifications/telegram/link", { method: "DELETE" });
 
 export const updateNotificationPreferences = (
   payload: Partial<{

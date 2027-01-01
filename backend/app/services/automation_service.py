@@ -20,7 +20,7 @@ from app.api.dependencies import AuthPrincipal
 from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError
 from app.database.session import db_session, tenant_scoped_session
-from app.integrations import whatsapp_cloud
+from app.integrations import telegram_bot, whatsapp_cloud
 from app.models.automation import (
     AutomationExecution,
     AutomationWorkflow,
@@ -63,6 +63,7 @@ HIDDEN_NOTIFICATION_STATUSES = (
     "suppressed_whatsapp_consent",
     "suppressed_whatsapp_template",
     "suppressed_whatsapp_recipient",
+    "suppressed_telegram_consent",
 )
 ANOMALY_PREFERENCE_CATEGORIES = {
     "sales_drop": "sales",
@@ -208,8 +209,8 @@ async def create_notification_row(
         )
 
     pref = await _get_or_create_pref(db, organization_id=organization_id, user_id=recipient_user_id)
-    title_text = (title if isinstance(title, str) else title.get(pref.language, title["en"]))
-    body_text = (body if isinstance(body, str) else body.get(pref.language, body["en"]))
+    title_text = title if isinstance(title, str) else title.get(pref.language, title["en"])
+    body_text = body if isinstance(body, str) else body.get(pref.language, body["en"])
     title_text = title_text.strip()[:180]
     body_text = body_text.strip()[:2000]
     now = datetime.now(UTC)
@@ -248,6 +249,15 @@ async def create_notification_row(
                 delivery_status = "delivered" if email_res == "sent" else "failed"
             else:
                 delivery_status = "failed"
+    elif delivery_status is None and channel == "telegram":
+        if not telegram_bot.is_configured(get_settings()):
+            delivery_status = "queued_external_unconfigured"
+        elif pref.opted_out or not pref.telegram_linked:
+            delivery_status = "suppressed_telegram_consent"
+        elif whatsapp_template is None:
+            delivery_status = "suppressed_whatsapp_template"
+        else:
+            delivery_status = "telegram_pending"
     elif delivery_status is None and channel == "whatsapp_business":
         settings = get_settings()
         if not whatsapp_cloud.is_configured(settings):
@@ -286,7 +296,9 @@ async def create_notification_row(
 def _whatsapp_workflow_template(
     workflow: AutomationWorkflow, severity: str
 ) -> whatsapp_cloud.TemplateKind | None:
-    configured = workflow.action_config.get("whatsapp_template")
+    configured = workflow.action_config.get(
+        "telegram_template", workflow.action_config.get("whatsapp_template")
+    )
     if (
         workflow.trigger_type == "low_inventory"
         and severity == "critical"
@@ -321,15 +333,20 @@ async def _queue_whatsapp_purchase_approval(
     if (
         workflow.trigger_type != "low_inventory"
         or workflow.action_type not in APPROVAL_MANDATORY_ACTIONS
-        or workflow.action_config.get("channel") != "whatsapp_business"
-        or workflow.action_config.get("whatsapp_template") != "purchase_approval"
+        or workflow.action_config.get("channel") not in {"whatsapp_business", "telegram"}
+        or workflow.action_config.get(
+            "telegram_template", workflow.action_config.get("whatsapp_template")
+        )
+        != "purchase_approval"
     ):
         return
+    options = {"channel": "telegram"} if workflow.action_config.get("channel") == "telegram" else {}
     await _queue_whatsapp_owner_template(
         db,
         organization_id=execution.organization_id,
         branch_id=execution.branch_id,
         kind="purchase_approval",
+        **options,
     )
 
 
@@ -339,8 +356,12 @@ async def _queue_whatsapp_owner_template(
     organization_id: uuid.UUID,
     branch_id: uuid.UUID | None,
     kind: whatsapp_cloud.TemplateKind,
+    channel: str = "whatsapp_business",
 ) -> None:
-    if not whatsapp_cloud.is_configured(get_settings()):
+    settings = get_settings()
+    if telegram_bot.is_configured(settings):
+        channel = "telegram"
+    elif channel == "telegram" or not whatsapp_cloud.is_configured(settings):
         return
     daily = kind == "daily_report"
     owners = (
@@ -365,7 +386,7 @@ async def _queue_whatsapp_owner_template(
             branch_id=branch_id,
             category="reports" if daily else "procurement",
             severity="info" if daily else "warning",
-            channel="whatsapp_business",
+            channel=channel,
             title="Rapport quotidien disponible" if daily else "Achat en attente d'approbation",
             body=(
                 "Retrouvez le rapport dans CAFFÉA."
@@ -391,7 +412,12 @@ async def _execute_workflow_action(
 
     if workflow.action_type in ("notify_owner", "request_approval"):
         channel = str(cfg.get("channel", "in_app"))
-        if workflow.action_type == "request_approval" and channel == "whatsapp_business":
+        if channel == "whatsapp_business" and telegram_bot.is_configured(get_settings()):
+            channel = "telegram"
+        if workflow.action_type == "request_approval" and channel in {
+            "whatsapp_business",
+            "telegram",
+        }:
             # The pending-approval transition owns the WhatsApp notice.
             channel = "in_app"
         branch_id = _branch_for_notification(workflow, trigger_payload)
@@ -404,7 +430,8 @@ async def _execute_workflow_action(
             )
         )
         employee_action = workflow.trigger_type == "employee_action"
-        if employee_action or channel == "whatsapp_business":
+        external_chat = channel in {"whatsapp_business", "telegram"}
+        if employee_action or external_chat:
             stmt = stmt.options(selectinload(OrganizationMembership.branch_scopes))
         members = (await db.execute(stmt)).scalars().all()
         if employee_action:
@@ -424,7 +451,7 @@ async def _execute_workflow_action(
             owner_ids = [
                 m.user_id for m in members if m.role.slug in ("owner", "general_manager")
             ] or [principal.user_id]
-        if channel == "whatsapp_business":
+        if external_chat:
             allowed_ids = {
                 m.user_id
                 for m in members
@@ -453,7 +480,7 @@ async def _execute_workflow_action(
                 db,
                 organization_id=principal.organization_id,
                 recipient_user_id=uid,
-                branch_id=branch_id if channel == "whatsapp_business" else workflow.branch_id,
+                branch_id=branch_id if external_chat else workflow.branch_id,
                 category=str(cfg.get("category", "automation")),
                 severity=severity,
                 channel=channel,
@@ -462,9 +489,7 @@ async def _execute_workflow_action(
                 is_confidential=bool(cfg.get("is_confidential", False)),
                 resource_route=str(cfg.get("resource_route", "/automations")),
                 whatsapp_template=(
-                    _whatsapp_workflow_template(workflow, severity)
-                    if channel == "whatsapp_business"
-                    else None
+                    _whatsapp_workflow_template(workflow, severity) if external_chat else None
                 ),
             )
             created_ids.append(str(row.id))
@@ -530,14 +555,16 @@ async def _execute_workflow_action(
         )
         if (
             workflow.trigger_type == "scheduled"
-            and cfg.get("channel") == "whatsapp_business"
-            and cfg.get("whatsapp_template") == "daily_report"
+            and cfg.get("channel") in {"whatsapp_business", "telegram"}
+            and cfg.get("telegram_template", cfg.get("whatsapp_template")) == "daily_report"
         ):
+            options = {"channel": "telegram"} if cfg.get("channel") == "telegram" else {}
             await _queue_whatsapp_owner_template(
                 db,
                 organization_id=principal.organization_id,
                 branch_id=workflow.branch_id,
                 kind="daily_report",
+                **options,
             )
         return {"action": "generate_report", "report_id": str(rep.id)}
 
@@ -869,9 +896,8 @@ def _retry_block_reason(
         return "not_failed"
     if workflow.status != "active":
         return "workflow_inactive"
-    if (
-        execution.action_result.get("retryable") is not True
-        or not _allows_automatic_retry(workflow)
+    if execution.action_result.get("retryable") is not True or not _allows_automatic_retry(
+        workflow
     ):
         return "unsafe_action"
     return None
@@ -1269,9 +1295,7 @@ async def provision_architecture_workflows(
     actor_user_id: uuid.UUID,
 ) -> int:
     """Idempotently create tailored 24/7 workflows aligned with the café's equipment & modules."""
-    existing_names = set(
-        (await db.execute(select(AutomationWorkflow.name))).scalars().all()
-    )
+    existing_names = set((await db.execute(select(AutomationWorkflow.name))).scalars().all())
     blueprints = _build_architecture_workflow_blueprints(enabled_modules, equipment_profile)
     created = 0
     for bp in blueprints:
@@ -1723,6 +1747,7 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
         "notification_digests": 0,
         "daily_reports_emailed": 0,
         "whatsapp_attempts": 0,
+        "telegram_attempts": 0,
         "maintenance_alerts": 0,
         "camera_offline_alerts": 0,
         "anomaly_scans": 0,
@@ -1877,7 +1902,15 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
                                 extra={"organization_id": str(org_id)},
                             )
 
-        if whatsapp_cloud.is_configured(settings):
+        if telegram_bot.is_configured(settings):
+            summary["telegram_attempts"] += await dispatch_queued_whatsapp(
+                settings,
+                organization_id=org_id,
+                owner_id=owner_user_id,
+                local_now=local_now,
+                channel="telegram",
+            )
+        elif whatsapp_cloud.is_configured(settings):
             summary["whatsapp_attempts"] += await dispatch_queued_whatsapp(
                 settings, organization_id=org_id, owner_id=owner_user_id, local_now=local_now
             )

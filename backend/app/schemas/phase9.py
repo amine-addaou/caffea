@@ -38,7 +38,7 @@ NotifCategory = Literal[
     "reports",
 ]
 NotifSeverity = Literal["info", "warning", "critical"]
-NotifChannel = Literal["in_app", "email", "whatsapp_business", "sms", "push"]
+NotifChannel = Literal["in_app", "email", "whatsapp_business", "telegram", "sms", "push"]
 NotifLocale = Literal["fr", "en", "ar", "ary"]
 
 
@@ -147,6 +147,7 @@ class NotificationPreferenceResponse(BaseModel):
     categories: list[str]
     opted_out: bool
     whatsapp_opted_in: bool = False
+    telegram_linked: bool = False
 
 
 class NotificationDispatchRequest(BaseModel):
