@@ -3215,7 +3215,15 @@ export function OperationsWorkspace() {
                             void runAction(async () => {
                               const r = await importPosOrdersCsv(f);
                               setMsg(
-                                tx("posImportDoneTicketsItemsStock", { v0: r.orders_imported, v1: r.items_imported, v2: r.stock_items_updated })
+                                [
+                                  tx("posImportDoneTicketsItemsStock", { v0: r.orders_imported, v1: r.items_imported, v2: r.stock_items_updated }),
+                                  r.orders_already_imported > 0
+                                    ? tx("posImportAlreadyImported", { v0: r.orders_already_imported })
+                                    : "",
+                                  r.skipped_rows > 0 ? tx("posImportSkippedRows", { v0: r.skipped_rows }) : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" ")
                               );
                             });
                             e.target.value = "";

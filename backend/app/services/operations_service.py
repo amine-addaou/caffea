@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import hashlib
 import io
 import re
 import secrets
@@ -49,6 +50,7 @@ from app.schemas.phase4 import (
     PosTicketIngestRequest,
     PosTicketIngestResponse,
     PosTicketLineItem,
+    PosWebhookIgnoredResponse,
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
@@ -2436,6 +2438,8 @@ async def _persist_pos_ticket(
     for line in payload.items:
         matched_prod = prod_by_name.get(line.name.strip().lower())
         unit_price = line.unit_price
+        if unit_price is None and line.line_total is not None:
+            unit_price = line.line_total / Decimal(line.quantity)
         if unit_price is None and matched_prod is not None:
             unit_price = matched_prod.price
         if unit_price is None:
@@ -2445,7 +2449,11 @@ async def _persist_pos_ticket(
                 detail=f"'{line.name.strip()}' has no price and is not in the menu.",
                 status_code=422,
             )
-        line_total = _quantize(unit_price * Decimal(line.quantity))
+        line_total = _quantize(
+            line.line_total
+            if line.unit_price is None and line.line_total is not None
+            else unit_price * Decimal(line.quantity)
+        )
         subtotal += line_total
         order_items.append(
             OrderItem(
@@ -2486,6 +2494,7 @@ async def _persist_pos_ticket(
             stock_items_updated=0,
             total_amount=existing_ord.total_amount,
             currency=existing_ord.currency,
+            already_imported=True,
         )
 
     order = Order(
@@ -2611,40 +2620,86 @@ async def ingest_pos_ticket_authenticated(
         )
 
 
+MAX_POS_IMPORT_TICKETS = 100
+
+
+def _pos_quantity(raw: Any) -> int:
+    try:
+        return max(1, int(float(raw or 1)))
+    except (ValueError, TypeError, OverflowError):
+        return 1
+
+
+def _pos_amount(raw: Any) -> Decimal | None:
+    """Amount sent by a till, or None when missing or unreadable (never a made-up zero)."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        amount = Decimal(str(raw).strip())
+    except InvalidOperation:
+        return None
+    return max(Decimal("0.00"), amount) if amount.is_finite() else None
+
+
+def _square_amount(money: Any) -> Decimal | None:
+    cents = _pos_amount(money.get("amount")) if isinstance(money, dict) else None
+    return None if cents is None else cents / Decimal("100")
+
+
+def _dict_rows(raw: Any) -> list[dict[str, Any]]:
+    return [row for row in raw if isinstance(row, dict)] if isinstance(raw, list) else []
+
+
 def _normalize_external_pos_payload(
     raw: dict[str, Any], *, default_currency: str
-) -> PosTicketIngestRequest:
-    """Normalize real-world POS webhooks (Loyverse, Square, Odoo, Zelty, Lightspeed, SumUp)."""
+) -> list[PosTicketIngestRequest]:
+    """Normalize real-world POS webhooks (Loyverse, Square, Odoo, Zelty, Lightspeed, SumUp).
+
+    Returns one ticket per sale. An empty list means the call held only refunds or cancelled
+    receipts, which are not sales.
+    """
     # 1. Loyverse receipt webhook: {"receipts": [{receipt_number, line_items, ...}]}
-    if isinstance(raw.get("receipts"), list) and raw["receipts"]:
-        rec = raw["receipts"][0] if isinstance(raw["receipts"][0], dict) else {}
-        ext_id = str(rec.get("receipt_number") or rec.get("id") or "").strip() or None
-        raw_lines_val = rec.get("line_items")
-        raw_lines: list[Any] = raw_lines_val if isinstance(raw_lines_val, list) else []
-        items: list[PosTicketLineItem] = []
-        for ln in raw_lines:
-            if not isinstance(ln, dict):
-                continue
-            name = str(ln.get("item_name") or ln.get("name") or "").strip()
-            if not name:
-                continue
-            qty = max(1, int(float(ln.get("quantity") or 1)))
-            price = Decimal(str(ln.get("price") or ln.get("total_money") or "0"))
-            items.append(
-                PosTicketLineItem(
-                    name=name[:160],
-                    quantity=qty,
-                    unit_price=max(Decimal("0"), price),
+    receipts = _dict_rows(raw.get("receipts"))
+    if receipts:
+        sales = [
+            rec
+            for rec in receipts
+            if str(rec.get("receipt_type") or "SALE").strip().upper() != "REFUND"
+            and not rec.get("cancelled_at")
+        ]
+        if not sales:
+            return []
+        tickets: list[PosTicketIngestRequest] = []
+        for rec in sales:
+            items: list[PosTicketLineItem] = []
+            for ln in _dict_rows(rec.get("line_items")):
+                name = str(ln.get("item_name") or ln.get("name") or "").strip()
+                if not name:
+                    continue
+                items.append(
+                    PosTicketLineItem(
+                        name=name[:160],
+                        quantity=_pos_quantity(ln.get("quantity")),
+                        unit_price=_pos_amount(ln.get("price")),
+                        line_total=(
+                            _pos_amount(ln.get("total_money")) if ln.get("price") is None else None
+                        ),
+                    )
                 )
-            )
-        if items:
-            return PosTicketIngestRequest(
-                external_order_id=ext_id,
-                table_number=str(rec.get("dining_option") or "").strip() or None,
-                status="completed",
-                currency=default_currency,
-                items=items,
-            )
+            if items:
+                tickets.append(
+                    PosTicketIngestRequest(
+                        external_order_id=(
+                            str(rec.get("receipt_number") or rec.get("id") or "").strip() or None
+                        ),
+                        table_number=str(rec.get("dining_option") or "").strip() or None,
+                        status="completed",
+                        currency=default_currency,
+                        items=items,
+                    )
+                )
+        if tickets:
+            return tickets
 
     # 2. Square webhook: {"data": {"object": {"order_created"|"order": {...}}}}
     data_obj = raw.get("data")
@@ -2653,29 +2708,28 @@ def _normalize_external_pos_payload(
         sq_order = obj.get("order") or obj.get("order_created") or obj
         if isinstance(sq_order, dict):
             ext_id = str(sq_order.get("order_id") or sq_order.get("id") or "").strip() or None
-            sq_lines_val = sq_order.get("line_items")
-            sq_lines: list[Any] = sq_lines_val if isinstance(sq_lines_val, list) else []
             items = []
-            for ln in sq_lines:
-                if not isinstance(ln, dict):
-                    continue
-                name = str(ln.get("name") or "Article POS").strip()
-                qty = max(1, int(float(ln.get("quantity") or 1)))
-                money = ln.get("base_price_money") or ln.get("total_money") or {}
-                amt_cents = money.get("amount", 0) if isinstance(money, dict) else 0
-                price = Decimal(str(amt_cents)) / Decimal("100")
+            for ln in _dict_rows(sq_order.get("line_items")):
+                unit_price = _square_amount(ln.get("base_price_money"))
                 items.append(
                     PosTicketLineItem(
-                        name=name[:160], quantity=qty, unit_price=max(Decimal("0"), price)
+                        name=str(ln.get("name") or "Article POS").strip()[:160],
+                        quantity=_pos_quantity(ln.get("quantity")),
+                        unit_price=unit_price,
+                        line_total=(
+                            _square_amount(ln.get("total_money")) if unit_price is None else None
+                        ),
                     )
                 )
             if items:
-                return PosTicketIngestRequest(
-                    external_order_id=ext_id,
-                    status="completed",
-                    currency=default_currency,
-                    items=items,
-                )
+                return [
+                    PosTicketIngestRequest(
+                        external_order_id=ext_id,
+                        status="completed",
+                        currency=default_currency,
+                        items=items,
+                    )
+                ]
 
     # 3. Generic / Odoo POS / Zelty / Lightspeed / SumUp / CAFFÉA native JSON
     raw_items = (
@@ -2700,10 +2754,7 @@ def _normalize_external_pos_payload(
             ).strip()
             if not name:
                 continue
-            try:
-                qty = max(1, int(float(ln.get("quantity") or ln.get("qty") or ln.get("qte") or 1)))
-            except (ValueError, TypeError):
-                qty = 1
+            qty = _pos_quantity(ln.get("quantity") or ln.get("qty") or ln.get("qte"))
             raw_p = (
                 ln.get("unit_price")
                 if ln.get("unit_price") is not None
@@ -2713,11 +2764,9 @@ def _normalize_external_pos_payload(
                     else (ln.get("price") if ln.get("price") is not None else ln.get("amount"))
                 )
             )
-            try:
-                unit_p = max(Decimal("0.00"), Decimal(str(raw_p if raw_p is not None else "0")))
-            except InvalidOperation:
-                unit_p = Decimal("0.00")
-            norm_items.append(PosTicketLineItem(name=name[:160], quantity=qty, unit_price=unit_p))
+            norm_items.append(
+                PosTicketLineItem(name=name[:160], quantity=qty, unit_price=_pos_amount(raw_p))
+            )
 
     if not norm_items:
         raise AppError(
@@ -2750,14 +2799,16 @@ def _normalize_external_pos_payload(
         "paid": "completed",
         "closed": "completed",
     }
-    return PosTicketIngestRequest(
-        external_order_id=ext_order,
-        table_number=tbl,
-        customer_name=cust,
-        status=valid_st.get(raw_status, "completed"),
-        currency=str(raw.get("currency") or default_currency).upper()[:3],
-        items=norm_items,
-    )
+    return [
+        PosTicketIngestRequest(
+            external_order_id=ext_order,
+            table_number=tbl,
+            customer_name=cust,
+            status=valid_st.get(raw_status, "completed"),
+            currency=str(raw.get("currency") or default_currency).upper()[:3],
+            items=norm_items,
+        )
+    ]
 
 
 async def ingest_pos_webhook_raw(
@@ -2765,7 +2816,7 @@ async def ingest_pos_webhook_raw(
     raw_payload: dict[str, Any],
     *,
     raw_webhook_secret: str | None,
-) -> PosTicketIngestResponse:
+) -> PosTicketIngestResponse | PosWebhookIgnoredResponse:
     if not raw_webhook_secret or not raw_webhook_secret.strip():
         raise UnauthorizedError(
             "Clé secrète POS manquante (header X-POS-Webhook-Secret ou ?secret=)."
@@ -2798,15 +2849,20 @@ async def ingest_pos_webhook_raw(
         await apply_rls_context(db, organization_id=org.id)
         branch_id = await _resolve_pos_branch_id(db, org)
         auto_deduct = bool(cfg.get("auto_deduct_stock", True))
-        normalized = _normalize_external_pos_payload(raw_payload, default_currency=org.currency)
-        return await _persist_pos_ticket(
-            db,
-            org=org,
-            branch_id=branch_id,
-            payload=normalized,
-            auto_deduct_stock=auto_deduct,
-            actor_user_id=None,
-        )
+        tickets = _normalize_external_pos_payload(raw_payload, default_currency=org.currency)
+        # One transaction for the whole call: a refused ticket leaves nothing half-recorded.
+        results = [
+            await _persist_pos_ticket(
+                db,
+                org=org,
+                branch_id=branch_id,
+                payload=ticket,
+                auto_deduct_stock=auto_deduct,
+                actor_user_id=None,
+            )
+            for ticket in tickets
+        ]
+        return results[0] if results else PosWebhookIgnoredResponse()
 
 
 async def import_pos_orders_csv(
@@ -2843,6 +2899,9 @@ async def import_pos_orders_csv(
     reader = csv.DictReader(io.StringIO(decoded), delimiter=delim)
     grouped: dict[str, tuple[str | None, list[PosTicketLineItem]]] = {}
     skipped = 0
+    # Rows without a ticket number are named after the file content, so another day's file is
+    # never mistaken for this one while sending the same file twice still counts once.
+    file_ref = hashlib.sha256(decoded.encode("utf-8")).hexdigest()[:12].upper()
     for idx, raw_row in enumerate(reader, start=1):
         row: dict[str, str] = {
             (k or "").strip().lower(): str(v or "").strip() for k, v in raw_row.items()
@@ -2867,7 +2926,7 @@ async def import_pos_orders_csv(
             or row.get("n°")
             or row.get("num_ticket")
             or row.get("receipt")
-            or f"Z-{idx:04d}"
+            or f"Z-{file_ref}-{idx:04d}"
         )
         tbl_num = row.get("table_number") or row.get("table") or row.get("zone") or None
         try:
@@ -2887,14 +2946,16 @@ async def import_pos_orders_csv(
                 or row.get("prix_unitaire")
                 or row.get("prix")
                 or row.get("price")
-                or row.get("montant")
-                or row.get("total")
                 or ""
-            ).strip()
+            )
+            # "montant" and "total" are the amount of the whole line, not of one item.
+            is_line_total = not price_raw
+            if is_line_total:
+                price_raw = row.get("montant") or row.get("total") or ""
             price_raw = re.sub(r"\s*(?:mad|dh|dhs|eur|€|\$)$", "", price_raw, flags=re.IGNORECASE)
             price_str = price_raw.replace(",", ".").strip()
-            unit_price = Decimal(price_str)
-            if not unit_price.is_finite() or unit_price < 0:
+            amount = Decimal(price_str)
+            if not amount.is_finite() or amount < 0:
                 raise ValueError("unusable price")
         except (ValueError, InvalidOperation):
             skipped += 1
@@ -2902,10 +2963,28 @@ async def import_pos_orders_csv(
         if order_ref not in grouped:
             grouped[order_ref] = (tbl_num, [])
         grouped[order_ref][1].append(
-            PosTicketLineItem(name=item_name[:160], quantity=qty, unit_price=unit_price)
+            PosTicketLineItem(
+                name=item_name[:160],
+                quantity=qty,
+                unit_price=None if is_line_total else amount,
+                line_total=amount if is_line_total else None,
+            )
+        )
+
+    # Refused as a whole: importing only the first tickets would silently lose the other sales.
+    if len(grouped) > MAX_POS_IMPORT_TICKETS:
+        raise AppError(
+            code="pos_import_too_many_tickets",
+            title="Too Many POS Tickets",
+            detail=(
+                f"Ce fichier contient {len(grouped)} tickets, le maximum est "
+                f"{MAX_POS_IMPORT_TICKETS}. Découpez-le en plusieurs fichiers."
+            ),
+            status_code=422,
         )
 
     orders_imported = 0
+    already_imported = 0
     items_imported = 0
     stock_updated_total = 0
 
@@ -2926,7 +3005,7 @@ async def import_pos_orders_csv(
         cfg = _get_pos_cfg(org)
         auto_deduct = bool(cfg.get("auto_deduct_stock", True))
 
-        for order_ref, (tbl_num, line_items) in list(grouped.items())[:100]:
+        for order_ref, (tbl_num, line_items) in grouped.items():
             res = await _persist_pos_ticket(
                 db,
                 org=org,
@@ -2941,12 +3020,16 @@ async def import_pos_orders_csv(
                 auto_deduct_stock=auto_deduct,
                 actor_user_id=principal.user_id,
             )
+            if res.already_imported:
+                already_imported += 1
+                continue
             orders_imported += 1
             items_imported += res.items_count
             stock_updated_total += res.stock_items_updated
 
     return PosCsvImportResponse(
         orders_imported=orders_imported,
+        orders_already_imported=already_imported,
         items_imported=items_imported,
         stock_items_updated=stock_updated_total,
         skipped_rows=skipped,
