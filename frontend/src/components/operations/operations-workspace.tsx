@@ -113,7 +113,7 @@ import {
   type TableStatus,
   type VisionLiveOperationsData,
 } from "@/lib/api";
-import { apiErrorText, labelText } from "@/lib/ui-text";
+import { apiErrorText, labelText, presetText } from "@/lib/ui-text";
 import { formatPriceModifiers, parsePriceModifiers } from "@/lib/product-choices";
 import { cn } from "@/lib/utils";
 
@@ -124,95 +124,63 @@ const POS_PROVIDERS: ReadonlyArray<{
   label: string;
   hint: string;
   mode: "webhook" | "file" | "both";
-  steps: readonly [string, string, string];
+  stepKeys: readonly [string, string, string];
 }> = [
   {
     key: "loyverse",
     label: "Loyverse POS",
     hint: "builtInWebhookCsvExport",
     mode: "both",
-    steps: [
-      "Cliquez sur « Activer la connexion » ci-dessous puis copiez l'URL complète (clé intégrée).",
-      "Dans Loyverse Back Office → Intégrations → Webhooks, créez un webhook « receipts.update » et collez l'URL.",
-      "Envoyez un ticket test à droite : chaque vente Loyverse mettra à jour Commandes, Stock et Bilan automatiquement.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepLoyverse", "posStepTest"],
   },
   {
     key: "square",
     label: "Square POS",
     hint: "liveWebhook",
     mode: "webhook",
-    steps: [
-      "Activez la connexion ci-dessous et copiez l'URL Webhook complète.",
-      "Dans Square Developer / Apps → Webhooks, abonnez-vous à « order.created » et « order.updated » avec cette URL.",
-      "Validez avec le bouton « Envoyer un ticket test » pour confirmer la liaison Commandes & Stock.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepSquare", "posStepTest"],
   },
   {
     key: "sumup",
     label: "SumUp Caisse",
     hint: "Webhook / Zapier / CSV",
     mode: "both",
-    steps: [
-      "Activez la connexion ci-dessous pour générer votre adresse de réception sécurisée.",
-      "Connectez SumUp via Zapier/Make (action HTTP POST vers l'URL complète) ou importez votre export Z-Caisse Excel/CSV à droite.",
-      "Vérifiez la réception immédiate dans l'onglet Commandes et dans le module Stock.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepSumup", "posStepTest"],
   },
   {
     key: "lightspeed",
     label: "Lightspeed",
     hint: "Webhook REST",
     mode: "webhook",
-    steps: [
-      "Activez le connecteur ci-dessous et copiez l'URL Webhook + la clé X-POS-Webhook-Secret.",
-      "Dans Lightspeed Back Office → Intégrations / Webhooks, collez l'URL pour les tickets clôturés.",
-      "Testez en 1 clic à droite pour confirmer la déduction automatique du stock.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepLightspeed", "posStepTest"],
   },
   {
     key: "zelty",
     label: "Zelty / Tiller",
     hint: "liveWebhook",
     mode: "webhook",
-    steps: [
-      "Activez la connexion ci-dessous et copiez l'URL complète (clé intégrée).",
-      "Dans Zelty → Paramètres → API & Webhooks, ajoutez un webhook sur la création/clôture de commande.",
-      "Les tables, articles et montants remontent instantanément dans CAFFÉA.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepZelty", "posStepTest"],
   },
   {
     key: "odoo_pos",
     label: "Odoo POS",
     hint: "Webhook JSON / CSV",
     mode: "both",
-    steps: [
-      "Activez la connexion ci-dessous pour obtenir votre URL Webhook sécurisée.",
-      "Dans Odoo (Automatisation sur pos.order) envoyez un POST JSON vers l'URL complète, ou exportez vos ventes en .xlsx / .csv.",
-      "Testez un ticket à droite : les quantités en stock sont synchronisées instantanément.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepOdoo", "posStepTest"],
   },
   {
     key: "caisse_maroc",
     label: "Caisse Maroc (Ciel/EBP/Sage)",
     hint: "n1ClickZReportCsvImport",
     mode: "file",
-    steps: [
-      "Aucune configuration technique requise sur votre PC de caisse.",
-      "En fin de service (ou à midi), exportez le journal des ventes / Z-Caisse en Excel (.xlsx) ou CSV depuis votre logiciel.",
-      "Glissez le fichier dans « Importer un export Z-Caisse » à droite : CAFFÉA reconnaît automatiquement colonnes, quantités et prix.",
-    ],
+    stepKeys: ["posStepMaroc1", "posStepMaroc2", "posStepMaroc3"],
   },
   {
     key: "generic_webhook",
     label: "otherPosSoftware",
     hint: "universalJsonWebhook",
     mode: "both",
-    steps: [
-      "Activez le connecteur et copiez l'URL complète (format JSON standard accepté).",
-      "Envoyez un POST JSON (order_number, table_number, items[]) ou importez un export Excel/CSV en fin de journée.",
-      "Chaque ticket alimente automatiquement Commandes, Stock, Contrôle salle et Bilan quotidien.",
-    ],
+    stepKeys: ["posStepActivateUrl", "posStepGeneric", "posStepTest"],
   },
 ];
 
@@ -1787,22 +1755,22 @@ export function OperationsWorkspace() {
                                 <BellRing className="h-3.5 w-3.5 text-brass shrink-0" />
                                 {ord.table_number ? (
                                   <span>
-                                    Routage auto zone{" "}
+                                    {tx("autoRouteZone")}{" "}
                                     <strong className="text-foreground">
-                                      {targetServer.zoneLabel}
+                                      {presetText(tx, targetServer.zoneLabel)}
                                     </strong>{" "}
                                     :{" "}
                                     <strong className="text-foreground">
-                                      {targetServer.name ?? "Responsable"}
+                                      {targetServer.name ?? tx("managerFallback")}
                                     </strong>
                                   </span>
                                 ) : (
-                                  <span>Serveur / Barista à alerter :</span>
+                                  <span>{tx("waiterToAlert")}</span>
                                 )}
                               </div>
                               {activeEmployees.length > 0 ? (
                                 <select
-                                  aria-label="Choisir le serveur à alerter"
+                                  aria-label={tx("chooseWaiterAria")}
                                   value={orderServerPick[ord.id] ?? targetServer.empId ?? ""}
                                   onChange={(e) =>
                                     setOrderServerPick((prev) => ({
@@ -1814,7 +1782,7 @@ export function OperationsWorkspace() {
                                 >
                                   {activeEmployees.map((emp) => (
                                     <option key={emp.id} value={emp.id}>
-                                      {emp.full_name} · {getEmployeeZone(emp)}
+                                      {emp.full_name} · {presetText(tx, getEmployeeZone(emp))}
                                       {emp.phone_number ? " (WhatsApp)" : ""}
                                     </option>
                                   ))}
@@ -1824,7 +1792,7 @@ export function OperationsWorkspace() {
                                   href="/employees"
                                   className="text-primary underline-offset-2 hover:underline"
                                 >
-                                  + Ajouter vos serveurs
+                                  {tx("addYourWaiters")}
                                 </Link>
                               )}
                             </div>
@@ -1936,13 +1904,13 @@ export function OperationsWorkspace() {
                                             setOrders((prev) =>
                                               prev.map((o) => (o.id === ord.id ? updated : o))
                                             );
-                                          }, `Commande ${ord.order_number} annulée.`);
+                                          }, tx("orderCancelled", { v0: ord.order_number }));
                                         } finally {
                                           setBusyOrderId(null);
                                         }
                                       }}
                                     >
-                                      Confirmer annulation
+                                      {tx("confirmCancel")}
                                     </Button>
                                     <Button
                                       size="sm"
@@ -1950,7 +1918,7 @@ export function OperationsWorkspace() {
                                       variant="ghost"
                                       onClick={() => setConfirmCancelOrderId(null)}
                                     >
-                                      Non
+                                      {tx("noBtn")}
                                     </Button>
                                   </div>
                                 ) : (
@@ -1962,7 +1930,7 @@ export function OperationsWorkspace() {
                                     onClick={() => setConfirmCancelOrderId(ord.id)}
                                   >
                                     <X className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
-                                    <span className="text-terracotta">Annuler</span>
+                                    <span className="text-terracotta">{tx("cancel")}</span>
                                   </Button>
                                 )}
                               </>
@@ -2065,7 +2033,7 @@ export function OperationsWorkspace() {
                         );
                         void runAction(
                           () => updateTable(tableId, { pos_x: posX, pos_y: posY }).then(() => {}),
-                          "Position de la table enregistrée sur le plan 2D."
+                          tx("tablePositionSaved")
                         );
                       }}
                       onOpenQr={(node) => openTableQrModal(node.id, node.tableNumber, node.zone)}
@@ -2172,10 +2140,10 @@ export function OperationsWorkspace() {
 
                         <div className="space-y-1.5">
                           <Input
-                            label="Zone de service (reliée aux serveurs & caméras)"
+                            label={tx("serviceAreaLinked")}
                             value={tableZone}
                             onChange={(e) => setTableZone(e.target.value)}
-                            placeholder="Salle Principale"
+                            placeholder={presetText(tx, "Salle Principale")}
                           />
                           <div className="flex flex-wrap gap-1.5">
                             {TABLE_ZONE_PRESETS.map((z) => (
@@ -2190,7 +2158,7 @@ export function OperationsWorkspace() {
                                     : "border-border text-muted-foreground hover:border-brass/60 hover:text-foreground"
                                 )}
                               >
-                                {z}
+                                {presetText(tx, z)}
                               </button>
                             ))}
                           </div>
@@ -2200,7 +2168,7 @@ export function OperationsWorkspace() {
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-medium text-foreground">
-                              Emplacement dans le café (cliquez pour placer)
+                              {tx("cafePlacementClick")}
                             </span>
                             <span className="font-mono text-[11px] text-muted-foreground">
                               X {Math.round(tablePosX / 10)}% · Y {Math.round(tablePosY / 10)}%
@@ -2209,7 +2177,7 @@ export function OperationsWorkspace() {
                           <div
                             role="button"
                             tabIndex={0}
-                            aria-label="Cliquer pour choisir la position de la table"
+                            aria-label={tx("cafePlacementClick")}
                             onClick={(e) => {
                               const rect = e.currentTarget.getBoundingClientRect();
                               const rx = Math.max(
@@ -2238,7 +2206,7 @@ export function OperationsWorkspace() {
                             }}
                           >
                             <div className="pointer-events-none absolute inset-x-3 top-2 flex items-center justify-center rounded-lg border border-dashed border-brass/50 bg-brass/10 py-1 text-[10px] font-mono font-semibold uppercase tracking-widest text-brass">
-                              Comptoir / Bar
+                              {tx("barCounterLabel")}
                             </div>
                             {tables
                               .filter((tb) => tb.id !== editingTableId)
@@ -2261,17 +2229,17 @@ export function OperationsWorkspace() {
                               }}
                               className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-lg border-2 border-primary bg-primary px-2 py-0.5 font-mono text-[10px] font-bold text-primary-foreground shadow-md"
                             >
-                              {tableNum.trim() || "Nouvelle"}
+                              {tableNum.trim() || tx("newTableShort")}
                             </span>
                             <span className="pointer-events-none absolute bottom-1.5 left-2.5 text-[9px] font-mono uppercase tracking-wider text-muted-foreground">
-                              Entrée
+                              {tx("entrance")}
                             </span>
                           </div>
                         </div>
 
                         <Input
-                          label="Repère caméra / Notes (optionnel)"
-                          placeholder="Près de la vitrine, sous caméra 1, prise électrique..."
+                          label={tx("cameraLandmarkNotes")}
+                          placeholder={tx("cameraLandmarkPh")}
                           value={tableNotes}
                           onChange={(e) => setTableNotes(e.target.value)}
                         />
@@ -2981,15 +2949,17 @@ export function OperationsWorkspace() {
                 {/* Automated End-to-End Flow Banner */}
                 <Card className="lg:col-span-12 border-brass/35 bg-gradient-to-r from-card via-card to-brass/5">
                   <CardContent className="grid grid-cols-2 gap-3 py-4 text-xs sm:grid-cols-4">
-                    {[
-                      ["1. Ticket caisse reçu", "Temps réel (Webhook) ou export Z-Caisse Excel/CSV"],
-                      ["2. Stock mis à jour", "Déduction automatique des quantités vendues"],
-                      ["3. Contrôle salle & caméras", "Croisement des ventes avec le comptoir"],
-                      ["4. Bilan & Fidélité", "Chiffre d'affaires & rapport quotidien auto"],
-                    ].map(([title, sub]) => (
-                      <div key={title} className="rounded-xl border border-border/70 bg-background/70 p-3">
-                        <p className="font-semibold text-foreground">{title}</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">{sub}</p>
+                    {(
+                      [
+                        ["posFlow1Title", "posFlow1Sub"],
+                        ["posFlow2Title", "posFlow2Sub"],
+                        ["posFlow3Title", "posFlow3Sub"],
+                        ["posFlow4Title", "posFlow4Sub"],
+                      ] as const
+                    ).map(([titleKey, subKey]) => (
+                      <div key={titleKey} className="rounded-xl border border-border/70 bg-background/70 p-3">
+                        <p className="font-semibold text-foreground">{tx(titleKey)}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">{tx(subKey)}</p>
                       </div>
                     ))}
                   </CardContent>
@@ -3028,23 +2998,23 @@ export function OperationsWorkspace() {
                       <div className="rounded-2xl border border-brass/35 bg-brass/6 p-4 space-y-2.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-semibold text-foreground">
-                            Guide rapide · {selectedPosInfo.label}
+                            {tx("quickGuideFor", { v0: labelText(tx, selectedPosInfo.label) })}
                           </p>
                           <Badge variant={selectedPosInfo.mode === "file" ? "sage" : "brass"}>
                             {selectedPosInfo.mode === "file"
-                              ? "Recommandé : Import Excel / CSV"
+                              ? tx("posModeFile")
                               : selectedPosInfo.mode === "webhook"
-                                ? "Connexion temps réel (Webhook)"
-                                : "Webhook temps réel ou Excel / CSV"}
+                                ? tx("posModeWebhook")
+                                : tx("posModeBoth")}
                           </Badge>
                         </div>
                         <ol className="space-y-1.5 text-muted-foreground">
-                          {selectedPosInfo.steps.map((stepText, idx) => (
+                          {selectedPosInfo.stepKeys.map((stepKey, idx) => (
                             <li key={idx} className="flex items-start gap-2">
                               <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/20 font-mono text-[10px] font-bold text-primary">
                                 {idx + 1}
                               </span>
-                              <span className="text-foreground/90">{stepText}</span>
+                              <span className="text-foreground/90">{tx(stepKey)}</span>
                             </li>
                           ))}
                         </ol>
@@ -3154,8 +3124,7 @@ export function OperationsWorkspace() {
                             {fullUrlWithSecret ? (
                               <div className="space-y-1">
                                 <p className="font-semibold text-sage">
-                                  Option la plus simple — URL complète prête à coller (Loyverse,
-                                  Zelty, Zapier, Make) :
+                                  {tx("posFullUrlLabel")}
                                 </p>
                                 <div className="flex items-center gap-2">
                                   <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
@@ -3231,10 +3200,10 @@ export function OperationsWorkspace() {
                       <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-brass/55 bg-background/80 p-5 text-center text-xs hover:bg-muted/30">
                         <Upload className="h-5 w-5 text-primary" aria-hidden="true" />
                         <span className="font-medium text-foreground">
-                          Importer un export Z-Caisse (.xlsx ou .csv)
+                          {tx("posImportZBtn")}
                         </span>
                         <span className="text-[11px] text-muted-foreground">
-                          Délimiteurs virgule, point-virgule ou tabulation détectés automatiquement
+                          {tx("posImportDelimHint")}
                         </span>
                         <input
                           type="file"
@@ -3349,13 +3318,13 @@ export function OperationsWorkspace() {
                   className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
                 >
                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Envoyer sur WhatsApp</span>
+                  <span>{tx("sendOnWhatsapp")}</span>
                 </a>
               ) : null}
             </div>
             <button
               type="button"
-              aria-label="Fermer"
+              aria-label={tx("close")}
               onClick={() => {
                 setMsg(null);
                 setErr(null);

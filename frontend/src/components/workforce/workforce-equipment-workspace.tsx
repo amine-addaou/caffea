@@ -72,44 +72,44 @@ import {
   type WorkforceShiftData,
   type WorkforceTaskData,
 } from "@/lib/api";
-import { apiErrorText } from "@/lib/ui-text";
+import { apiErrorText, labelText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 type TabKey = "shifts" | "tasks" | "equipment" | "reminders";
 
-const EQUIPMENT_TYPE_LABELS: Record<string, string> = {
-  espresso_machine: "Machine Espresso",
-  grinder: "Moulin à café",
-  refrigerator: "Réfrigérateur / Vitrine",
-  freezer: "Congélateur",
-  pos_terminal: "Caisse / Terminal POS",
-  receipt_printer: "Imprimante tickets",
-  camera: "Caméra de salle",
-  network: "Routeur / Wi-Fi",
-  other: "Autre matériel",
+const EQUIPMENT_TYPE_KEYS: Record<string, string> = {
+  espresso_machine: "espressoMachine",
+  grinder: "grinder",
+  refrigerator: "refrigerator",
+  freezer: "freezer",
+  pos_terminal: "posTerminal",
+  receipt_printer: "receiptPrinter",
+  camera: "camera",
+  network: "network",
+  other: "other",
 };
 
-const EQUIPMENT_STATUS_LABELS: Record<string, string> = {
-  operational: "Opérationnel",
-  maintenance_due: "Entretien prévu",
-  under_repair: "En réparation",
-  out_of_service: "Hors service",
-  retired: "Retiré",
+const EQUIPMENT_STATUS_KEYS: Record<string, string> = {
+  operational: "eqStatusOperational",
+  maintenance_due: "eqStatusDue",
+  under_repair: "eqStatusRepair",
+  out_of_service: "eqStatusRetired",
+  retired: "eqStatusRetired",
 };
 
-const RECORD_TYPE_LABELS: Record<string, string> = {
-  preventive: "Préventif",
-  incident: "Incident",
-  repair: "Réparation",
-  inspection: "Inspection",
-  calibration: "Calibration",
+const RECORD_TYPE_KEYS: Record<string, string> = {
+  preventive: "preventive",
+  incident: "incident",
+  repair: "repair",
+  inspection: "inspection",
+  calibration: "calibration",
 };
 
-const SEVERITY_LABELS: Record<string, string> = {
-  low: "Faible",
-  medium: "Moyenne",
-  high: "Élevée",
-  critical: "Critique",
+const SEVERITY_KEYS: Record<string, string> = {
+  low: "low",
+  medium: "medium",
+  high: "high",
+  critical: "critical",
 };
 
 export function WorkforceEquipmentWorkspace({
@@ -484,7 +484,7 @@ export function WorkforceEquipmentWorkspace({
           service_provider_phone: eqProviderPhone.trim() || null,
         });
         setEquipment((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-        setBanner(`Équipement « ${updated.name} » mis à jour.`);
+        setBanner(tx("eqUpdatedMsg", { v0: updated.name }));
         resetEquipmentForm();
       } else {
         const created = await createEquipmentAsset({
@@ -519,7 +519,10 @@ export function WorkforceEquipmentWorkspace({
       const updated = await updateEquipmentAsset(eqId, { status: nextStatus });
       setEquipment((prev) => prev.map((it) => (it.id === eqId ? updated : it)));
       setBanner(
-        `Statut de « ${updated.name} » mis à jour (${EQUIPMENT_STATUS_LABELS[nextStatus] ?? nextStatus}).`
+        tx("eqStatusUpdatedMsg", {
+          v0: updated.name,
+          v1: labelText(tx, EQUIPMENT_STATUS_KEYS[nextStatus] ?? nextStatus),
+        })
       );
       refresh();
     } catch (err) {
@@ -1204,16 +1207,14 @@ export function WorkforceEquipmentWorkspace({
                       ) : null}
                     </CardTitle>
                     <CardDescription>
-                      Sélectionnez une machine pour lancer un diagnostic, contacter le technicien
-                      SAV ou consulter son historique.
+                      {tx("eqSelectHint")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-2">
                       {equipment.length === 0 ? (
                         <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                          Aucun équipement enregistré. Ajoutez votre machine espresso, moulin,
-                          réfrigérateur ou caisse ci-dessous.
+                          {tx("eqEmptyHint")}
                         </p>
                       ) : null}
                       {equipment.map((eq) => (
@@ -1242,22 +1243,22 @@ export function WorkforceEquipmentWorkspace({
                                     : "brass"
                               }
                             >
-                              {EQUIPMENT_STATUS_LABELS[eq.status] ?? eq.status}
+                              {labelText(tx, EQUIPMENT_STATUS_KEYS[eq.status] ?? eq.status)}
                             </Badge>
                           </div>
                           <p className="mt-1 font-mono text-[11px] text-muted-foreground">
                             {eq.asset_code} ·{" "}
-                            {EQUIPMENT_TYPE_LABELS[eq.equipment_type] ?? eq.equipment_type}
+                            {labelText(tx, EQUIPMENT_TYPE_KEYS[eq.equipment_type] ?? eq.equipment_type)}
                             {eq.location_in_branch ? ` · ${eq.location_in_branch}` : ""}
                           </p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             {eq.next_maintenance_due ? (
                               <span className="text-[11px] text-muted-foreground">
-                                Prochain entretien : <strong>{eq.next_maintenance_due}</strong>
+                                {tx("eqNextService")} <strong>{eq.next_maintenance_due}</strong>
                               </span>
                             ) : null}
                             {eq.is_maintenance_due ? (
-                              <Badge variant="terracotta">Entretien requis</Badge>
+                              <Badge variant="terracotta">{tx("eqServiceNeeded")}</Badge>
                             ) : null}
                           </div>
                         </button>
@@ -1270,7 +1271,7 @@ export function WorkforceEquipmentWorkspace({
                         className="space-y-2.5 border-t border-border pt-4"
                       >
                         <p className="text-xs font-semibold uppercase tracking-wider text-brass">
-                          {editingEqId ? tx("edit") : tx("registerEquipment")}
+                          {editingEqId ? tx("edit2") : tx("registerEquipment")}
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
@@ -1311,7 +1312,7 @@ export function WorkforceEquipmentWorkspace({
                             onChange={(e) => setEqBrand(e.target.value)}
                           />
                           <Input
-                            placeholder="Emplacement (Comptoir...)"
+                            placeholder={tx("eqLocationPh")}
                             value={eqLocation}
                             onChange={(e) => setEqLocation(e.target.value)}
                           />
@@ -1338,7 +1339,7 @@ export function WorkforceEquipmentWorkspace({
                             onChange={(e) => setEqProvider(e.target.value)}
                           />
                           <Input
-                            placeholder="WhatsApp SAV (+212 6...)"
+                            placeholder={tx("eqWhatsappSavPh")}
                             value={eqProviderPhone}
                             onChange={(e) => setEqProviderPhone(e.target.value)}
                           />
@@ -1365,14 +1366,17 @@ export function WorkforceEquipmentWorkspace({
                               </Badge>
                             </div>
                             <CardDescription>
-                              {EQUIPMENT_TYPE_LABELS[selectedEq.equipment_type] ??
-                                selectedEq.equipment_type}
+                              {labelText(
+                                tx,
+                                EQUIPMENT_TYPE_KEYS[selectedEq.equipment_type] ??
+                                  selectedEq.equipment_type
+                              )}
                               {selectedEq.brand ? ` · ${selectedEq.brand}` : ""}
                               {selectedEq.location_in_branch
                                 ? ` · ${selectedEq.location_in_branch}`
                                 : ""}
                               {selectedEq.service_provider_name
-                                ? ` · SAV : ${selectedEq.service_provider_name}`
+                                ? ` · ${selectedEq.service_provider_name}`
                                 : ""}
                               {selectedEq.service_provider_phone
                                 ? ` (${selectedEq.service_provider_phone})`
@@ -1382,7 +1386,7 @@ export function WorkforceEquipmentWorkspace({
                           {canManageEquipment && (
                             <div className="flex flex-wrap items-center gap-1.5">
                               <select
-                                aria-label="Changer le statut de l'équipement"
+                                aria-label={tx("status")}
                                 value={selectedEq.status}
                                 onChange={(e) =>
                                   void handleEquipmentStatusChange(
@@ -1396,10 +1400,10 @@ export function WorkforceEquipmentWorkspace({
                                 }
                                 className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs"
                               >
-                                <option value="operational">Opérationnel</option>
-                                <option value="maintenance_due">Entretien prévu</option>
-                                <option value="under_repair">En réparation</option>
-                                <option value="retired">Retiré</option>
+                                <option value="operational">{tx("eqStatusOperational")}</option>
+                                <option value="maintenance_due">{tx("eqStatusDue")}</option>
+                                <option value="under_repair">{tx("eqStatusRepair")}</option>
+                                <option value="retired">{tx("eqStatusRetired")}</option>
                               </select>
                               <Button
                                 size="sm"
@@ -1408,7 +1412,7 @@ export function WorkforceEquipmentWorkspace({
                                 onClick={() => startEditEquipment(selectedEq)}
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
-                                <span>{tx("edit")}</span>
+                                <span>{tx("edit2")}</span>
                               </Button>
                               {confirmDeleteEqId === selectedEq.id ? (
                                 <div className="inline-flex items-center gap-1 rounded-lg border border-terracotta/50 bg-terracotta/10 px-1.5 py-0.5">
@@ -1426,7 +1430,7 @@ export function WorkforceEquipmentWorkspace({
                                     variant="ghost"
                                     onClick={() => setConfirmDeleteEqId(null)}
                                   >
-                                    Non
+                                    {tx("noBtn")}
                                   </Button>
                                 </div>
                               ) : (
@@ -1448,11 +1452,10 @@ export function WorkforceEquipmentWorkspace({
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/80 p-3 text-xs">
                           <div className="space-y-0.5">
                             <p className="font-semibold text-foreground">
-                              Diagnostic &amp; Alerte Technicien SAV
+                              {tx("eqDiagTitle")}
                             </p>
                             <p className="text-muted-foreground">
-                              Analyse l&apos;historique des pannes (90 j), les échéances et génère
-                              un message technique prêt à envoyer sur WhatsApp.
+                              {tx("eqDiagSub")}
                             </p>
                           </div>
                           <Button
@@ -1465,8 +1468,8 @@ export function WorkforceEquipmentWorkspace({
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
                               {alertingEqId === selectedEq.id
-                                ? "Analyse..."
-                                : "Lancer diagnostic & alerte"}
+                                ? tx("analyzingEllipsis")
+                                : tx("eqDiagRunBtn")}
                             </span>
                           </Button>
                         </div>
@@ -1477,7 +1480,7 @@ export function WorkforceEquipmentWorkspace({
                               <span className="font-semibold text-foreground">
                                 {eqAlertResult.alert_message_fr}
                               </span>
-                              <Badge variant="brass">Alerte enregistrée</Badge>
+                              <Badge variant="brass">{tx("eqAlertSaved")}</Badge>
                             </div>
                             <ul className="space-y-1 text-muted-foreground">
                               {eqAlertResult.recommended_steps_fr.map((act, i) => (
@@ -1496,11 +1499,12 @@ export function WorkforceEquipmentWorkspace({
                               >
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>
-                                  Contacter{" "}
-                                  {eqAlertResult.provider_name ||
-                                    selectedEq.service_provider_name ||
-                                    "le technicien"}{" "}
-                                  sur WhatsApp
+                                  {tx("eqContactWhatsapp", {
+                                    v0:
+                                      eqAlertResult.provider_name ||
+                                      selectedEq.service_provider_name ||
+                                      tx("eqTechnicianFallback"),
+                                  })}
                                 </span>
                               </a>
                             ) : null}
@@ -1513,18 +1517,17 @@ export function WorkforceEquipmentWorkspace({
                   <Card>
                     <CardHeader>
                       <CardTitle className="text-base">
-                        Journal de maintenance &amp; incidents ({maintenanceLogs.length})
+                        {tx("maintenanceIncidentHistory")}{maintenanceLogs.length})
                       </CardTitle>
                       <CardDescription>
-                        Enregistrer un entretien préventif décale automatiquement la prochaine date
-                        d&apos;échéance de l&apos;équipement.
+                        {tx("completingAPreventiveEntryAutomaticallyAdvances")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <div className="space-y-2.5">
                         {maintenanceLogs.length === 0 ? (
                           <p className="py-4 text-center text-xs text-muted-foreground">
-                            Aucune intervention enregistrée sur cet équipement.
+                            {tx("eqNoLogs")}
                           </p>
                         ) : null}
                         {maintenanceLogs.map((rec) => (
@@ -1535,7 +1538,7 @@ export function WorkforceEquipmentWorkspace({
                             <div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <Badge variant="outline">
-                                  {RECORD_TYPE_LABELS[rec.record_type] ?? rec.record_type}
+                                  {labelText(tx, RECORD_TYPE_KEYS[rec.record_type] ?? rec.record_type)}
                                 </Badge>
                                 <Badge
                                   variant={
@@ -1544,12 +1547,13 @@ export function WorkforceEquipmentWorkspace({
                                       : "brass"
                                   }
                                 >
-                                  {SEVERITY_LABELS[rec.severity] ?? rec.severity}
+                                  {labelText(tx, SEVERITY_KEYS[rec.severity] ?? rec.severity)}
                                 </Badge>
                                 <span className="font-medium">{rec.title}</span>
                               </div>
                               <p className="mt-1 text-xs text-muted-foreground">
-                                Statut : {rec.status} · Coût : {rec.cost_amount} {rec.currency}
+                                {tx("status")} {rec.status} {tx("cost")} {rec.cost_amount}{" "}
+                                {rec.currency}
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
@@ -1561,7 +1565,7 @@ export function WorkforceEquipmentWorkspace({
                                   className={buttonVariants({ variant: "ghost", size: "sm" })}
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Pièce jointe
+                                  {tx("file")}
                                 </a>
                               )}
                               {canManageEquipment &&
@@ -1571,7 +1575,7 @@ export function WorkforceEquipmentWorkspace({
                                     variant="secondary"
                                     onClick={() => handleResolveMaintenance(rec.id)}
                                   >
-                                    Résoudre
+                                    {tx("resolve")}
                                   </Button>
                                 )}
                             </div>
@@ -1585,7 +1589,7 @@ export function WorkforceEquipmentWorkspace({
                           className="grid gap-2 border-t border-border pt-4 sm:grid-cols-4"
                         >
                           <select
-                            aria-label="Type d'intervention"
+                            aria-label={tx("recordType")}
                             value={mType}
                             onChange={(e) =>
                               setMType(
@@ -1599,14 +1603,14 @@ export function WorkforceEquipmentWorkspace({
                             }
                             className="h-10 rounded-xl border border-input bg-background px-2 text-xs"
                           >
-                            <option value="preventive">Préventif</option>
-                            <option value="incident">Incident</option>
-                            <option value="repair">Réparation</option>
-                            <option value="inspection">Inspection</option>
-                            <option value="calibration">Calibration</option>
+                            <option value="preventive">{tx("preventive")}</option>
+                            <option value="incident">{tx("incident")}</option>
+                            <option value="repair">{tx("repair")}</option>
+                            <option value="inspection">{tx("inspection")}</option>
+                            <option value="calibration">{tx("calibration")}</option>
                           </select>
                           <select
-                            aria-label="Gravité"
+                            aria-label={tx("severity")}
                             value={mSeverity}
                             onChange={(e) =>
                               setMSeverity(
@@ -1615,25 +1619,25 @@ export function WorkforceEquipmentWorkspace({
                             }
                             className="h-10 rounded-xl border border-input bg-background px-2 text-xs"
                           >
-                            <option value="low">Faible</option>
-                            <option value="medium">Moyenne</option>
-                            <option value="high">Élevée</option>
-                            <option value="critical">Critique</option>
+                            <option value="low">{tx("low")}</option>
+                            <option value="medium">{tx("medium")}</option>
+                            <option value="high">{tx("high")}</option>
+                            <option value="critical">{tx("critical")}</option>
                           </select>
                           <Input
-                            placeholder="Intervention (ex. Détartrage chaudière)"
+                            placeholder={tx("titleAction")}
                             value={mTitle}
                             onChange={(e) => setMTitle(e.target.value)}
                             required
                           />
                           <div className="flex gap-2">
                             <Input
-                              placeholder="Coût MAD"
+                              placeholder={tx("cost2")}
                               value={mCost}
                               onChange={(e) => setMCost(e.target.value)}
                             />
                             <Button type="submit" variant="primary" size="sm">
-                              Ajouter
+                              {tx("log")}
                             </Button>
                           </div>
                         </form>
@@ -1703,7 +1707,7 @@ export function WorkforceEquipmentWorkspace({
                             }}
                           >
                             <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Diagnostic &amp; Alerte</span>
+                            <span>{tx("eqDiagAlertBtn")}</span>
                           </Button>
                         </div>
                       </div>
@@ -1743,13 +1747,13 @@ export function WorkforceEquipmentWorkspace({
                   className={buttonVariants({ variant: "primary", size: "sm" })}
                 >
                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ouvrir WhatsApp</span>
+                  <span>{tx("openWhatsapp")}</span>
                 </a>
               ) : null}
             </div>
             <button
               type="button"
-              aria-label="Fermer"
+              aria-label={tx("close")}
               onClick={() => {
                 setBanner(null);
                 setError(null);

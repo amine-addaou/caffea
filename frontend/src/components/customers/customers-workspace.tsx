@@ -78,23 +78,23 @@ const TIER_PERKS: Record<string, { label: string; perk: string; minPts: string }
   vip: { label: "VIP", perk: "-15 % auto", minPts: "800+ pts" },
 };
 
-const SEGMENT_LABELS: Record<string, string> = {
-  all_opted_in: "Tous les clients QR & membres",
-  champions: "Champions (meilleurs clients)",
-  loyal_regulars: "Fidèles réguliers",
-  new_customers: "Nouveaux clients",
-  at_risk: "Clients à relancer",
-  hibernating: "Clients inactifs",
-  vip_gold: "Membres Gold & VIP",
+const SEGMENT_KEYS: Record<string, string> = {
+  all_opted_in: "allOptedInCustomers",
+  champions: "rfmChampions",
+  loyal_regulars: "rfmLoyalRegulars",
+  new_customers: "rfmNewCustomers",
+  at_risk: "rfmAtRisk",
+  hibernating: "rfmInactive",
+  vip_gold: "goldVip",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  active: "En ligne",
-  paused: "En pause",
-  pending_approval: "En attente",
-  draft: "Brouillon",
-  rejected: "Refusée",
-  completed: "Terminée",
+const STATUS_KEYS: Record<string, string> = {
+  active: "online2",
+  paused: "paused",
+  pending_approval: "pending",
+  draft: "offerDraft",
+  rejected: "offerRejected",
+  completed: "done",
 };
 
 function isoDateDaysFromNow(days: number): string {
@@ -394,7 +394,7 @@ export function CustomersWorkspace() {
           conditions_note: campConditions.trim() || null,
         });
         setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        setBanner(`Offre « ${updated.name} » mise à jour.`);
+        setBanner(tx("offerUpdatedMsg", { v0: updated.name }));
         resetOfferForm();
       } else {
         const created = await createMarketingCampaign({
@@ -414,8 +414,8 @@ export function CustomersWorkspace() {
         setCampaigns((prev) => [created, ...prev]);
         setBanner(
           created.status === "active"
-            ? `Offre « ${created.name} » publiée ! Elle est immédiatement visible sur votre carte QR.`
-            : `Offre « ${created.name} » enregistrée et soumise à validation.`
+            ? tx("offerPublishedMsg", { v0: created.name })
+            : tx("offerPendingMsg", { v0: created.name })
         );
         resetOfferForm();
       }
@@ -436,8 +436,8 @@ export function CustomersWorkspace() {
       setCampaigns((prev) => prev.map((item) => (item.id === c.id ? updated : item)));
       setBanner(
         nextStatus === "active"
-          ? `Offre « ${c.name} » remise en ligne sur la carte QR.`
-          : `Offre « ${c.name} » mise en pause.`
+          ? tx("offerResumedMsg", { v0: c.name })
+          : tx("offerPausedMsg", { v0: c.name })
       );
       refresh();
     } catch (err) {
@@ -528,7 +528,7 @@ export function CustomersWorkspace() {
           imageSrc="/images/hero/chapter-2-espresso.jpg"
           eyebrow={<span>{t("eyebrow")}</span>}
           title={t("title")}
-          subtitle="Fidélisez vos habitués automatiquement à chaque commande QR, publiez vos propres offres avec dates de validité et suivez les avis clients en un seul endroit."
+          subtitle={tx("customersHeroSub")}
         />
 
         {/* Compact KPI Strip */}
@@ -575,10 +575,10 @@ export function CustomersWorkspace() {
         <div className="flex flex-wrap gap-2 border-b border-border pb-3">
           {(
             [
-              ["loyalty", Award, `Clients & Fidélité (${customers.length})`],
-              ["offers", Tag, `Offres & Promotions (${campaigns.length})`],
-              ["rfm", Target, "Analyse RFM"],
-              ["feedback", MessageSquareHeart, `Avis & Réclamations (${feedback.length})`],
+              ["loyalty", Award, tx("tabClientsLoyalty", { v0: String(customers.length) })],
+              ["offers", Tag, tx("tabOffersPromos", { v0: String(campaigns.length) })],
+              ["rfm", Target, tx("tabRfmAnalysis")],
+              ["feedback", MessageSquareHeart, tx("tabReviewsComplaints", { v0: String(feedback.length) })],
             ] as const
           ).map(([key, Icon, label]) => (
             <button
@@ -611,21 +611,19 @@ export function CustomersWorkspace() {
                     <div className="space-y-1.5">
                       <p className="flex items-center gap-1.5 font-semibold text-foreground">
                         <Users className="h-4 w-4 text-brass" />
-                        <span>1. Collecte automatique des clients</span>
+                        <span>{tx("loyaltyHow1Title")}</span>
                       </p>
                       <p className="leading-relaxed text-muted-foreground">
-                        Quand un client scanne un QR Code et entre son téléphone ou e-mail (ou
-                        lorsque vous l&apos;ajoutez ci-dessous), sa fiche fidélité est créée et
-                        créditée automatiquement à chaque commande.
+                        {tx("loyaltyHow1Body")}
                       </p>
                     </div>
                     <div className="space-y-1.5">
                       <p className="flex items-center gap-1.5 font-semibold text-foreground">
                         <Gift className="h-4 w-4 text-brass" />
-                        <span>2. Avantages par niveau (1 pt / 10 MAD)</span>
+                        <span>{tx("loyaltyHow2Title")}</span>
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        <Badge variant="outline">Bronze : points</Badge>
+                        <Badge variant="outline">Bronze : 1 pt / 10 MAD</Badge>
                         <Badge variant="brass">Silver (150 pts) : -5%</Badge>
                         <Badge variant="brass">Gold (400 pts) : -10%</Badge>
                         <Badge variant="sage">VIP (800 pts) : -15%</Badge>
@@ -634,12 +632,10 @@ export function CustomersWorkspace() {
                     <div className="space-y-1.5">
                       <p className="flex items-center gap-1.5 font-semibold text-foreground">
                         <Sparkles className="h-4 w-4 text-brass" />
-                        <span>3. Comment le client voit son avantage</span>
+                        <span>{tx("loyaltyHow3Title")}</span>
                       </p>
                       <p className="leading-relaxed text-muted-foreground">
-                        En scannant le QR du café, le client voit vos{" "}
-                        <strong>Offres du moment</strong> en haut de la carte et peut saisir son
-                        numéro pour voir immédiatement son solde et sa remise appliquée au panier.
+                        {tx("loyaltyHow3Body")}
                       </p>
                     </div>
                   </CardContent>
@@ -650,11 +646,10 @@ export function CustomersWorkspace() {
                     <CardHeader className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <CardTitle>Répertoire des membres ({filteredCustomers.length})</CardTitle>
-                          <CardDescription>
-                            Recherchez un client par nom, téléphone ou e-mail et attribuez des
-                            points bonus en 1 clic.
-                          </CardDescription>
+                          <CardTitle>
+                            {tx("membersDirectory", { v0: String(filteredCustomers.length) })}
+                          </CardTitle>
+                          <CardDescription>{tx("membersDirectorySub")}</CardDescription>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {(["all", "vip", "gold", "silver", "bronze"] as const).map((tier) => (
@@ -669,7 +664,7 @@ export function CustomersWorkspace() {
                                   : "border border-border text-muted-foreground hover:text-foreground"
                               )}
                             >
-                              {tier === "all" ? "Tous" : TIER_PERKS[tier]?.label ?? tier}
+                              {tier === "all" ? tx("allFilter") : TIER_PERKS[tier]?.label ?? tier}
                             </button>
                           ))}
                         </div>
@@ -680,7 +675,7 @@ export function CustomersWorkspace() {
                           type="search"
                           value={custSearch}
                           onChange={(e) => setCustSearch(e.target.value)}
-                          placeholder="Rechercher par nom, téléphone (06...) ou e-mail..."
+                          placeholder={tx("searchCustomerPh")}
                           className="h-10 w-full rounded-xl border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-brass"
                         />
                       </div>
@@ -688,8 +683,7 @@ export function CustomersWorkspace() {
                     <CardContent className="space-y-2.5">
                       {filteredCustomers.length === 0 ? (
                         <p className="py-8 text-center text-sm text-muted-foreground">
-                          Aucun membre fidélité trouvé. Ajoutez un premier client à droite ou
-                          laissez vos clients s&apos;inscrire depuis le Menu QR.
+                          {tx("noMembersFound")}
                         </p>
                       ) : null}
                       {filteredCustomers.map((c) => {
@@ -708,11 +702,13 @@ export function CustomersWorkspace() {
                                   {perkInfo?.perk}
                                 </Badge>
                                 <Badge variant={c.marketing_opt_in ? "sage" : "outline"}>
-                                  {c.marketing_opt_in ? "Offres acceptées" : "Sans promo"}
+                                  {c.marketing_opt_in
+                                    ? tx("offersAccepted")
+                                    : tx("noPromosOptOut")}
                                 </Badge>
                               </div>
                               <p className="font-mono text-xs text-muted-foreground">
-                                {c.loyalty_points} pts · {c.visits_count} visite(s) ·{" "}
+                                {c.loyalty_points} {tx("pts")} {c.visits_count} {tx("visitS")}{" "}
                                 {c.total_spent} MAD
                                 {c.phone_number ? ` · ${c.phone_number}` : ""}
                                 {c.email ? ` · ${c.email}` : ""}
@@ -747,7 +743,7 @@ export function CustomersWorkspace() {
                                           );
                                       }}
                                     >
-                                      Confirmer
+                                      {tx("confirm")}
                                     </Button>
                                     <Button
                                       size="sm"
@@ -755,7 +751,7 @@ export function CustomersWorkspace() {
                                       variant="ghost"
                                       onClick={() => setConfirmDeleteCustId(null)}
                                     >
-                                      Non
+                                      {tx("noBtn")}
                                     </Button>
                                   </div>
                                 ) : (
@@ -763,7 +759,7 @@ export function CustomersWorkspace() {
                                     size="sm"
                                     variant="ghost"
                                     type="button"
-                                    aria-label={`Supprimer ${c.full_name}`}
+                                    aria-label={tx("delete", { v0: c.full_name })}
                                     onClick={() => setConfirmDeleteCustId(c.id)}
                                   >
                                     <Trash2 className="h-4 w-4 text-terracotta" aria-hidden="true" />
@@ -782,30 +778,27 @@ export function CustomersWorkspace() {
                       <CardHeader>
                         <CardTitle className="flex items-center gap-2 text-base">
                           <Plus className="h-4 w-4 text-brass" aria-hidden="true" />
-                          <span>Inscrire un client fidélité</span>
+                          <span>{tx("enrollCustomerTitle")}</span>
                         </CardTitle>
-                        <CardDescription>
-                          Enregistrez un habitué au comptoir pour qu&apos;il cumule ses points dès
-                          sa prochaine visite.
-                        </CardDescription>
+                        <CardDescription>{tx("enrollCustomerSub")}</CardDescription>
                       </CardHeader>
                       <CardContent>
                         <form onSubmit={handleAddCustomer} className="space-y-3">
                           <Input
-                            label="Nom complet"
+                            label={tx("fullName")}
                             placeholder="Sara Bennani"
                             value={custName}
                             onChange={(e) => setCustName(e.target.value)}
                             required
                           />
                           <Input
-                            label="Téléphone (utilisé sur le Menu QR)"
+                            label={tx("phoneQrLabel")}
                             placeholder="06..."
                             value={custPhone}
                             onChange={(e) => setCustPhone(e.target.value)}
                           />
                           <Input
-                            label="E-mail (optionnel)"
+                            label={tx("emailOptional")}
                             type="email"
                             placeholder="client@exemple.com"
                             value={custEmail}
@@ -817,10 +810,10 @@ export function CustomersWorkspace() {
                               checked={custOptIn}
                               onChange={(e) => setCustOptIn(e.target.checked)}
                             />
-                            <span>Client consentant aux offres promotionnelles (Loi 09-08)</span>
+                            <span>{tx("consentOptInLabel")}</span>
                           </label>
                           <Button type="submit" variant="gold" className="w-full">
-                            Ajouter au programme fidélité
+                            {tx("addToLoyaltyBtn")}
                           </Button>
                         </form>
                       </CardContent>
@@ -837,20 +830,14 @@ export function CustomersWorkspace() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <Megaphone className="h-5 w-5 text-brass" aria-hidden="true" />
-                      <span>Vos offres &amp; promotions ({campaigns.length})</span>
+                      <span>{tx("yourOffersTitle", { v0: String(campaigns.length) })}</span>
                     </CardTitle>
-                    <CardDescription>
-                      Toute offre au statut « En ligne » dans sa période de validité s&apos;affiche
-                      automatiquement sur votre carte QR client. Modifiez, mettez en pause ou
-                      supprimez à tout moment.
-                    </CardDescription>
+                    <CardDescription>{tx("yourOffersSub")}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {campaigns.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                        Aucune offre créée pour le moment. Utilisez le formulaire à droite pour
-                        publier votre première promotion (ex. Happy Hour Matin -15%, Formule Brunch,
-                        Offre Fidélité…).
+                        {tx("noOffersYet")}
                       </div>
                     ) : null}
                     {campaigns.map((c) => {
@@ -874,7 +861,7 @@ export function CustomersWorkspace() {
                               ) : null}
                               {c.promo_code ? (
                                 <Badge variant="outline" className="font-mono">
-                                  Code : {c.promo_code}
+                                  {c.promo_code}
                                 </Badge>
                               ) : null}
                             </div>
@@ -891,7 +878,9 @@ export function CustomersWorkspace() {
                                         : "brass"
                                 }
                               >
-                                {isExpired ? "Expirée" : STATUS_LABELS[c.status] ?? c.status}
+                                {isExpired
+                                  ? tx("offerExpired")
+                                  : labelText(tx, STATUS_KEYS[c.status] ?? c.status)}
                               </Badge>
                             </div>
                           </div>
@@ -902,20 +891,30 @@ export function CustomersWorkspace() {
                           <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                             <span className="inline-flex items-center gap-1">
                               <Calendar className="h-3 w-3 text-brass" />
-                              {c.starts_at || c.ends_at
-                                ? `${c.starts_at ? `Du ${formatShortDate(c.starts_at)}` : "Dès maintenant"}${c.ends_at ? ` au ${formatShortDate(c.ends_at)}` : " · sans date de fin"}`
-                                : "Durée illimitée"}
+                              {c.starts_at && c.ends_at
+                                ? tx("offerDateRange", {
+                                    v0: formatShortDate(c.starts_at),
+                                    v1: formatShortDate(c.ends_at),
+                                  })
+                                : c.ends_at
+                                  ? tx("offerFromNowUntil", { v0: formatShortDate(c.ends_at) })
+                                  : c.starts_at
+                                    ? tx("offerFromDateOnward", {
+                                        v0: formatShortDate(c.starts_at),
+                                      })
+                                    : tx("offerUnlimited")}
                             </span>
                             <span>·</span>
                             <span>
-                              Cible : {SEGMENT_LABELS[c.target_segment] ?? c.target_segment} (
+                              {tx("targetAudience")}{" "}
+                              {labelText(tx, SEGMENT_KEYS[c.target_segment] ?? c.target_segment)} (
                               {c.consented_audience_count} opt-in)
                             </span>
                           </div>
 
                           {c.conditions_note ? (
                             <p className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-[11px] text-muted-foreground">
-                              Conditions : {c.conditions_note}
+                              {tx("conditionsColon")} {c.conditions_note}
                             </p>
                           ) : null}
 
@@ -931,7 +930,7 @@ export function CustomersWorkspace() {
                                   }
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Publier</span>
+                                  <span>{tx("publishBtn")}</span>
                                 </Button>
                                 <Button
                                   size="sm"
@@ -940,7 +939,7 @@ export function CustomersWorkspace() {
                                   onClick={() => void handleDecideCampaign(c.id, "reject")}
                                 >
                                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Refuser</span>
+                                  <span>{tx("reject")}</span>
                                 </Button>
                               </>
                             )}
@@ -953,7 +952,7 @@ export function CustomersWorkspace() {
                                   onClick={() => startEditOffer(c)}
                                 >
                                   <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Modifier</span>
+                                  <span>{tx("edit2")}</span>
                                 </Button>
                                 {(c.status === "active" || c.status === "paused") && (
                                   <Button
@@ -965,12 +964,12 @@ export function CustomersWorkspace() {
                                     {c.status === "active" ? (
                                       <>
                                         <PauseCircle className="h-3.5 w-3.5" />
-                                        <span>Mettre en pause</span>
+                                        <span>{tx("pauseBtn")}</span>
                                       </>
                                     ) : (
                                       <>
                                         <PlayCircle className="h-3.5 w-3.5" />
-                                        <span>Réactiver</span>
+                                        <span>{tx("reactivateBtn")}</span>
                                       </>
                                     )}
                                   </Button>
@@ -983,7 +982,7 @@ export function CustomersWorkspace() {
                                       variant="destructive"
                                       onClick={() => void handleDeleteOffer(c)}
                                     >
-                                      Confirmer suppression
+                                      {tx("confirmDelete")}
                                     </Button>
                                     <Button
                                       size="sm"
@@ -991,7 +990,7 @@ export function CustomersWorkspace() {
                                       variant="ghost"
                                       onClick={() => setConfirmDeleteOfferId(null)}
                                     >
-                                      Non
+                                      {tx("noBtn")}
                                     </Button>
                                   </div>
                                 ) : (
@@ -1002,7 +1001,7 @@ export function CustomersWorkspace() {
                                     onClick={() => setConfirmDeleteOfferId(c.id)}
                                   >
                                     <Trash2 className="h-3.5 w-3.5 text-terracotta" />
-                                    <span className="text-terracotta">Supprimer</span>
+                                    <span className="text-terracotta">{tx("deleteBtn")}</span>
                                   </Button>
                                 )}
                               </>
@@ -1020,8 +1019,8 @@ export function CustomersWorkspace() {
                       <CardTitle className="flex items-center justify-between gap-2 text-base">
                         <span>
                           {editingOfferId
-                            ? "Modifier l'offre"
-                            : "Créer une offre personnalisée"}
+                            ? tx("editOfferTitle")
+                            : tx("createCustomOfferTitle")}
                         </span>
                         {editingOfferId ? (
                           <Button
@@ -1030,20 +1029,17 @@ export function CustomersWorkspace() {
                             variant="ghost"
                             onClick={resetOfferForm}
                           >
-                            Annuler
+                            {tx("cancel")}
                           </Button>
                         ) : null}
                       </CardTitle>
-                      <CardDescription>
-                        Définissez votre offre librement (remise, code promo, conditions et dates de
-                        validité).
-                      </CardDescription>
+                      <CardDescription>{tx("createCustomOfferSub")}</CardDescription>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleSaveOffer} className="space-y-3">
                         <Input
-                          label="Nom interne de l'offre"
-                          placeholder="Happy Hour Matin / Offre Duo Pâtisserie"
+                          label={tx("offerInternalName")}
+                          placeholder={tx("offerNamePh")}
                           value={campName}
                           onChange={(e) => setCampName(e.target.value)}
                           required
@@ -1051,10 +1047,10 @@ export function CustomersWorkspace() {
                         <div className="grid grid-cols-2 gap-2.5">
                           <div>
                             <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                              Langue
+                              {tx("languageLabel")}
                             </label>
                             <select
-                              aria-label="Langue de l'offre"
+                              aria-label={tx("campaignLanguage")}
                               value={campLocale}
                               onChange={(e) => setCampLocale(e.target.value as AppLocale)}
                               className="h-10 w-full rounded-xl border border-input bg-background px-2.5 text-sm"
@@ -1067,17 +1063,17 @@ export function CustomersWorkspace() {
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                              Public ciblé
+                              {tx("targetSegment")}
                             </label>
                             <select
-                              aria-label="Public ciblé"
+                              aria-label={tx("targetSegment")}
                               value={campSegment}
                               onChange={(e) => setCampSegment(e.target.value)}
                               className="h-10 w-full rounded-xl border border-input bg-background px-2.5 text-sm"
                             >
-                              {Object.entries(SEGMENT_LABELS).map(([k, lbl]) => (
+                              {Object.entries(SEGMENT_KEYS).map(([k, keyName]) => (
                                 <option key={k} value={k}>
-                                  {lbl}
+                                  {labelText(tx, keyName)}
                                 </option>
                               ))}
                             </select>
@@ -1086,13 +1082,13 @@ export function CustomersWorkspace() {
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="Produit mis en avant (optionnel)"
+                            label={tx("featuredProductOpt")}
                             placeholder="Spanish Latte, Brunch..."
                             value={campProduct}
                             onChange={(e) => setCampProduct(e.target.value)}
                           />
                           <Input
-                            label="Remise % (optionnel)"
+                            label={tx("discountPctOpt")}
                             type="number"
                             min={0}
                             max={90}
@@ -1110,24 +1106,24 @@ export function CustomersWorkspace() {
                           onClick={() => void handleDraftCopy()}
                         >
                           <Wand2 className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
-                          <span>Suggérer le titre et le texte</span>
+                          <span>{tx("suggestTitleCopy")}</span>
                         </Button>
 
                         <Input
-                          label="Titre affiché aux clients"
-                          placeholder="-15 % sur nos cafés glacés jusqu'à 12h"
+                          label={tx("clientHeadlineLabel")}
+                          placeholder={tx("clientHeadlinePh")}
                           value={campHeadline}
                           onChange={(e) => setCampHeadline(e.target.value)}
                           required
                         />
                         <div className="space-y-1">
                           <label className="block text-xs font-medium text-muted-foreground">
-                            Détail de l&apos;offre
+                            {tx("offerDetailLabel")}
                           </label>
                           <textarea
                             rows={2}
                             required
-                            placeholder="Décrivez simplement ce dont bénéficie le client..."
+                            placeholder={tx("offerDetailPh")}
                             value={campBody}
                             onChange={(e) => setCampBody(e.target.value)}
                             className="w-full rounded-xl border border-input bg-background p-2.5 text-sm outline-none focus:border-brass"
@@ -1136,14 +1132,14 @@ export function CustomersWorkspace() {
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="Code promo (optionnel)"
+                            label={tx("promoCodeOptional")}
                             placeholder="MATIN15"
                             value={campPromo}
                             onChange={(e) => setCampPromo(e.target.value.toUpperCase())}
                           />
                           <Input
-                            label="Conditions (optionnel)"
-                            placeholder="Sur place, dès 40 MAD..."
+                            label={tx("conditionsOptLabel")}
+                            placeholder={tx("conditionsOptPh")}
                             value={campConditions}
                             onChange={(e) => setCampConditions(e.target.value)}
                           />
@@ -1153,15 +1149,17 @@ export function CustomersWorkspace() {
                         <div className="space-y-2 rounded-xl border border-border bg-muted/25 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span className="text-xs font-semibold text-foreground">
-                              Durée de validité
+                              {tx("validityDuration")}
                             </span>
                             <div className="flex flex-wrap gap-1">
-                              {[
-                                ["24h", 0, 1],
-                                ["7 jours", 0, 7],
-                                ["30 jours", 0, 30],
-                                ["Illimitée", -1, -1],
-                              ].map(([lbl, sOff, eOff]) => (
+                              {(
+                                [
+                                  ["24h", 0, 1],
+                                  [tx("daysShort7"), 0, 7],
+                                  [tx("daysShort30"), 0, 30],
+                                  [tx("unlimitedShort"), -1, -1],
+                                ] as const
+                              ).map(([lbl, sOff, eOff]) => (
                                 <button
                                   key={String(lbl)}
                                   type="button"
@@ -1183,13 +1181,13 @@ export function CustomersWorkspace() {
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <Input
-                              label="Début"
+                              label={tx("startDateLabel")}
                               type="date"
                               value={campStartsAt}
                               onChange={(e) => setCampStartsAt(e.target.value)}
                             />
                             <Input
-                              label="Fin"
+                              label={tx("endDateLabel")}
                               type="date"
                               value={campEndsAt}
                               onChange={(e) => setCampEndsAt(e.target.value)}
@@ -1204,7 +1202,7 @@ export function CustomersWorkspace() {
                               checked={campAutoActivate}
                               onChange={(e) => setCampAutoActivate(e.target.checked)}
                             />
-                            <span>Publier immédiatement sur la carte QR du café</span>
+                            <span>{tx("publishNowQrCheck")}</span>
                           </label>
                         )}
 
@@ -1212,7 +1210,7 @@ export function CustomersWorkspace() {
                         {campHeadline.trim() ? (
                           <div className="rounded-xl border border-brass/45 bg-brass/10 p-3 text-xs space-y-1">
                             <p className="font-mono text-[10px] uppercase tracking-wider text-brass">
-                              Aperçu sur votre carte QR
+                              {tx("qrPreviewHeading")}
                             </p>
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-foreground">{campHeadline}</span>
@@ -1222,10 +1220,10 @@ export function CustomersWorkspace() {
                               <p className="text-muted-foreground">{campBody}</p>
                             ) : null}
                             <p className="text-[10px] text-muted-foreground">
-                              {campPromo ? `Code : ${campPromo} · ` : ""}
+                              {campPromo ? `${campPromo} · ` : ""}
                               {campEndsAt
-                                ? `Valable jusqu'au ${formatShortDate(campEndsAt)}`
-                                : "Offre en cours"}
+                                ? tx("validUntilDate", { v0: formatShortDate(campEndsAt) })
+                                : tx("offerOngoing")}
                             </p>
                           </div>
                         ) : null}
@@ -1237,12 +1235,12 @@ export function CustomersWorkspace() {
                           className="w-full"
                         >
                           {savingOffer
-                            ? "Enregistrement..."
+                            ? tx("savingEllipsis")
                             : editingOfferId
-                              ? "Enregistrer les modifications"
+                              ? tx("saveChanges")
                               : canApproveCampaign && campAutoActivate
-                                ? "Publier l'offre maintenant"
-                                : "Soumettre l'offre pour validation"}
+                                ? tx("publishOfferNowBtn")
+                                : tx("submitForOwnerApproval")}
                         </Button>
                       </form>
                     </CardContent>
@@ -1368,8 +1366,7 @@ export function CustomersWorkspace() {
                   </>
                 ) : (
                   <Card className="p-8 text-center text-sm text-muted-foreground">
-                    L&apos;analyse RFM se remplit automatiquement dès que vos clients passent leurs
-                    premières commandes.
+                    {tx("rfmEmptyHint")}
                   </Card>
                 )}
               </div>
@@ -1534,7 +1531,7 @@ export function CustomersWorkspace() {
             <p className="flex-1 font-medium leading-relaxed">{error ?? banner}</p>
             <button
               type="button"
-              aria-label="Fermer"
+              aria-label={tx("close")}
               onClick={() => {
                 setBanner(null);
                 setError(null);

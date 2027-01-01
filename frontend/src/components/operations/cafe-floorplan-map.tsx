@@ -225,7 +225,7 @@ export function CafeFloorplanMap({
                     : "border border-border text-muted-foreground hover:text-foreground"
                 )}
               >
-                Toutes les zones
+                {tx("allAreas")}
               </button>
               {zones.map((z) => (
                 <button
@@ -288,7 +288,7 @@ export function CafeFloorplanMap({
             {placedTables.length > 0 && onMoveTable ? (
               <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-border bg-background/80 px-2.5 py-0.5 text-[10px] text-muted-foreground">
                 <Move className="h-3 w-3" aria-hidden="true" />
-                Glissez une table pour ajuster sa position
+                {tx("dragTableHint")}
               </span>
             ) : null}
           </div>
@@ -410,7 +410,11 @@ export function CafeFloorplanMap({
                   <strong className="text-foreground">{selected.assignedServerName}</strong>
                 </span>
               ) : null}
-              {selected.notes ? <span>Repère : {selected.notes}</span> : null}
+              {selected.notes ? (
+                <span>
+                  {tx("landmarkLabel")} {selected.notes}
+                </span>
+              ) : null}
               {selected.nextReservationName ? (
                 <span>
                   {tx("booking")}{" "}

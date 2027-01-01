@@ -422,7 +422,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     >
                       {loyaltyResult?.found
                         ? `${loyaltyResult.loyalty_points} pts`
-                        : "Vérifier mes avantages"}
+                        : tx("checkMyPerks")}
                     </button>
                   </div>
                   <p className="text-[11px] leading-relaxed text-cream/80">
@@ -440,10 +440,11 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
             <div className="flex items-center justify-between gap-2">
               <p className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
                 <Award className="h-4 w-4 text-brass" />
-                <span>Vérifiez votre statut fidélité &amp; votre remise immédiate</span>
+                <span>{tx("checkLoyaltyStatusTitle")}</span>
               </p>
               <button
                 type="button"
+                aria-label={tx("close")}
                 onClick={() => setLoyaltyBoxOpen(false)}
                 className="rounded-lg p-1 text-muted-foreground hover:text-foreground cursor-pointer"
               >
@@ -452,7 +453,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
             </div>
             <div className="flex flex-wrap gap-2">
               <Input
-                placeholder="Votre numéro de téléphone (06...) ou e-mail"
+                placeholder={tx("phone06OrEmail")}
                 value={loyaltyIdentifier}
                 onChange={(e) => {
                   setLoyaltyIdentifier(e.target.value);
@@ -467,28 +468,28 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 disabled={loyaltyLoading || loyaltyIdentifier.trim().length < 3}
                 onClick={() => void handleCheckLoyalty()}
               >
-                {loyaltyLoading ? "Vérification..." : "Voir mon avantage"}
+                {loyaltyLoading ? tx("checkingEllipsis") : tx("seeMyBenefit")}
               </Button>
             </div>
             {loyaltyResult ? (
               loyaltyResult.found ? (
                 <div className="rounded-xl border border-sage/50 bg-sage/12 p-3 text-xs space-y-1">
                   <p className="font-semibold text-sage">
-                    Bonjour {loyaltyResult.customer_display_name} · Statut{" "}
-                    {(loyaltyResult.loyalty_tier ?? "bronze").toUpperCase()}
+                    {tx("helloLoyaltyMember", {
+                      v0: loyaltyResult.customer_display_name ?? "",
+                      v1: (loyaltyResult.loyalty_tier ?? "bronze").toUpperCase(),
+                    })}
                   </p>
                   <p className="text-foreground">
-                    Avantage actif sur cette commande :{" "}
-                    <strong>{loyaltyResult.perk_label}</strong> · Solde :{" "}
+                    {tx("activePerkOnOrder")}{" "}
+                    <strong>{loyaltyResult.perk_label}</strong> {tx("balanceColon")}{" "}
                     <strong>{loyaltyResult.loyalty_points} pts</strong> (
-                    {loyaltyResult.visits_count} visite(s)).
+                    {loyaltyResult.visits_count} {tx("visitS")})
                   </p>
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Pas encore membre ? Cochez « Rejoindre le programme fidélité » lors de la
-                  validation de votre panier pour commencer à cumuler vos points dès aujourd&apos;hui
-                  (1 pt / 10 MAD).
+                  {tx("notMemberYetCheckCart")}
                 </p>
               )
             ) : null}
@@ -500,7 +501,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
           <section className="space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brass">
               <Gift className="h-4 w-4" aria-hidden="true" />
-              <span>Offres du moment</span>
+              <span>{tx("currentOffers")}</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {menu.active_offers.map((offer) => (
@@ -514,7 +515,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       {offer.discount_percent ? (
                         <Badge variant="brass">-{offer.discount_percent}%</Badge>
                       ) : (
-                        <Badge variant="brass">Offre</Badge>
+                        <Badge variant="brass">{tx("offerBadge")}</Badge>
                       )}
                       {offer.promo_code ? (
                         <Badge variant="outline" className="font-mono text-[10px]">
@@ -528,10 +529,12 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     {offer.conditions_note ? <span>{offer.conditions_note}</span> : null}
                     {offer.ends_at ? (
                       <span className="font-mono text-brass">
-                        · Valable jusqu&apos;au{" "}
-                        {new Date(offer.ends_at).toLocaleDateString("fr-FR", {
-                          day: "2-digit",
-                          month: "short",
+                        ·{" "}
+                        {tx("validUntilDate", {
+                          v0: new Date(offer.ends_at).toLocaleDateString(undefined, {
+                            day: "2-digit",
+                            month: "short",
+                          }),
                         })}
                       </span>
                     ) : null}

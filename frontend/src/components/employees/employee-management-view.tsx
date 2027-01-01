@@ -500,14 +500,14 @@ export function EmployeeManagementView() {
               className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
             >
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Shifts &amp; Pointages</span>
+              <span>{tx("shiftsAndAttendance")}</span>
             </Link>
             <Link
               href="/operations?tab=tablesQr"
               className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
             >
               <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Zones &amp; Tables</span>
+              <span>{tx("zonesAndTables")}</span>
             </Link>
           </div>
           <div className="flex items-center gap-2.5">
@@ -719,7 +719,7 @@ export function EmployeeManagementView() {
                           <div className="flex flex-wrap gap-1.5 justify-end">
                             {!isRemoved && !isSuspended ? (
                               <Badge variant={onDutyNow ? "sage" : "outline"}>
-                                {onDutyNow ? tx("active") : "Hors horaire"}
+                                {onDutyNow ? tx("onDutyNow") : tx("offDutyNow")}
                               </Badge>
                             ) : (
                               <Badge variant={isRemoved ? "terracotta" : "brass"}>

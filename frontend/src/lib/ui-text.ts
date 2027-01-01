@@ -54,6 +54,7 @@ const PRESET_KEYS: Record<string, string> = {
   Comptoir: "counter3",
   "Salon VIP": "vipLounge",
   Cuisine: "kitchen",
+  Étage: "upstairsZone",
 };
 
 export function presetText(tx: UiTranslator, value: string): string {
@@ -95,7 +96,11 @@ const SERVER_SENTENCES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^Tasses ou bouteilles détectées sans client à proximité — table libre à nettoyer\.$/, "srvCupsLeft"],
   [/^Auto-calibration IA Caméra recommandée$/, "srvCalibrationAdvised"],
   [/^Écart de (\S+) % détecté entre l'IA Caméra \((\d+)\) et le POS \((\d+) commandes\)\. .*$/, "srvCalibrationGap"],
+  [/^Écart de (\S+) % observé entre les passages salle \((\d+)\) et les tickets caisse \((\d+)\)\. .*$/, "srvCalDrift"],
   [/^IA Caméra alignée à (\d+) % avec votre POS et vos stocks \(facteur x(\S+)\)\. .*$/, "srvCalibrationOk"],
+  [/^Suivi salle aligné à (\d+) % avec votre caisse et votre stock \(facteur x(\S+)\)\.$/, "srvCalAligned"],
+  [/^Suivi prêt — la synchronisation automatique démarrera .*$/, "srvCalReady"],
+  [/^Suivi actif \((\d+) commande\(s\), (\d+) passage\(s\) caméra\)\. .*$/, "srvCalActive"],
   [/^(\d+) passages caméra détectés aujourd'hui\. .*$/, "srvCalibrationNoPos"],
   [/^En attente des premières détections caméras .*$/, "srvCalibrationWaiting"],
   [/^Découvrez notre (.+) à -15 % cette semaine !$/, "srvPromo15"],

@@ -716,10 +716,10 @@ export function InventoryWorkspace() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-sage" aria-hidden="true" />
                       <span className="font-medium text-foreground">
-                        Synchro Stock &amp; Caisse active
+                        {tx("stockPosSyncActive")}
                       </span>
                       <span className="text-muted-foreground">
-                        · {visionOps.orders_served_today} commande(s) traitée(s) aujourd&apos;hui
+                        {tx("ordersHandledToday", { v0: String(visionOps.orders_served_today) })}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
