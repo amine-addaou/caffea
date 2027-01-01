@@ -919,7 +919,7 @@ async def _extract_with_gemini(
     extracted_text: str | None,
 ) -> tuple[str, str, str, list[AiMenuCategoryDraft], list[AiMenuProductDraft]] | None:
     """Invoke Google Gemini Multimodal with structured JSON schema to extract & enrich the menu."""
-    api_key = settings.gemini_api_key
+    api_key = settings.gemini_api_key or settings.assistant_gemini_api_key
     if settings.ai_gateway_provider == "gemini" and not (
         api_key and api_key.get_secret_value().strip()
     ):
@@ -1290,10 +1290,12 @@ async def _persist_ai_menu_in_db(
             s_tokens = {tok for tok in _norm_key(stock.name).split() if len(tok) >= 4}
             if not s_tokens:
                 continue
-            for prod in persisted_products:
-                p_tokens = {tok for tok in _norm_key(prod.name).split() if len(tok) >= 4}
+            for persisted_prod in persisted_products:
+                p_tokens = {
+                    tok for tok in _norm_key(persisted_prod.name).split() if len(tok) >= 4
+                }
                 if s_tokens & p_tokens:
-                    stock.linked_product_id = prod.id
+                    stock.linked_product_id = persisted_prod.id
                     stock_links += 1
                     break
 
