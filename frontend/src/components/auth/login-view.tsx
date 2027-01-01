@@ -30,11 +30,13 @@ import {
   loginUser,
   requestPasswordReset,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 const HIGHLIGHT_ICONS = [BarChart3, Boxes, QrCode] as const;
 
 export function LoginView() {
+  const tx = useTranslations("ui");
   const t = useTranslations("auth.login");
   const tAuth = useTranslations("auth");
   const tBrand = useTranslations("brand");
@@ -123,10 +125,10 @@ export function LoginView() {
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
         setError(
-          "Adresse e-mail ou mot de passe incorrect. Vérifiez votre saisie ou utilisez « Mot de passe oublié »."
+          tx("wrongEmailOrPasswordCheckWhat")
         );
       } else {
-        setError(err instanceof ApiClientError ? err.detail : "Échec de la connexion.");
+        setError(apiErrorText(err, tx, tx("signInFailed")));
       }
     } finally {
       setLoading(false);
@@ -145,7 +147,7 @@ export function LoginView() {
         setResetToken(res.dev_reset_token);
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to process request.");
+      setError(apiErrorText(err, tx, tx("unableToProcessRequest")));
     } finally {
       setLoading(false);
     }
@@ -160,9 +162,9 @@ export function LoginView() {
       setMode("login");
       setResetRequested(false);
       setPassword("");
-      setInfo("Mot de passe mis à jour. Toutes les sessions précédentes ont été fermées.");
+      setInfo(tx("passwordUpdatedAllEarlierSessionsWere"));
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Password reset failed.");
+      setError(apiErrorText(err, tx, tx("passwordResetFailed")));
     } finally {
       setLoading(false);
     }
@@ -365,7 +367,7 @@ export function LoginView() {
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-label={showPassword ? tx("hidePassword") : tx("showPassword")}
                       className="absolute end-3 top-[34px] text-muted-foreground hover:text-primary cursor-pointer transition-colors"
                     >
                       {showPassword ? (
@@ -465,7 +467,7 @@ export function LoginView() {
                     <button
                       type="button"
                       onClick={() => setShowNewPassword((v) => !v)}
-                      aria-label={showNewPassword ? "Hide password" : "Show password"}
+                      aria-label={showNewPassword ? tx("hidePassword") : tx("showPassword")}
                       className="absolute end-3 top-[34px] text-muted-foreground hover:text-primary cursor-pointer transition-colors"
                     >
                       {showNewPassword ? (

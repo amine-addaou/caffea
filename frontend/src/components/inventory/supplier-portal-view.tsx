@@ -28,7 +28,6 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   acceptSupplierPortalInvite,
   confirmPortalPurchaseOrder,
   createPortalCatalogueItem,
@@ -47,8 +46,10 @@ import {
   type SupplierMessageData,
   type SupplierPortalRelationshipData,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 
 export function SupplierPortalView() {
+  const tx = useTranslations("ui");
   const t = useTranslations("inventory.portal");
   const searchParams = useSearchParams();
   const initialToken = searchParams.get("token") ?? "";
@@ -121,9 +122,7 @@ export function SupplierPortalView() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Unable to load restricted supplier workspace."
+          apiErrorText(err, tx, tx("unableToLoadRestrictedSupplierWorkspace"))
         );
       }
     }
@@ -132,7 +131,7 @@ export function SupplierPortalView() {
       active = false;
       controller.abort();
     };
-  }, [activeSupplierId, refreshTick]);
+  }, [activeSupplierId, refreshTick, tx]);
 
   const handleAcceptInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,13 +141,11 @@ export function SupplierPortalView() {
       const rel = await acceptSupplierPortalInvite(inviteToken.trim());
       setInviteToken("");
       setActiveSupplierId(rel.supplier_id);
-      setBanner(`Connected to ${rel.cafe_display_name} as ${rel.company_name}.`);
+      setBanner(tx("connectedToAs", { v0: rel.cafe_display_name, v1: rel.company_name }));
       refresh();
     } catch (err) {
       setError(
-        err instanceof ApiClientError
-          ? err.detail
-          : "Sign in with your invited supplier email first, then accept the token."
+        apiErrorText(err, tx, tx("signInWithYourInvitedSupplier"))
       );
     }
   };
@@ -157,10 +154,10 @@ export function SupplierPortalView() {
     setError(null);
     try {
       const po = await confirmPortalPurchaseOrder(activeSupplierId, poId);
-      setBanner(`Order ${po.po_number} confirmed.`);
+      setBanner(tx("orderConfirmed", { v0: po.po_number }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to confirm PO.");
+      setError(apiErrorText(err, tx, tx("failedToConfirmPo")));
     }
   };
 
@@ -172,10 +169,10 @@ export function SupplierPortalView() {
         carrier_name: "Supplier Direct Fleet",
         delivery_notes: "Dispatched from warehouse",
       });
-      setBanner("Delivery status updated to in_transit.");
+      setBanner(tx("deliveryStatusUpdatedToInTransit"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to update delivery.");
+      setError(apiErrorText(err, tx, tx("failedToUpdateDelivery")));
     }
   };
 
@@ -191,10 +188,10 @@ export function SupplierPortalView() {
       });
       setCatSku("");
       setCatName("");
-      setBanner("Catalogue item published.");
+      setBanner(tx("catalogueItemPublished"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to add catalogue item.");
+      setError(apiErrorText(err, tx, tx("failedToAddCatalogueItem")));
     }
   };
 
@@ -210,10 +207,10 @@ export function SupplierPortalView() {
       });
       setInvNumber("");
       setInvAmount("");
-      setBanner("Invoice submitted to café.");
+      setBanner(tx("invoiceSubmittedToCafe"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to submit invoice.");
+      setError(apiErrorText(err, tx, tx("failedToSubmitInvoice")));
     }
   };
 
@@ -222,10 +219,10 @@ export function SupplierPortalView() {
     setError(null);
     try {
       await uploadPortalInvoiceFile(activeSupplierId, invoiceId, file);
-      setBanner("Verified invoice PDF/image attached securely.");
+      setBanner(tx("verifiedInvoicePdfImageAttachedSecurely"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Invoice file upload failed.");
+      setError(apiErrorText(err, tx, tx("invoiceFileUploadFailed")));
     }
   };
 
@@ -237,7 +234,7 @@ export function SupplierPortalView() {
       setMsgBody("");
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Message failed.");
+      setError(apiErrorText(err, tx, tx("messageFailed")));
     }
   };
 
@@ -258,7 +255,7 @@ export function SupplierPortalView() {
           </div>
           <div className="flex items-center gap-2">
             <Link href="/login" className={buttonVariants({ variant: "secondary", size: "sm" })}>
-              Sign In
+              {tx("signIn")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -287,14 +284,13 @@ export function SupplierPortalView() {
           <CardHeader>
             <CardTitle>{t("acceptInvite")}</CardTitle>
             <CardDescription>
-              Sign in with the invited supplier email, paste your single-use token, and connect to
-              your isolated café relationship.
+              {tx("signInWithTheInvitedSupplier")}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleAcceptInvite} className="flex flex-wrap gap-2">
               <Input
-                placeholder="Paste supplier invitation token..."
+                placeholder={tx("pasteSupplierInvitationToken")}
                 value={inviteToken}
                 onChange={(e) => setInviteToken(e.target.value)}
                 className="flex-1"
@@ -329,7 +325,7 @@ export function SupplierPortalView() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Truck className="h-4 w-4 text-brass" aria-hidden="true" />
-                    Purchase Orders ({orders.length})
+                    {tx("purchaseOrders")}{orders.length})
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -340,7 +336,7 @@ export function SupplierPortalView() {
                         <Badge variant="outline">{po.status}</Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Total: {po.total_amount} {po.currency} · {po.items.length} item(s)
+                        {tx("total")} {po.total_amount} {po.currency} · {po.items.length} {tx("itemS")}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {po.status === "sent_to_supplier" && (
@@ -354,7 +350,7 @@ export function SupplierPortalView() {
                             variant="secondary"
                             onClick={() => handleDispatchPo(po.id)}
                           >
-                            Mark In Transit
+                            {tx("markInTransit")}
                           </Button>
                         )}
                       </div>
@@ -368,7 +364,7 @@ export function SupplierPortalView() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Package className="h-4 w-4 text-brass" aria-hidden="true" />
-                    My Catalogue ({catalogue.length})
+                    {tx("myCatalogue")}{catalogue.length})
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -390,37 +386,37 @@ export function SupplierPortalView() {
                   ))}
                   <form onSubmit={handleAddCat} className="grid grid-cols-2 gap-2 pt-2">
                     <Input
-                      placeholder="SKU"
+                      placeholder={tx("sku")}
                       value={catSku}
                       onChange={(e) => setCatSku(e.target.value)}
                       required
                     />
                     <Input
-                      placeholder="Item Name"
+                      placeholder={tx("itemName")}
                       value={catName}
                       onChange={(e) => setCatName(e.target.value)}
                       required
                     />
                     <Input
-                      placeholder="Price"
+                      placeholder={tx("price")}
                       value={catPrice}
                       onChange={(e) => setCatPrice(e.target.value)}
                       required
                     />
                     <div className="flex gap-2">
                       <select
-                        aria-label="Unit"
+                        aria-label={tx("unit")}
                         value={catUnit}
                         onChange={(e) => setCatUnit(e.target.value)}
                         className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
                       >
                         <option value="kg">kg</option>
                         <option value="L">L</option>
-                        <option value="unit">unit</option>
-                        <option value="box">box</option>
+                        <option value="unit">{tx("unit2")}</option>
+                        <option value="box">{tx("box")}</option>
                       </select>
                       <Button type="submit" size="sm" className="flex-1">
-                        Add
+                        {tx("add")}
                       </Button>
                     </div>
                   </form>
@@ -449,7 +445,7 @@ export function SupplierPortalView() {
                       </div>
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-muted">
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{inv.file_id ? "Replace PDF" : "Attach PDF"}</span>
+                        <span>{inv.file_id ? tx("replacePdf") : tx("attachPdf")}</span>
                         <input
                           type="file"
                           accept=".pdf,image/png,image/jpeg,image/webp"
@@ -463,12 +459,12 @@ export function SupplierPortalView() {
                   ))}
                   <form onSubmit={handleSubmitInvoice} className="space-y-2 pt-2">
                     <select
-                      aria-label="Related PO"
+                      aria-label={tx("relatedPo")}
                       value={invPoId}
                       onChange={(e) => setInvPoId(e.target.value)}
                       className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                     >
-                      <option value="">Optional: Link Purchase Order</option>
+                      <option value="">{tx("optionalLinkPurchaseOrder")}</option>
                       {orders.map((po) => (
                         <option key={po.id} value={po.id}>
                           {po.po_number} ({po.total_amount} {po.currency})
@@ -477,13 +473,13 @@ export function SupplierPortalView() {
                     </select>
                     <div className="grid grid-cols-2 gap-2">
                       <Input
-                        placeholder="Invoice # (INV-2026-01)"
+                        placeholder={tx("invoiceInv202601")}
                         value={invNumber}
                         onChange={(e) => setInvNumber(e.target.value)}
                         required
                       />
                       <Input
-                        placeholder="Amount MAD"
+                        placeholder={tx("amountMad")}
                         value={invAmount}
                         onChange={(e) => setInvAmount(e.target.value)}
                         required
@@ -501,7 +497,7 @@ export function SupplierPortalView() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <MessageSquare className="h-4 w-4 text-brass" aria-hidden="true" />
-                    Café Communication
+                    {tx("cafeCommunication")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -517,7 +513,7 @@ export function SupplierPortalView() {
                   </div>
                   <form onSubmit={handleSendMessage} className="flex gap-2">
                     <Input
-                      placeholder="Write a message to the café..."
+                      placeholder={tx("writeAMessageToTheCafe")}
                       value={msgBody}
                       onChange={(e) => setMsgBody(e.target.value)}
                       required

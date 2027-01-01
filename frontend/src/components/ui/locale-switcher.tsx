@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { LOCALE_META, routing, type AppLocale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
 
 export function LocaleSwitcher({ className }: { className?: string }) {
   const activeLocale = useLocale() as AppLocale;
+  const tx = useTranslations("ui");
   const pathname = usePathname();
   const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
@@ -23,7 +24,7 @@ export function LocaleSwitcher({ className }: { className?: string }) {
   return (
     <div
       role="group"
-      aria-label="Language selector"
+      aria-label={tx("language")}
       className={cn(
         "inline-flex items-center rounded-full border border-current/20 bg-current/5 p-0.5 backdrop-blur-sm",
         className

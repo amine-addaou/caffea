@@ -30,7 +30,6 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   createPublicReservation,
   fetchPublicMenu,
   lookupPublicLoyalty,
@@ -43,16 +42,17 @@ import {
   type PublicOrderCreatedData,
   type PublicOrderTrackingData,
 } from "@/lib/api";
+import { apiErrorText, cafeStatusText, labelText } from "@/lib/ui-text";
 import { cartKey, hasChoices, unitPrice, type CartLine } from "@/lib/product-choices";
 import { ProductChoiceSheet } from "@/components/operations/product-choice-sheet";
 import { cn } from "@/lib/utils";
 
 const ORDER_PROGRESS_STEPS = [
-  { key: "pending", label: "Reçue" },
-  { key: "confirmed", label: "Confirmée" },
-  { key: "preparing", label: "En préparation" },
-  { key: "ready", label: "Prête" },
-  { key: "served", label: "Servie" },
+  { key: "pending", label: "received2" },
+  { key: "confirmed", label: "confirmed" },
+  { key: "preparing", label: "preparing" },
+  { key: "ready", label: "ready" },
+  { key: "served", label: "served" },
 ] as const;
 
 function defaultReservationSlot(): string {
@@ -62,6 +62,7 @@ function defaultReservationSlot(): string {
 }
 
 export function PublicDigitalMenu({ slug }: { slug: string }) {
+  const tx = useTranslations("ui");
   const t = useTranslations("operations.publicMenu");
   const searchParams = useSearchParams();
   const qrParam = searchParams.get("qr");
@@ -125,13 +126,13 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
         }
       })
       .catch((e) => {
-        if (active) setError(e instanceof ApiClientError ? e.detail : "Menu indisponible.");
+        if (active) setError(apiErrorText(e, tx, tx("menuUnavailable")));
       });
     return () => {
       active = false;
       controller.abort();
     };
-  }, [slug, qrParam, tableParam]);
+  }, [slug, qrParam, tableParam, tx]);
 
   React.useEffect(() => {
     if (!trackingToken) return;
@@ -212,7 +213,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
         setJoinLoyalty(false);
       }
     } catch (e) {
-      setError(e instanceof ApiClientError ? e.detail : "Vérification fidélité impossible.");
+      setError(apiErrorText(e, tx, tx("loyaltyCheckFailed")));
     } finally {
       setLoyaltyLoading(false);
     }
@@ -249,7 +250,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
       setCart({});
       setCartOpen(false);
     } catch (e) {
-      setError(e instanceof ApiClientError ? e.detail : "Échec de l'envoi de la commande.");
+      setError(apiErrorText(e, tx, tx("yourOrderCouldNotBeSent")));
     } finally {
       setSubmitting(false);
     }
@@ -268,11 +269,11 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
         order_number: orderNum,
       });
       setFbSubmittedMsg(
-        res.message || "Merci ! Votre avis a bien été transmis au responsable du café."
+        res.message || tx("thankYouYourFeedbackHasBeen")
       );
       setFbComment("");
     } catch (e) {
-      setError(e instanceof ApiClientError ? e.detail : "Impossible d'envoyer votre avis.");
+      setError(apiErrorText(e, tx, tx("yourFeedbackCouldNotBeSent")));
     } finally {
       setFbSubmitting(false);
     }
@@ -295,7 +296,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
       });
       setBookConfirmation(res.confirmation_code);
     } catch (e) {
-      setError(e instanceof ApiClientError ? e.detail : "Impossible d'envoyer la réservation.");
+      setError(apiErrorText(e, tx, tx("yourBookingCouldNotBeSent")));
     } finally {
       setSubmitting(false);
     }
@@ -332,9 +333,9 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               </p>
               <div className="flex items-center gap-2 text-[11px] font-mono text-primary">
                 {lockedTableNumber ? (
-                  <span>Table {lockedTableNumber} · Commande directe</span>
+                  <span>{tx("table")} {lockedTableNumber} {tx("directOrder")}</span>
                 ) : (
-                  <span>{menu?.cafe.city ? `${menu.cafe.city} · ` : ""}Carte Digitale</span>
+                  <span>{menu?.cafe.city ? `${menu.cafe.city} · ` : ""}{tx("digitalMenu2")}</span>
                 )}
               </div>
             </div>
@@ -368,7 +369,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   ) : null}
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-brass/40 bg-brass/15 px-3 py-0.5 text-[10px] font-mono uppercase tracking-[0.2em] text-brass-soft">
                     <UtensilsCrossed className="h-3 w-3" />
-                    La Carte du Café
+                    {tx("theCafeMenu")}
                   </span>
                   {menu.cafe.status_label_fr ? (
                     <span
@@ -380,15 +381,15 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       )}
                     >
                       <Clock className="h-3 w-3" aria-hidden="true" />
-                      <span>{menu.cafe.status_label_fr}</span>
-                      {menu.cafe.today_hours_label ? (
-                        <span className="opacity-80">· {menu.cafe.today_hours_label}</span>
+                      <span>{cafeStatusText(tx, menu.cafe.status_label_fr, menu.cafe.is_open_now)}</span>
+                      {menu.cafe.today_hours_label?.match(/\d{2}:\d{2} - /) ? (
+                        <span className="opacity-80">· <bdi>{menu.cafe.today_hours_label.match(/\d{2}:\d{2} - \d{2}:\d{2}/)?.[0]}</bdi></span>
                       ) : null}
                     </span>
                   ) : null}
                   {lockedTableNumber ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200">
-                      Table {lockedTableNumber} détectée
+                      {tx("table")} {lockedTableNumber} {tx("detected")}
                     </span>
                   ) : null}
                 </div>
@@ -401,8 +402,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   </p>
                 ) : (
                   <p className="text-xs sm:text-sm text-cream/75">
-                    Découvrez nos boissons signatures, compositions maison et pâtisseries —
-                    commandez directement depuis votre téléphone.
+                    {tx("discoverOurSignatureDrinksHomemadeRecipes")}
                   </p>
                 )}
               </div>
@@ -411,10 +411,10 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 <div className="rounded-2xl border border-brass/35 bg-white/8 px-4 py-3 text-xs backdrop-blur-sm">
                   <div className="flex items-center gap-1.5 font-semibold text-brass-soft">
                     <Award className="h-4 w-4" />
-                    <span>Programme Fidélité Actif</span>
+                    <span>{tx("loyaltyProgramActive")}</span>
                   </div>
                   <p className="mt-0.5 text-[11px] text-cream/80">
-                    Silver -5% · Gold -10% · VIP -15% + points cumulés automatiquement.
+                    {tx("silver5Gold10Vip15")}
                   </p>
                 </div>
               ) : null}
@@ -441,18 +441,18 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 </span>
                 <div>
                   <p className="text-[11px] font-mono uppercase tracking-wider text-sage">
-                    {t("trackingTitle")} · Mise à jour auto
+                    {t("trackingTitle")} {tx("updatesAutomatically")}
                   </p>
                   <p className="font-mono text-base font-bold text-foreground">
                     {trackedOrder?.order_number ?? lastCreatedOrder?.order_number}
                     {(trackedOrder?.table_number ?? lastCreatedOrder?.table_number)
-                      ? ` · Table ${trackedOrder?.table_number ?? lastCreatedOrder?.table_number}`
+                      ? ` ${tx("table4", { v0: trackedOrder?.table_number ?? lastCreatedOrder?.table_number ?? "" })}`
                       : ""}
                   </p>
                 </div>
               </div>
               <Badge variant="brass">
-                {ORDER_PROGRESS_STEPS[activeStepIdx]?.label ?? trackedOrder?.status}
+                {labelText(tx, ORDER_PROGRESS_STEPS[activeStepIdx]?.label ?? trackedOrder?.status ?? "")}
               </Badge>
             </div>
 
@@ -474,7 +474,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                         done ? "text-foreground" : "text-muted-foreground"
                       )}
                     >
-                      {step.label}
+                      {tx(step.label)}
                     </p>
                   </div>
                 );
@@ -485,18 +485,18 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brass/35 bg-brass/10 px-3 py-2 text-xs text-foreground">
                 <Gift className="h-4 w-4 text-brass" />
                 <span>
-                  Avantage fidélité ({lastCreatedOrder.loyalty_tier?.toUpperCase()}) appliqué :{" "}
+                  {tx("loyaltyBenefit")}{lastCreatedOrder.loyalty_tier?.toUpperCase()}{tx("applied")}{" "}
                   {Number(lastCreatedOrder.discount_amount ?? 0) > 0
                     ? `-${lastCreatedOrder.discount_amount} ${lastCreatedOrder.currency} · `
                     : ""}
-                  <strong>+{lastCreatedOrder.points_earned ?? 0} points</strong>
+                  <strong>+{lastCreatedOrder.points_earned ?? 0} {tx("points")}</strong>
                   {` ${t("pointsAfterPayment")}`}
                 </span>
               </div>
             ) : null}
 
             <div className="flex items-center justify-between text-xs font-mono border-t border-border pt-2.5">
-              <span>Total à régler</span>
+              <span>{tx("totalToPay")}</span>
               <span className="text-sm font-bold text-foreground">
                 {trackedOrder?.total_amount ?? lastCreatedOrder?.total_amount}{" "}
                 {trackedOrder?.currency ?? lastCreatedOrder?.currency}
@@ -508,7 +508,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               <div className="flex items-center justify-between gap-2">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <MessageSquareHeart className="h-4 w-4 text-brass" aria-hidden="true" />
-                  <span>Votre avis sur cette commande</span>
+                  <span>{tx("yourFeedbackOnThisOrder")}</span>
                 </p>
                 <div className="flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((star) => (
@@ -516,7 +516,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       key={star}
                       type="button"
                       onClick={() => setFbRating(star)}
-                      aria-label={`Noter ${star} sur 5`}
+                      aria-label={tx("rateOutOf5", { v0: star })}
                       className="cursor-pointer p-0.5 transition-transform hover:scale-110"
                     >
                       <Star
@@ -541,7 +541,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     type="text"
                     value={fbComment}
                     onChange={(e) => setFbComment(e.target.value)}
-                    placeholder="Un mot sur le service, la rapidité ou les boissons (optionnel)..."
+                    placeholder={tx("aWordAboutTheServiceSpeed")}
                     className="h-9 flex-1 min-w-[180px] rounded-xl border border-border bg-background px-3 text-xs outline-none focus:border-brass"
                   />
                   <Button
@@ -551,7 +551,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     disabled={fbSubmitting}
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{fbSubmitting ? "Envoi..." : "Envoyer mon avis"}</span>
+                    <span>{fbSubmitting ? tx("sending") : tx("sendMyFeedback")}</span>
                   </Button>
                 </form>
               )}
@@ -569,7 +569,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher une boisson, un ingrédient, un dessert..."
+                  placeholder={tx("searchForADrinkAnIngredient")}
                   className="h-11 w-full rounded-2xl border border-border bg-card pl-10 pr-4 text-sm outline-none focus:border-brass focus:ring-2 focus:ring-brass/25"
                 />
               </div>
@@ -658,7 +658,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
 
                       {prod.ingredients && prod.ingredients.length > 0 ? (
                         <div className="rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-[11px]">
-                          <span className="font-semibold text-brass">Composition :</span>{" "}
+                          <span className="font-semibold text-brass">{tx("ingredients2")}</span>{" "}
                           <span className="text-foreground/90">
                             {prod.ingredients.join(" · ")}
                           </span>
@@ -682,7 +682,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
 
                     <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/70">
                       <span className="text-[11px] text-muted-foreground">
-                        {qty > 0 ? `Dans votre panier (${qty})` : "Préparé à la demande"}
+                        {qty > 0 ? tx("inYourBasket", { v0: qty }) : tx("madeToOrder")}
                       </span>
                       <div className="flex items-center gap-2">
                         {qty > 0 && !choices ? (
@@ -691,7 +691,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                               size="icon"
                               variant="secondary"
                               onClick={() => adjustCart(prod, -1)}
-                              aria-label="Retirer 1"
+                              aria-label={tx("remove1")}
                             >
                               <Minus className="h-4 w-4" aria-hidden="true" />
                             </Button>
@@ -702,7 +702,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                               size="icon"
                               variant="primary"
                               onClick={() => adjustCart(prod, 1)}
-                              aria-label="Ajouter 1"
+                              aria-label={tx("add1")}
                             >
                               <Plus className="h-4 w-4" aria-hidden="true" />
                             </Button>
@@ -725,7 +725,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
             </div>
             {visibleProducts.length === 0 ? (
               <Card className="p-8 text-center text-sm text-muted-foreground">
-                Aucun produit ne correspond à votre recherche.
+                {tx("noProductMatchesYourSearch")}
               </Card>
             ) : null}
           </>
@@ -780,7 +780,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 <h3 className="font-editorial text-2xl font-semibold">{t("cartTitle")}</h3>
                 {lockedTableNumber ? (
                   <p className="text-xs font-mono text-primary">
-                    Service à la Table {lockedTableNumber}
+                    {tx("tableServiceTable")} {lockedTableNumber}
                   </p>
                 ) : null}
               </div>
@@ -819,7 +819,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 ))}
                 {estimatedDiscount > 0 ? (
                   <div className="flex items-center justify-between border-t border-border/70 pt-2 text-xs font-semibold text-sage">
-                    <span>Remise Fidélité (-{discountPct}%)</span>
+                    <span>{tx("loyaltyDiscount")}{discountPct}%)</span>
                     <span className="font-mono">
                       -{estimatedDiscount.toFixed(2)} {menu?.cafe.currency ?? "MAD"}
                     </span>
@@ -849,7 +849,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       className="flex-1"
                       onClick={() => setChosenMode("dine_in")}
                     >
-                      Sur place (Table)
+                      {tx("eatInTable")}
                     </Button>
                     <Button
                       type="button"
@@ -858,7 +858,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       className="flex-1"
                       onClick={() => setChosenMode("takeaway")}
                     >
-                      À emporter / Comptoir
+                      {tx("takeawayCounter")}
                     </Button>
                   </div>
                   {chosenMode === "dine_in" && (menu?.cafe.available_tables?.length ?? 0) > 0 ? (
@@ -867,10 +867,10 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       onChange={(e) => setChosenTable(e.target.value)}
                       className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
                     >
-                      <option value="">Sélectionnez votre numéro de table...</option>
+                      <option value="">{tx("selectYourTableNumber")}</option>
                       {(menu?.cafe.available_tables ?? []).map((tNum) => (
                         <option key={tNum} value={tNum}>
-                          Table {tNum}
+                          {tx("table")} {tNum}
                         </option>
                       ))}
                     </select>
@@ -882,11 +882,11 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               <div className="space-y-2.5 rounded-2xl border border-brass/40 bg-brass/8 p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <Award className="h-4 w-4 text-brass" />
-                  <span>Client Fidélité ? Vérifiez votre avantage</span>
+                  <span>{tx("loyaltyMemberCheckYourBenefit")}</span>
                 </div>
                 <div className="flex gap-2">
                   <Input
-                    placeholder="Téléphone (06...) ou Email"
+                    placeholder={tx("phone06OrEmail")}
                     value={loyaltyIdentifier}
                     onChange={(e) => {
                       setLoyaltyIdentifier(e.target.value);
@@ -901,7 +901,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     disabled={loyaltyLoading || loyaltyIdentifier.trim().length < 3}
                     onClick={() => void handleCheckLoyalty()}
                   >
-                    {loyaltyLoading ? "..." : "Vérifier"}
+                    {loyaltyLoading ? "..." : tx("check")}
                   </Button>
                 </div>
 
@@ -909,25 +909,25 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   loyaltyResult.found ? (
                     <div className="rounded-xl border border-sage/45 bg-sage/12 p-2.5 text-xs space-y-1">
                       <p className="font-semibold text-sage">
-                        Bienvenue {loyaltyResult.customer_display_name} · Niveau{" "}
+                        {tx("welcome")} {loyaltyResult.customer_display_name} {tx("level")}{" "}
                         {(loyaltyResult.loyalty_tier ?? "bronze").toUpperCase()} !
                       </p>
                       <p className="text-foreground/85">
-                        {loyaltyResult.perk_label} · Solde actuel :{" "}
-                        <strong>{loyaltyResult.loyalty_points} pts</strong> ({loyaltyResult.visits_count}{" "}
-                        visites)
+                        {loyaltyResult.perk_label} {tx("currentBalance")}{" "}
+                        <strong>{loyaltyResult.loyalty_points} {tx("pts2")}</strong> ({loyaltyResult.visits_count}{" "}
+                        {tx("visits")}
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-1.5 text-xs text-muted-foreground">
-                      <p>Aucun compte fidélité trouvé pour cet identifiant.</p>
+                      <p>{tx("noLoyaltyAccountFoundForThis")}</p>
                       <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
                         <input
                           type="checkbox"
                           checked={joinLoyalty}
                           onChange={(e) => setJoinLoyalty(e.target.checked)}
                         />
-                        <span>Rejoindre le programme fidélité et cumuler mes points dès aujourd&apos;hui</span>
+                        <span>{tx("joinTheLoyaltyProgramAndCollect")}</span>
                       </label>
                     </div>
                   )
@@ -938,29 +938,29 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                       checked={joinLoyalty}
                       onChange={(e) => setJoinLoyalty(e.target.checked)}
                     />
-                    <span>Pas encore membre ? Cochez pour créer votre carte fidélité</span>
+                    <span>{tx("notAMemberYetTickTo")}</span>
                   </label>
                 )}
               </div>
 
               <Input
-                label="Votre prénom / nom (optionnel)"
+                label={tx("yourNameOptional")}
                 placeholder="Amine"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
               />
               <Input
-                label="Instructions de préparation (optionnel)"
+                label={tx("preparationNotesOptional")}
                 value={customerNotes}
                 onChange={(e) => setCustomerNotes(e.target.value)}
-                placeholder="Sans sucre, très chaud, lait d'avoine..."
+                placeholder={tx("noSugarExtraHotOatMilk")}
               />
 
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <Badge variant="default">{t("payAtCounter")}</Badge>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" />
-                  Envoi instantané au comptoir
+                  {tx("sentInstantlyToTheCounter")}
                 </span>
               </div>
 
@@ -972,7 +972,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 className="w-full"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                <span>{submitting ? "Envoi en cours..." : t("submitOrder")}</span>
+                <span>{submitting ? tx("sending2") : t("submitOrder")}</span>
               </Button>
             </form>
           </Card>
@@ -995,10 +995,10 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
             </div>
             {bookConfirmation ? (
               <div className="rounded-xl border border-sage/40 bg-sage/10 p-4 text-sm text-sage space-y-1.5">
-                <p className="font-semibold">Réservation enregistrée avec succès !</p>
-                <p className="font-mono">Code de confirmation : {bookConfirmation}</p>
+                <p className="font-semibold">{tx("bookingSaved")}</p>
+                <p className="font-mono">{tx("confirmationCode")} {bookConfirmation}</p>
                 <p className="text-xs text-foreground/80">
-                  Présentez ce code à votre arrivée au café.
+                  {tx("showThisCodeWhenYouArrive")}
                 </p>
                 <Button
                   type="button"
@@ -1009,13 +1009,13 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     setBookOpen(false);
                   }}
                 >
-                  Fermer
+                  {tx("close")}
                 </Button>
               </div>
             ) : (
               <form onSubmit={handlePublicBooking} className="space-y-3">
                 <Input
-                  label="Nom complet"
+                  label={tx("fullName2")}
                   required
                   placeholder="Yasmine El Idrissi"
                   value={bookName}
@@ -1023,13 +1023,13 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 />
                 <div className="grid grid-cols-2 gap-2.5">
                   <Input
-                    label="Téléphone (WhatsApp)"
+                    label={tx("phoneWhatsapp")}
                     placeholder="06..."
                     value={bookPhone}
                     onChange={(e) => setBookPhone(e.target.value)}
                   />
                   <Input
-                    label="Personnes"
+                    label={tx("guests")}
                     type="number"
                     min={1}
                     max={20}
@@ -1038,20 +1038,20 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   />
                 </div>
                 <Input
-                  label="Date & Heure souhaitées"
+                  label={tx("dateTime2")}
                   type="datetime-local"
                   required
                   value={bookSlot}
                   onChange={(e) => setBookSlot(e.target.value)}
                 />
                 <Input
-                  label="Demande spéciale (optionnel)"
-                  placeholder="Terrasse, table calme..."
+                  label={tx("specialRequestOptional")}
+                  placeholder={tx("terraceQuietTable")}
                   value={bookNotes}
                   onChange={(e) => setBookNotes(e.target.value)}
                 />
                 <Button type="submit" variant="gold" disabled={submitting} className="w-full">
-                  {submitting ? "Envoi..." : t("bookTable")}
+                  {submitting ? tx("sending") : t("bookTable")}
                 </Button>
               </form>
             )}

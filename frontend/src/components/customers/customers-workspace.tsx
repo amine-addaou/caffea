@@ -34,7 +34,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   adjustCustomerLoyalty,
   createCustomer,
   createMarketingCampaign,
@@ -56,11 +55,21 @@ import {
   type MarketingCampaignData,
   type RfmInsightsData,
 } from "@/lib/api";
+import { serverText, apiErrorText, labelText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 type TabKey = "loyalty" | "feedback" | "campaigns";
 
+const RFM_LABELS: Record<string, string> = {
+  champions: "rfmChampions",
+  loyal_regulars: "rfmLoyalRegulars",
+  new_customers: "rfmNewCustomers",
+  at_risk: "rfmAtRisk",
+  hibernating: "rfmInactive",
+};
+
 export function CustomersWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("customers");
   const tBrand = useTranslations("brand");
   const uiLocale = useLocale() as AppLocale;
@@ -132,9 +141,7 @@ export function CustomersWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Sign in to manage customer loyalty, feedback, and marketing."
+          apiErrorText(err, tx, tx("signInToManageCustomerLoyalty"))
         );
       } finally {
         if (active) setLoading(false);
@@ -145,7 +152,7 @@ export function CustomersWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   const canCreateCustomer = authMe?.permissions.includes("orders.create") ?? false;
   const canDraftCampaign = authMe?.permissions.includes("products.manage") ?? false;
@@ -165,10 +172,10 @@ export function CustomersWorkspace() {
       setCustName("");
       setCustEmail("");
       setCustPhone("");
-      setBanner("Customer added to loyalty directory.");
+      setBanner(tx("customerAddedToLoyaltyDirectory"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to add customer.");
+      setError(apiErrorText(err, tx, tx("failedToAddCustomer")));
     }
   };
 
@@ -180,10 +187,10 @@ export function CustomersWorkspace() {
         points,
         reason: "Café visit loyalty reward",
       });
-      setBanner(`Awarded +${points} loyalty points.`);
+      setBanner(tx("awardedLoyaltyPoints", { v0: points }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to update points.");
+      setError(apiErrorText(err, tx, tx("failedToUpdatePoints")));
     }
   };
 
@@ -195,10 +202,10 @@ export function CustomersWorkspace() {
       const res = await draftFeedbackReply(id, chosenLocale);
       setReplyDraftById((prev) => ({ ...prev, [id]: res.draft_reply }));
       setBanner(
-        `Brouillon IA généré en ${res.locale.toUpperCase()} — relisez-le puis validez l'enregistrement.`
+        tx("aiDraftWrittenInReadIt", { v0: res.locale.toUpperCase() })
       );
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de générer la réponse IA.");
+      setError(apiErrorText(err, tx, tx("theAiReplyCouldNotBe")));
     } finally {
       setDraftingFbId(null);
     }
@@ -211,20 +218,20 @@ export function CustomersWorkspace() {
       await resolveFeedbackItem(id, {
         status: "resolved",
         staff_response:
-          customReply || "Merci pour votre retour, pris en compte par la direction du café.",
+          customReply || tx("thankYouForYourFeedbackThe"),
       });
-      setBanner("Avis client résolu et réponse enregistrée.");
+      setBanner(tx("feedbackResolvedAndReplySaved"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Échec de la résolution de l'avis.");
+      setError(apiErrorText(err, tx, tx("theFeedbackCouldNotBeResolved")));
     }
   };
 
   const handleLaunchRfmCampaign = (segmentKey: string, labelFr: string) => {
     setCampSegment(segmentKey);
-    setCampName(`Campagne ${labelFr}`);
+    setCampName(tx("campaign", { v0: labelFr }));
     setTab("campaigns");
-    setBanner(`Segment RFM « ${labelFr} » pré-sélectionné dans le studio Campagne.`);
+    setBanner(tx("rfmSegmentSelectedInTheCampaign", { v0: labelFr }));
   };
 
   const handleLaunchSlowMoverPromo = (item: {
@@ -232,16 +239,16 @@ export function CustomersWorkspace() {
     suggested_discount_pct: number;
     suggested_headline_fr: string;
   }) => {
-    setCampName(`Relance ${item.product_name}`);
+    setCampName(tx("followUp", { v0: item.product_name }));
     setCampProduct(item.product_name);
     setCampDiscount(String(item.suggested_discount_pct));
-    setCampHeadline(item.suggested_headline_fr);
+    setCampHeadline(serverText(tx, item.suggested_headline_fr));
     setCampBody(
-      `Profitez de -${item.suggested_discount_pct}% sur notre ${item.product_name} cette semaine — réservé à nos membres fidélité.`
+      tx("enjoyOnOurThisWeekOnly", { v0: item.suggested_discount_pct, v1: item.product_name })
     );
     setCampSegment("all_opted_in");
     setTab("campaigns");
-    setBanner(`Promotion IA pré-remplie pour « ${item.product_name} ». Soumettez-la pour validation.`);
+    setBanner(tx("aiPromotionPreparedForSubmitIt", { v0: item.product_name }));
   };
 
   const handleDraftCopy = async () => {
@@ -255,9 +262,9 @@ export function CustomersWorkspace() {
       setCampHeadline(draft.headline);
       setCampBody(draft.message_body);
       setCampPromo(draft.suggested_promo_code);
-      setBanner(`Multilingual draft generated in ${draft.locale.toUpperCase()}.`);
+      setBanner(tx("multilingualDraftGeneratedIn", { v0: draft.locale.toUpperCase() }));
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to draft copy.");
+      setError(apiErrorText(err, tx, tx("unableToDraftCopy")));
     }
   };
 
@@ -279,11 +286,11 @@ export function CustomersWorkspace() {
       setCampHeadline("");
       setCampBody("");
       setBanner(
-        `Campaign '${created.name}' queued for Owner approval (${created.consented_audience_count} opted-in customer(s)).`
+        tx("campaignQueuedForOwnerApprovalOpted", { v0: created.name, v1: created.consented_audience_count })
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to create campaign.");
+      setError(apiErrorText(err, tx, tx("failedToCreateCampaign")));
     }
   };
 
@@ -294,10 +301,10 @@ export function CustomersWorkspace() {
     setError(null);
     try {
       const res = await decideMarketingCampaign(id, decision);
-      setBanner(`Campaign status updated to ${res.status}.`);
+      setBanner(tx("campaignStatusUpdatedTo", { v0: res.status }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Campaign decision failed.");
+      setError(apiErrorText(err, tx, tx("campaignDecisionFailed")));
     }
   };
 
@@ -328,7 +335,7 @@ export function CustomersWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              Tableau de bord
+              {tx("dashboard")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -362,7 +369,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Membres fidélité
+                  {tx("loyaltyMembers")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">{customers.length}</p>
               </CardContent>
@@ -370,7 +377,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Note moyenne
+                  {tx("averageRating")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {fbSummary.average_rating ?? "—"} / 5
@@ -380,7 +387,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Réclamations ouvertes
+                  {tx("openComplaints")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {fbSummary.open_complaints_count}
@@ -390,7 +397,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Campagnes actives
+                  {tx("activeCampaigns")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {campaigns.filter((c) => c.status === "active").length}
@@ -440,14 +447,14 @@ export function CustomersWorkspace() {
                           <div>
                             <CardTitle className="flex items-center gap-2 text-base">
                               <Target className="h-4 w-4 text-brass" aria-hidden="true" />
-                              <span>Segmentation RFM IA ({rfmInsights.total_customers} clients)</span>
+                              <span>{tx("aiRfmSegments")}{rfmInsights.total_customers} {tx("customers")}</span>
                             </CardTitle>
                             <CardDescription>
-                              Récence, Fréquence et Montant calculés sur vos commandes réelles ·{" "}
-                              {rfmInsights.opted_in_total} client(s) consentant(s) au marketing.
+                              {tx("recencyFrequencyAndAmountFromYour")}{" "}
+                              {rfmInsights.opted_in_total} {tx("customerSAgreedToMarketing")}
                             </CardDescription>
                           </div>
-                          <Badge variant="sage">Conformité Loi 09-08 · Opt-in strict</Badge>
+                          <Badge variant="sage">{tx("law0908CompliantStrictOpt")}</Badge>
                         </div>
                       </CardHeader>
                       <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -458,7 +465,7 @@ export function CustomersWorkspace() {
                           >
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="font-semibold text-foreground">{seg.label_fr}</span>
+                                <span className="font-semibold text-foreground">{labelText(tx, RFM_LABELS[seg.segment_key] ?? seg.label_fr)}</span>
                                 <Badge
                                   variant={
                                     seg.segment_key === "champions"
@@ -471,12 +478,12 @@ export function CustomersWorkspace() {
                                   {seg.customer_count}
                                 </Badge>
                               </div>
-                              <p className="text-[11px] text-muted-foreground">{seg.description_fr}</p>
+                              <p className="text-[11px] text-muted-foreground">{serverText(tx, seg.description_fr)}</p>
                               <p className="font-mono text-[11px] text-primary">
-                                CA : {seg.total_revenue} MAD · {seg.opted_in_count} opt-in
+                                {tx("sales")} {seg.total_revenue} MAD · {seg.opted_in_count} {tx("optIn")}
                               </p>
                               <p className="text-[11px] text-foreground/85 pt-1">
-                                {seg.recommended_action_fr}
+                                {serverText(tx, seg.recommended_action_fr)}
                               </p>
                             </div>
                             {canDraftCampaign && (
@@ -486,10 +493,10 @@ export function CustomersWorkspace() {
                                 variant="secondary"
                                 className="w-full"
                                 onClick={() =>
-                                  handleLaunchRfmCampaign(seg.segment_key, seg.label_fr)
+                                  handleLaunchRfmCampaign(seg.segment_key, labelText(tx, RFM_LABELS[seg.segment_key] ?? seg.label_fr))
                                 }
                               >
-                                Cibler en campagne
+                                {tx("targetInACampaign")}
                               </Button>
                             )}
                           </div>
@@ -502,11 +509,10 @@ export function CustomersWorkspace() {
                         <CardHeader className="pb-3">
                           <CardTitle className="flex items-center gap-2 text-base">
                             <TrendingUp className="h-4 w-4 text-brass" aria-hidden="true" />
-                            <span>Produits lents à booster (30 derniers jours)</span>
+                            <span>{tx("slowProductsToBoostLast30")}</span>
                           </CardTitle>
                           <CardDescription>
-                            Suggestions promotionnelles automatiques basées sur les faibles rotations
-                            du menu (soumises à votre approbation avant envoi).
+                            {tx("automaticPromotionIdeasForMenuItems")}
                           </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -523,9 +529,9 @@ export function CustomersWorkspace() {
                                   <Badge variant="brass">-{item.suggested_discount_pct}%</Badge>
                                 </div>
                                 <p className="font-mono text-[11px] text-muted-foreground">
-                                  {item.price} {item.currency} · {item.units_sold_30d} vente(s) / 30j
+                                  {item.price} {item.currency} · {item.units_sold_30d} {tx("saleS30d")}
                                 </p>
-                                <p className="text-foreground/85">{item.suggested_headline_fr}</p>
+                                <p className="text-foreground/85">{serverText(tx, item.suggested_headline_fr)}</p>
                               </div>
                               {canDraftCampaign && (
                                 <Button
@@ -536,7 +542,7 @@ export function CustomersWorkspace() {
                                   onClick={() => handleLaunchSlowMoverPromo(item)}
                                 >
                                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Créer cette promo IA</span>
+                                  <span>{tx("createThisAiPromo")}</span>
                                 </Button>
                               )}
                             </div>
@@ -550,7 +556,7 @@ export function CustomersWorkspace() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Répertoire Fidélité ({customers.length})</CardTitle>
+                    <CardTitle>{tx("loyaltyDirectory")}{customers.length})</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2.5">
                     {customers.map((c) => (
@@ -563,11 +569,11 @@ export function CustomersWorkspace() {
                             <span className="font-medium">{c.full_name}</span>
                             <Badge variant="brass">{c.loyalty_tier.toUpperCase()}</Badge>
                             <Badge variant={c.marketing_opt_in ? "sage" : "outline"}>
-                              {c.marketing_opt_in ? "Opted-in" : "No Marketing"}
+                              {c.marketing_opt_in ? tx("optedIn") : tx("noMarketing")}
                             </Badge>
                           </div>
                           <p className="mt-1 font-mono text-xs text-muted-foreground">
-                            {c.loyalty_points} pts · {c.visits_count} visit(s) · {c.total_spent} MAD
+                            {c.loyalty_points} {tx("pts")} {c.visits_count} {tx("visitS")} {c.total_spent} MAD
                           </p>
                         </div>
                         {canCreateCustomer && (
@@ -583,11 +589,11 @@ export function CustomersWorkspace() {
                               size="sm"
                               variant="ghost"
                               type="button"
-                              aria-label={`Supprimer ${c.full_name}`}
+                              aria-label={tx("delete", { v0: c.full_name })}
                               onClick={() => {
                                 if (
                                   !window.confirm(
-                                    `Supprimer ou archiver le client « ${c.full_name} » ?`
+                                    tx("deleteOrArchiveTheCustomer", { v0: c.full_name })
                                   )
                                 ) {
                                   return;
@@ -600,9 +606,7 @@ export function CustomersWorkspace() {
                                   })
                                   .catch((err) =>
                                     setError(
-                                      err instanceof ApiClientError
-                                        ? err.detail
-                                        : "Suppression impossible."
+                                      apiErrorText(err, tx, tx("couldNotDelete"))
                                     )
                                   );
                               }}
@@ -621,25 +625,25 @@ export function CustomersWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
                         <Plus className="h-4 w-4 text-brass" aria-hidden="true" />
-                        Add Customer
+                        {tx("addCustomer")}
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleAddCustomer} className="space-y-3">
                         <Input
-                          placeholder="Full Name"
+                          placeholder={tx("fullName")}
                           value={custName}
                           onChange={(e) => setCustName(e.target.value)}
                           required
                         />
                         <Input
                           type="email"
-                          placeholder="Email (optional)"
+                          placeholder={tx("emailOptional")}
                           value={custEmail}
                           onChange={(e) => setCustEmail(e.target.value)}
                         />
                         <Input
-                          placeholder="Phone (optional)"
+                          placeholder={tx("phoneOptional")}
                           value={custPhone}
                           onChange={(e) => setCustPhone(e.target.value)}
                         />
@@ -649,10 +653,10 @@ export function CustomersWorkspace() {
                             checked={custOptIn}
                             onChange={(e) => setCustOptIn(e.target.checked)}
                           />
-                          Explicit marketing opt-in consent recorded
+                          {tx("explicitMarketingOptInConsentRecorded")}
                         </label>
                         <Button type="submit" className="w-full">
-                          Ajouter le client
+                          {tx("addCustomer2")}
                         </Button>
                       </form>
                     </CardContent>
@@ -666,18 +670,16 @@ export function CustomersWorkspace() {
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    Agent IA Expérience Client · Avis &amp; Réclamations ({feedback.length})
+                    {tx("aiCustomerExperienceReviewsComplaints")}{feedback.length})
                   </CardTitle>
                   <CardDescription>
-                    Analyse automatique du sentiment et de la catégorie. Rédigez une réponse IA
-                    empathique en FR, EN, AR ou Darija — jamais envoyée sans votre validation.
+                    {tx("automaticAnalysisOfMoodAndCategory")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {feedback.length === 0 ? (
                     <p className="py-6 text-center text-sm text-muted-foreground">
-                      Aucun avis client enregistré pour le moment. Les clients peuvent noter leur
-                      commande directement depuis la carte QR.
+                      {tx("noCustomerReviewsYetCustomersCan")}
                     </p>
                   ) : null}
                   {feedback.map((fb) => {
@@ -705,14 +707,14 @@ export function CustomersWorkspace() {
                                 }
                               >
                                 {fb.sentiment === "positive"
-                                  ? "Positif"
+                                  ? tx("positive")
                                   : fb.sentiment === "negative"
-                                    ? "Plainte / Négatif"
-                                    : "Neutre"}
+                                    ? tx("complaintNegative")
+                                    : tx("neutral")}
                               </Badge>
                               <Badge variant="outline">{fb.category}</Badge>
                               <Badge variant={fb.status === "resolved" ? "sage" : "brass"}>
-                                {fb.status === "resolved" ? "Résolu" : "À traiter"}
+                                {fb.status === "resolved" ? tx("resolved") : tx("toHandle")}
                               </Badge>
                               {fb.customer_name ? (
                                 <span className="text-xs font-medium text-muted-foreground">
@@ -728,7 +730,7 @@ export function CustomersWorkspace() {
                             {fb.comment && <p className="text-foreground">{fb.comment}</p>}
                             {fb.staff_response && (
                               <p className="rounded-lg border border-sage/35 bg-sage/8 px-3 py-1.5 text-xs text-foreground">
-                                <strong>Réponse validée :</strong> {fb.staff_response}
+                                <strong>{tx("approvedReply")}</strong> {fb.staff_response}
                               </p>
                             )}
                           </div>
@@ -738,7 +740,7 @@ export function CustomersWorkspace() {
                           <div className="space-y-2 rounded-xl border border-border/80 bg-muted/25 p-3">
                             <div className="flex flex-wrap items-center gap-2">
                               <select
-                                aria-label="Langue de la réponse IA"
+                                aria-label={tx("languageOfTheAiReply")}
                                 value={draftLocale}
                                 onChange={(e) =>
                                   setReplyLocaleById((prev) => ({
@@ -763,8 +765,8 @@ export function CustomersWorkspace() {
                                 <Wand2 className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
                                 <span>
                                   {draftingFbId === fb.id
-                                    ? "Rédaction IA..."
-                                    : "Rédiger réponse IA"}
+                                    ? tx("aiIsWriting")
+                                    : tx("writeAiReply")}
                                 </span>
                               </Button>
                               <Button
@@ -774,7 +776,7 @@ export function CustomersWorkspace() {
                                 onClick={() => void handleResolveFeedback(fb.id)}
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Valider et résoudre</span>
+                                <span>{tx("approveAndResolve")}</span>
                               </Button>
                             </div>
                             <textarea
@@ -786,7 +788,7 @@ export function CustomersWorkspace() {
                                   [fb.id]: e.target.value,
                                 }))
                               }
-                              placeholder="Cliquez sur « Rédiger réponse IA » ou saisissez votre réponse personnalisée avant de valider..."
+                              placeholder={tx("clickWriteAiReplyOrType")}
                               className="w-full rounded-xl border border-input bg-background p-2.5 text-xs outline-none focus:border-brass"
                             />
                           </div>
@@ -802,10 +804,9 @@ export function CustomersWorkspace() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Approval-Gated Campaigns ({campaigns.length})</CardTitle>
+                    <CardTitle>{tx("approvalGatedCampaigns")}{campaigns.length})</CardTitle>
                     <CardDescription>
-                      Strictly targets opted-in customers only and requires Owner approval before
-                      activation.
+                      {tx("strictlyTargetsOptedInCustomersOnly")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -834,7 +835,7 @@ export function CustomersWorkspace() {
                         <p className="font-medium text-foreground">{c.headline}</p>
                         <p className="text-xs text-muted-foreground">{c.message_body}</p>
                         <p className="font-mono text-xs text-muted-foreground">
-                          Consented audience: {c.consented_audience_count} · Segment:{" "}
+                          {tx("consentedAudience")} {c.consented_audience_count} {tx("segment")}{" "}
                           {c.target_segment}
                           {c.promo_code ? ` · Code: ${c.promo_code}` : ""}
                         </p>
@@ -853,7 +854,7 @@ export function CustomersWorkspace() {
                               onClick={() => void handleDecideCampaign(c.id, "reject")}
                             >
                               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                              Reject
+                              {tx("reject")}
                             </Button>
                           </div>
                         )}
@@ -865,19 +866,19 @@ export function CustomersWorkspace() {
                 {canDraftCampaign && (
                   <Card>
                     <CardHeader>
-                      <CardTitle>New Promotion Campaign</CardTitle>
+                      <CardTitle>{tx("newPromotionCampaign")}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleCreateCampaign} className="space-y-3">
                         <Input
-                          placeholder="Campaign Name"
+                          placeholder={tx("campaignName")}
                           value={campName}
                           onChange={(e) => setCampName(e.target.value)}
                           required
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <select
-                            aria-label="Campaign language"
+                            aria-label={tx("campaignLanguage")}
                             value={campLocale}
                             onChange={(e) => setCampLocale(e.target.value as AppLocale)}
                             className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
@@ -888,28 +889,28 @@ export function CustomersWorkspace() {
                             <option value="ary">الدارجة المغربية</option>
                           </select>
                           <select
-                            aria-label="Target segment"
+                            aria-label={tx("targetSegment")}
                             value={campSegment}
                             onChange={(e) => setCampSegment(e.target.value)}
                             className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
                           >
-                            <option value="all_opted_in">Tous les opt-in</option>
-                            <option value="champions">RFM · Champions</option>
-                            <option value="loyal_regulars">RFM · Fidèles réguliers</option>
-                            <option value="new_customers">RFM · Nouveaux clients</option>
-                            <option value="at_risk">RFM · À relancer (À risque)</option>
-                            <option value="hibernating">RFM · Inactifs</option>
-                            <option value="vip_gold">Gold &amp; VIP</option>
+                            <option value="all_opted_in">{tx("allOptedInCustomers")}</option>
+                            <option value="champions">{tx("rfmChampions")}</option>
+                            <option value="loyal_regulars">{tx("rfmLoyalRegulars")}</option>
+                            <option value="new_customers">{tx("rfmNewCustomers")}</option>
+                            <option value="at_risk">{tx("rfmAtRisk")}</option>
+                            <option value="hibernating">{tx("rfmInactive")}</option>
+                            <option value="vip_gold">{tx("goldVip")}</option>
                           </select>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Featured product"
+                            placeholder={tx("featuredProduct")}
                             value={campProduct}
                             onChange={(e) => setCampProduct(e.target.value)}
                           />
                           <Input
-                            placeholder="Discount %"
+                            placeholder={tx("discount")}
                             value={campDiscount}
                             onChange={(e) => setCampDiscount(e.target.value)}
                           />
@@ -925,24 +926,24 @@ export function CustomersWorkspace() {
                           {t("draftCopy")}
                         </Button>
                         <Input
-                          placeholder="Headline"
+                          placeholder={tx("headline")}
                           value={campHeadline}
                           onChange={(e) => setCampHeadline(e.target.value)}
                           required
                         />
                         <Input
-                          placeholder="Message Body"
+                          placeholder={tx("messageBody")}
                           value={campBody}
                           onChange={(e) => setCampBody(e.target.value)}
                           required
                         />
                         <Input
-                          placeholder="Promo Code (optional)"
+                          placeholder={tx("promoCodeOptional")}
                           value={campPromo}
                           onChange={(e) => setCampPromo(e.target.value)}
                         />
                         <Button type="submit" className="w-full">
-                          Submit for Owner Approval
+                          {tx("submitForOwnerApproval")}
                         </Button>
                       </form>
                     </CardContent>

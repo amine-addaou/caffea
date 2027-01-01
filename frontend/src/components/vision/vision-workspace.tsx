@@ -86,6 +86,7 @@ import {
   type VisionLiveOperationsData,
   type VisionOverviewData,
 } from "@/lib/api";
+import { serverText, cafeStatusText, apiErrorText, labelText } from "@/lib/ui-text";
 
 type VisionModuleKey =
   | "people_counting"
@@ -94,10 +95,10 @@ type VisionModuleKey =
   | "smart_till_check";
 
 const ALL_MODULES: ReadonlyArray<{ key: VisionModuleKey; label: string }> = [
-  { key: "people_counting", label: "Comptage clients" },
-  { key: "occupancy_intelligence", label: "Occupation des tables" },
-  { key: "counter_eye", label: "Attente au comptoir" },
-  { key: "smart_till_check", label: "Contrôle caisse assisté" },
+  { key: "people_counting", label: "customerCounting" },
+  { key: "occupancy_intelligence", label: "tableOccupancy" },
+  { key: "counter_eye", label: "counterWaitingTime" },
+  { key: "smart_till_check", label: "assistedTillCheck" },
 ];
 
 type CameraBrandPreset =
@@ -117,7 +118,7 @@ const CAMERA_BRAND_PRESETS: ReadonlyArray<{
 }> = [
   {
     key: "browser_device",
-    label: "Caméra de cet appareil (0 installation)",
+    label: "thisDeviceSCameraNothingTo",
     buildUrl: () => "",
   },
   {
@@ -157,22 +158,23 @@ const CAMERA_BRAND_PRESETS: ReadonlyArray<{
   },
   {
     key: "custom",
-    label: "Autre / Manuel",
+    label: "otherManual",
     buildUrl: () => "",
   },
 ];
 
-const ROLE_LABELS_FR: Record<string, string> = {
-  entrance: "Entrée",
-  dining_room: "Salle & tables",
-  seating: "Salle & tables",
-  counter: "Comptoir & Stock",
-  till: "Caisse",
-  till_area: "Caisse",
-  multi_purpose: "Polyvalente",
+const ROLE_LABELS: Record<string, string> = {
+  entrance: "entrance",
+  dining_room: "roomTables",
+  seating: "roomTables",
+  counter: "counterStock",
+  till: "till",
+  till_area: "till",
+  multi_purpose: "multiPurpose",
 };
 
 export function VisionWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("vision");
 
   const [authMe, setAuthMe] = React.useState<AuthMeResponse | null>(null);
@@ -297,7 +299,7 @@ export function VisionWorkspace() {
       window.localStorage.setItem("caffea.vision.statsSince", nowIso);
     }
     setStatsSince(nowIso);
-    setNotice("Compteurs remis à 0 ! Les nouvelles détections en direct apparaîtront ici dès maintenant.");
+    setNotice(tx("countersResetTo0NewLive"));
   };
 
   const handleRestore24hStats = () => {
@@ -305,7 +307,7 @@ export function VisionWorkspace() {
       window.localStorage.removeItem("caffea.vision.statsSince");
     }
     setStatsSince(undefined);
-    setNotice("Historique complet des 24 dernières heures restauré.");
+    setNotice(tx("fullHistoryOfTheLast24"));
   };
 
   React.useEffect(() => {
@@ -352,7 +354,7 @@ export function VisionWorkspace() {
         if (err instanceof ApiClientError) {
           setError(err.detail);
         } else {
-          setError("Unable to load Smart Vision workspace.");
+          setError(tx("unableToLoadSmartVisionWorkspace"));
         }
       } finally {
         if (active) setLoading(false);
@@ -364,7 +366,7 @@ export function VisionWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick, statsSince]);
+  }, [refreshTick, statsSince, tx]);
 
   const toggleModule = (mod: VisionModuleKey) => {
     setCamModules((prev) => {
@@ -380,7 +382,7 @@ export function VisionWorkspace() {
     setError(null);
     setNotice(null);
     if (!camBranchId) {
-      setError("Please select a branch first.");
+      setError(tx("pleaseSelectABranchFirst"));
       return;
     }
     try {
@@ -402,7 +404,7 @@ export function VisionWorkspace() {
           token: res.edge_ingest_token,
         });
         setNotice(
-          `Caméra « ${res.camera.name} » activée ! Scannez le QR Code avec votre téléphone pour démarrer en 10 secondes.`
+          tx("cameraIsOnScanTheQr", { v0: res.camera.name })
         );
       } else {
         setIssuedToken({
@@ -411,7 +413,7 @@ export function VisionWorkspace() {
           securityNotice: res.security_notice,
         });
         setNotice(
-          `Caméra de surveillance « ${res.camera.name} » ajoutée ! Votre CAFFÉA Bridge la synchronise automatiquement.`
+          tx("securityCameraAddedYourCaffeaBridge", { v0: res.camera.name })
         );
       }
       setCamName("");
@@ -421,13 +423,13 @@ export function VisionWorkspace() {
       setShowAddForm(false);
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer la caméra.");
+      setError(apiErrorText(err, tx, tx("theCameraCouldNotBeSaved")));
     }
   };
 
   const handleCreateBridgeCode = async () => {
     if (!camBranchId) {
-      setError("Sélectionnez d'abord un établissement.");
+      setError(tx("chooseABranchFirst"));
       return;
     }
     setError(null);
@@ -435,14 +437,14 @@ export function VisionWorkspace() {
     try {
       const b = await createVisionBridgePairing({
         branch_id: camBranchId,
-        bridge_name: "PC Caisse / Boîtier Café",
+        bridge_name: tx("tillPcCafeBox"),
       });
       setNotice(
-        `Code d'appairage généré : ${b.pairing_code} (valable 30 min). Entrez-le une seule fois dans CAFFÉA Bridge.`
+        tx("pairingCodeCreatedValid30Min", { v0: b.pairing_code })
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de générer le code.");
+      setError(apiErrorText(err, tx, tx("theCodeCouldNotBeCreated")));
     }
   };
 
@@ -468,7 +470,7 @@ export function VisionWorkspace() {
       });
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible d'afficher le QR Code.");
+      setError(apiErrorText(err, tx, tx("theQrCodeCouldNotBe")));
     }
   };
 
@@ -481,11 +483,11 @@ export function VisionWorkspace() {
         public_signage_confirmed: true,
         cndp_declaration_reference: cndpRefByCam[cameraId]?.trim() || undefined,
       });
-      setNotice("Conformité Loi 09-08 / CNDP et affichage en salle confirmés.");
+      setNotice(tx("law0908CndpComplianceAnd"));
       refresh();
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer la confirmation CNDP."
+        apiErrorText(err, tx, tx("theCndpConfirmationCouldNotBe"))
       );
     }
   };
@@ -497,12 +499,12 @@ export function VisionWorkspace() {
       await updateVisionCamera(cameraId, { status: nextStatus });
       setNotice(
         nextStatus === "active"
-          ? "Caméra activée ! Cliquez sur « Voir le téléphone en direct » ou « Caméra de cet appareil » pour démarrer le suivi."
-          : "Caméra mise en pause."
+          ? tx("cameraOnClickSeeThePhone")
+          : tx("cameraPaused")
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to update camera status.");
+      setError(apiErrorText(err, tx, tx("unableToUpdateCameraStatus")));
     }
   };
 
@@ -514,14 +516,12 @@ export function VisionWorkspace() {
       const res = await calibrateCameraWithAi(camera.id, { apply_changes: true });
       setCalibrationByCam((prev) => ({ ...prev, [camera.id]: res }));
       setNotice(
-        `Calibration IA terminée pour « ${camera.name} » : zone détectée = ${ROLE_LABELS_FR[res.detected_role] ?? res.detected_role}.`
+        tx("aiCalibrationDoneForAreaFound", { v0: camera.name, v1: labelText(tx, ROLE_LABELS[res.detected_role] ?? res.detected_role) })
       );
       refresh();
     } catch (err) {
       setError(
-        err instanceof ApiClientError
-          ? err.detail
-          : "Impossible de calibrer cette caméra par IA."
+        apiErrorText(err, tx, tx("thisCameraCouldNotBeCalibrated"))
       );
     } finally {
       setCalibratingCamId(null);
@@ -562,7 +562,7 @@ export function VisionWorkspace() {
         };
         img.onerror = () => {
           URL.revokeObjectURL(objectUrl);
-          reject(new Error("Image illisible."));
+          reject(new Error(tx("thisImageCannotBeRead")));
         };
         img.src = objectUrl;
       });
@@ -573,14 +573,12 @@ export function VisionWorkspace() {
       });
       setFloorplanByCam((prev) => ({ ...prev, [camera.id]: res }));
       setNotice(
-        `Plan 2D IA généré depuis « ${camera.name} » : ${res.detected_tables.length} tables détectées, ${res.tables_created} créées, ${res.tables_updated} positionnées, ${res.qr_codes_created} QR Codes générés !`
+        tx("n2dPlanCreatedFromTablesFound", { v0: camera.name, v1: res.detected_tables.length, v2: res.tables_created, v3: res.tables_updated, v4: res.qr_codes_created })
       );
       refresh();
     } catch (err) {
       setError(
-        err instanceof ApiClientError
-          ? err.detail
-          : "Impossible de cartographier automatiquement la salle par IA."
+        apiErrorText(err, tx, tx("theRoomCouldNotBeMapped"))
       );
     } finally {
       setFloorplanCamId(null);
@@ -589,17 +587,17 @@ export function VisionWorkspace() {
 
   const handleDeleteCamera = async (camera: CameraDeviceData) => {
     const ok = window.confirm(
-      `Supprimer la caméra « ${camera.name} » ? Sa clé d'accès sera immédiatement révoquée.`
+      tx("deleteTheCameraItsAccessKey", { v0: camera.name })
     );
     if (!ok) return;
     setError(null);
     setNotice(null);
     try {
       await deleteVisionCamera(camera.id);
-      setNotice(`Caméra « ${camera.name} » supprimée avec succès.`);
+      setNotice(tx("cameraDeleted", { v0: camera.name }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de supprimer la caméra.");
+      setError(apiErrorText(err, tx, tx("theCameraCouldNotBeDeleted")));
     }
   };
 
@@ -613,10 +611,10 @@ export function VisionWorkspace() {
         token: res.edge_ingest_token,
         securityNotice: res.security_notice,
       });
-      setNotice("Edge ingest token rotated; previous token immediately revoked.");
+      setNotice(tx("edgeIngestTokenRotatedPreviousToken"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to rotate edge token.");
+      setError(apiErrorText(err, tx, tx("unableToRotateEdgeToken")));
     }
   };
 
@@ -626,15 +624,15 @@ export function VisionWorkspace() {
     const notes = (reviewNotes[reviewId] ?? "").trim();
     const statusChoice = reviewDecisions[reviewId] ?? "verified_benign";
     if (notes.length < 5) {
-      setError("Veuillez saisir au moins 5 caractères pour enregistrer votre vérification.");
+      setError(tx("typeAtLeast5CharactersTo"));
       return;
     }
     try {
       await decideVisionReview(reviewId, { status: statusChoice, reviewer_notes: notes });
-      setNotice("Vérification enregistrée dans le journal d'audit.");
+      setNotice(tx("checkSavedInTheAuditLog"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Échec de l'enregistrement.");
+      setError(apiErrorText(err, tx, tx("couldNotSave2")));
     }
   };
 
@@ -677,7 +675,7 @@ export function VisionWorkspace() {
               <Badge variant="sage" className="inline-flex items-center gap-1.5">
                 <Radio className="h-3 w-3 animate-pulse" aria-hidden="true" />
                 <span>
-                  Direct · Synchro 3s{lastLiveSyncAt ? ` (${lastLiveSyncAt})` : ""}
+                  {tx("liveSync3s")}{lastLiveSyncAt ? ` (${lastLiveSyncAt})` : ""}
                 </span>
               </Badge>
             ) : null}
@@ -686,7 +684,7 @@ export function VisionWorkspace() {
               variant="secondary"
               type="button"
               onClick={handleResetStatsZero}
-              title="Remettre les compteurs et la courbe à zéro pour un nouveau test"
+              title={tx("resetTheCountersAndChartTo")}
             >
               <span>{t("resetZero")}</span>
             </Button>
@@ -712,7 +710,7 @@ export function VisionWorkspace() {
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t("cndpPoster")}</span>
             </Button>
-            <Button size="sm" variant="secondary" onClick={refresh} title="Actualiser">
+            <Button size="sm" variant="secondary" onClick={refresh} title={tx("refresh")}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
             <LocaleSwitcher />
@@ -791,24 +789,23 @@ export function VisionWorkspace() {
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base text-sage">
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Caméra « {issuedToken.cameraName} » prête !</span>
+                <span>{tx("camera3")} {issuedToken.cameraName} {tx("ready2")}</span>
               </CardTitle>
               <CardDescription>
-                Confirmez simplement la conformité CNDP, cliquez sur <strong>Activer</strong>,
-                puis lancez le suivi en direct.
+                {tx("justConfirmCndpComplianceClick")} <strong>{tx("turnOn")}</strong>{tx("thenStartLiveTracking")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
               <details className="rounded-xl border border-border/80 bg-background/80 px-3 py-2 text-xs">
                 <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
-                  Afficher la clé technique (uniquement pour boîtier 24/7 Hikvision / Dahua)
+                  {tx("showTheTechnicalKeyOnlyFor")}
                 </summary>
                 <pre className="mt-2 overflow-x-auto rounded-lg border border-border bg-background p-2.5 font-mono text-xs select-all">
                   {issuedToken.token}
                 </pre>
               </details>
               <Button size="sm" variant="secondary" onClick={() => setIssuedToken(null)}>
-                Compris, fermer
+                {tx("gotItClose")}
               </Button>
             </CardContent>
           </Card>
@@ -820,10 +817,10 @@ export function VisionWorkspace() {
           <Card>
             <CardContent className="flex items-center justify-between py-6">
               <p className="text-sm text-muted-foreground">
-                Sign in with an Owner account (`vision.manage`) to configure optional Smart Vision.
+                {tx("signInWithAnOwnerAccount")}
               </p>
               <Link href="/login" className={buttonVariants({ variant: "primary", size: "sm" })}>
-                Sign In
+                {tx("signIn")}
               </Link>
             </CardContent>
           </Card>
@@ -832,8 +829,7 @@ export function VisionWorkspace() {
             <CardContent className="flex items-center gap-3 py-6 text-sm text-terracotta">
               <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span>
-                Access restricted: `vision.manage` permission is required to inspect camera
-                configurations, edge telemetry, or Smart Till Check human-review alerts.
+                {tx("accessRestrictedVisionManagePermissionIs")}
               </span>
             </CardContent>
           </Card>
@@ -852,14 +848,14 @@ export function VisionWorkspace() {
                       }`}
                     />
                     <h2 className="font-editorial text-xl font-semibold text-foreground">
-                      Activité du café en direct
+                      {tx("liveCafeActivity")}
                     </h2>
                     <Badge
                       variant={(fusion?.cameras_online_now ?? 0) > 0 ? "sage" : "outline"}
                     >
                       {(fusion?.cameras_online_now ?? 0) > 0
-                        ? `${fusion?.cameras_online_now} caméra connectée`
-                        : "En attente du direct"}
+                        ? tx("cameraSConnected", { v0: fusion?.cameras_online_now ?? 0 })
+                        : tx("waitingForLiveVideo")}
                       {fusion?.last_detection_at
                         ? ` · ${new Date(fusion.last_detection_at).toLocaleTimeString([], {
                             hour: "2-digit",
@@ -869,14 +865,13 @@ export function VisionWorkspace() {
                     </Badge>
                     {liveOps?.cafe_status_label ? (
                       <Badge variant={liveOps.cafe_is_open === false ? "brass" : "sage"}>
-                        {liveOps.cafe_status_label}
-                        {liveOps.cafe_hours_label ? ` · ${liveOps.cafe_hours_label}` : ""}
+                        {cafeStatusText(tx, liveOps.cafe_status_label, liveOps.cafe_status_label.startsWith("Ouvert"))}
+                        {liveOps.cafe_hours_label ? ` · ${liveOps.cafe_hours_label.match(/\d{2}:\d{2} - \d{2}:\d{2}/)?.[0] ?? ""}` : ""}
                       </Badge>
                     ) : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Synthèse en temps réel synchronisée automatiquement avec vos tables, commandes,
-                    stocks et votre équipe.
+                    {tx("liveSummarySyncedAutomaticallyWithYour")}
                   </p>
                 </div>
 
@@ -886,21 +881,21 @@ export function VisionWorkspace() {
                     href="/operations"
                     className={buttonVariants({ variant: "secondary", size: "sm" })}
                   >
-                    <span>Tables &amp; Commandes</span>
+                    <span>{tx("tablesOrders")}</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/inventory"
                     className={buttonVariants({ variant: "secondary", size: "sm" })}
                   >
-                    <span>Stock</span>
+                    <span>{tx("stock2")}</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                   <Link
                     href="/workforce"
                     className={buttonVariants({ variant: "secondary", size: "sm" })}
                   >
-                    <span>Équipe</span>
+                    <span>{tx("team")}</span>
                     <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                 </div>
@@ -916,7 +911,7 @@ export function VisionWorkspace() {
                         <Users className="h-4.5 w-4.5" aria-hidden="true" />
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        Clients en salle
+                        {tx("customersInTheRoom")}
                       </span>
                     </div>
                     <Badge
@@ -929,10 +924,10 @@ export function VisionWorkspace() {
                       }
                     >
                       {occupancyPct >= 80
-                        ? "Salle pleine"
+                        ? tx("roomFull")
                         : occupancyPct >= 40
-                          ? "Affluence modérée"
-                          : "Salle calme"}
+                          ? tx("mediumTraffic")
+                          : tx("roomCalm")}
                     </Badge>
                   </div>
                   <div className="flex items-baseline gap-2">
@@ -940,8 +935,8 @@ export function VisionWorkspace() {
                       {guestsInRoom}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      client{guestsInRoom > 1 ? "s" : ""} présent{guestsInRoom > 1 ? "s" : ""} sur{" "}
-                      {capacityMax} places
+                      {tx("customer")}{guestsInRoom > 1 ? "s" : ""} {tx("present")}{guestsInRoom > 1 ? "s" : ""} {tx("outOf")}{" "}
+                      {capacityMax} {tx("seats")}
                     </span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -951,9 +946,9 @@ export function VisionWorkspace() {
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {overview?.people_in_24h ?? 0} entrée
-                    {(overview?.people_in_24h ?? 0) > 1 ? "s" : ""} enregistrée
-                    {(overview?.people_in_24h ?? 0) > 1 ? "s" : ""} aujourd&apos;hui
+                    {overview?.people_in_24h ?? 0} {tx("entry")}
+                    {(overview?.people_in_24h ?? 0) > 1 ? "s" : ""} {tx("recorded")}
+                    {(overview?.people_in_24h ?? 0) > 1 ? "s" : ""} {tx("today2")}
                   </p>
                 </div>
 
@@ -965,7 +960,7 @@ export function VisionWorkspace() {
                         <Coffee className="h-4.5 w-4.5" aria-hidden="true" />
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        File au comptoir
+                        {tx("counterQueue")}
                       </span>
                     </div>
                     <Badge
@@ -978,10 +973,10 @@ export function VisionWorkspace() {
                       }
                     >
                       {counterQueueNow >= 5
-                        ? "Forte attente"
+                        ? tx("longWait")
                         : counterQueueNow >= 2
-                          ? "File modérée"
-                          : "Fluide"}
+                          ? tx("mediumQueue")
+                          : tx("flowing")}
                     </Badge>
                   </div>
                   <div className="flex items-baseline gap-2">
@@ -989,13 +984,13 @@ export function VisionWorkspace() {
                       {counterQueueNow}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      personne{counterQueueNow > 1 ? "s" : ""} devant le comptoir
+                      {tx("person")}{counterQueueNow > 1 ? "s" : ""} {tx("atTheCounter")}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">
                     {avgWaitSec > 0
-                      ? `Temps d'attente moyen estimé : ${avgWaitSec < 60 ? `${avgWaitSec} sec` : `${Math.round(avgWaitSec / 60)} min`}`
-                      : "Aucune attente au comptoir en ce moment"}
+                      ? tx("estimatedAverageWait", { v0: avgWaitSec < 60 ? tx("sec", { v0: avgWaitSec }) : tx("min5", { v0: Math.round(avgWaitSec / 60) }) })
+                      : tx("noWaitingAtTheCounterRight")}
                   </p>
                 </div>
 
@@ -1007,15 +1002,15 @@ export function VisionWorkspace() {
                         <LayoutGrid className="h-4.5 w-4.5" aria-hidden="true" />
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        État des tables
+                        {tx("tableStatus")}
                       </span>
                     </div>
                     {(fusion?.tables_waiting_service_now ?? 0) > 0 ? (
                       <Badge variant="terracotta">
-                        {fusion?.tables_waiting_service_now} à servir
+                        {fusion?.tables_waiting_service_now} {tx("toServe")}
                       </Badge>
                     ) : (
-                      <Badge variant="sage">Service fluide</Badge>
+                      <Badge variant="sage">{tx("serviceRunningWell")}</Badge>
                     )}
                   </div>
                   <div className="grid grid-cols-3 gap-2 pt-0.5 text-center">
@@ -1023,7 +1018,7 @@ export function VisionWorkspace() {
                       <p className="font-mono text-lg font-bold text-foreground">
                         {fusion?.tables_occupied_vision_now ?? liveOps?.tables_occupied ?? 0}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">Occupées</p>
+                      <p className="text-[11px] text-muted-foreground">{tx("occupied3")}</p>
                     </div>
                     <div className="rounded-xl bg-muted/45 px-2 py-2">
                       <p
@@ -1035,7 +1030,7 @@ export function VisionWorkspace() {
                       >
                         {fusion?.tables_waiting_service_now ?? 0}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">À servir</p>
+                      <p className="text-[11px] text-muted-foreground">{tx("toServe2")}</p>
                     </div>
                     <div className="rounded-xl bg-muted/45 px-2 py-2">
                       <p
@@ -1047,13 +1042,13 @@ export function VisionWorkspace() {
                       >
                         {fusion?.tables_needing_cleanup_now ?? 0}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">À débarrasser</p>
+                      <p className="text-[11px] text-muted-foreground">{tx("toClear")}</p>
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {liveOps?.tables_available ?? 0} table
-                    {(liveOps?.tables_available ?? 0) > 1 ? "s" : ""} libre
-                    {(liveOps?.tables_available ?? 0) > 1 ? "s" : ""} sur le plan du café
+                    {liveOps?.tables_available ?? 0} {tx("table5")}
+                    {(liveOps?.tables_available ?? 0) > 1 ? "s" : ""} {tx("free3")}
+                    {(liveOps?.tables_available ?? 0) > 1 ? "s" : ""} {tx("onTheCafePlan")}
                   </p>
                 </div>
 
@@ -1065,16 +1060,16 @@ export function VisionWorkspace() {
                         <UtensilsCrossed className="h-4.5 w-4.5" aria-hidden="true" />
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        Commandes &amp; Boissons
+                        {tx("ordersDrinks")}
                       </span>
                     </div>
                     {(fusion?.drinks_on_counter_now ?? 0) > 0 ? (
                       <Badge variant="brass">
-                        {fusion?.drinks_on_counter_now} prête
+                        {fusion?.drinks_on_counter_now} {tx("ready3")}
                         {(fusion?.drinks_on_counter_now ?? 0) > 1 ? "s" : ""}
                       </Badge>
                     ) : (
-                      <Badge variant="outline">En suivi</Badge>
+                      <Badge variant="outline">{tx("tracking")}</Badge>
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 pt-0.5">
@@ -1082,13 +1077,13 @@ export function VisionWorkspace() {
                       <p className="font-mono text-xl font-bold text-primary">
                         {fusion?.drinks_on_counter_now ?? 0}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">Prêtes au comptoir</p>
+                      <p className="text-[11px] text-muted-foreground">{tx("readyAtTheCounter")}</p>
                     </div>
                     <div className="rounded-xl bg-muted/45 px-3 py-2">
                       <p className="font-mono text-xl font-bold text-foreground">
                         {fusion?.drinks_in_room_now ?? 0}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">Servies en salle</p>
+                      <p className="text-[11px] text-muted-foreground">{tx("servedInTheRoom")}</p>
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -1096,7 +1091,7 @@ export function VisionWorkspace() {
                       liveOps?.orders_served_today ?? 0,
                       fusion?.vision_drinks_estimated_today ?? 0
                     )}{" "}
-                    boisson(s) / commande(s) suivies aujourd&apos;hui
+                    {tx("drinkSOrderSTrackedToday")}
                   </p>
                 </div>
 
@@ -1108,13 +1103,13 @@ export function VisionWorkspace() {
                         <UserCheck className="h-4.5 w-4.5" aria-hidden="true" />
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        Équipe au poste
+                        {tx("teamOnPost")}
                       </span>
                     </div>
                     <Badge variant={(liveOps?.staff_late_count ?? 0) > 0 ? "terracotta" : "sage"}>
                       {(liveOps?.staff_late_count ?? 0) > 0
-                        ? `${liveOps?.staff_late_count} retard`
-                        : "À l'heure"}
+                        ? tx("late4", { v0: liveOps?.staff_late_count ?? 0 })
+                        : tx("onTime2")}
                     </Badge>
                   </div>
                   <div className="flex items-baseline gap-2">
@@ -1122,13 +1117,12 @@ export function VisionWorkspace() {
                       {fusion?.staff_at_counter_now ?? 0}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      membre{(fusion?.staff_at_counter_now ?? 0) > 1 ? "s" : ""} présent
-                      {(fusion?.staff_at_counter_now ?? 0) > 1 ? "s" : ""} au comptoir
+                      {tx("member")}{(fusion?.staff_at_counter_now ?? 0) > 1 ? "s" : ""} {tx("present")}
+                      {(fusion?.staff_at_counter_now ?? 0) > 1 ? "s" : ""} {tx("atTheCounter2")}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">
-                    {liveOps?.staff_on_time_count ?? 0} serveur(s) pointé(s) à l&apos;heure
-                    aujourd&apos;hui
+                    {liveOps?.staff_on_time_count ?? 0} {tx("waiterSClockedInOnTime")}
                   </p>
                 </div>
 
@@ -1150,11 +1144,11 @@ export function VisionWorkspace() {
                         )}
                       </span>
                       <span className="text-sm font-semibold text-foreground">
-                        Alertes &amp; Caisse
+                        {tx("alertsTill")}
                       </span>
                     </div>
                     <Badge variant={totalAttentionCount > 0 ? "terracotta" : "sage"}>
-                      {totalAttentionCount > 0 ? "À vérifier" : "Tout est fluide"}
+                      {totalAttentionCount > 0 ? tx("toCheck2") : tx("allGood")}
                     </Badge>
                   </div>
                   <div className="flex items-baseline gap-2">
@@ -1162,13 +1156,13 @@ export function VisionWorkspace() {
                       {totalAttentionCount}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      point{totalAttentionCount > 1 ? "s" : ""} d&apos;attention en cours
+                      {tx("point")}{totalAttentionCount > 1 ? "s" : ""} {tx("needingAttention")}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">
-                    {overview?.pending_human_reviews ?? 0} contrôle caisse ·{" "}
-                    {liveOps?.low_stock_count ?? 0} stock bas ·{" "}
-                    {liveOps?.delayed_orders_count ?? 0} commande en retard
+                    {overview?.pending_human_reviews ?? 0} {tx("tillCheck")}{" "}
+                    {liveOps?.low_stock_count ?? 0} {tx("lowStock4")}{" "}
+                    {liveOps?.delayed_orders_count ?? 0} {tx("lateOrder")}
                   </p>
                 </div>
               </div>
@@ -1187,8 +1181,8 @@ export function VisionWorkspace() {
                       aria-hidden="true"
                     />
                     <div>
-                      <p className="font-semibold text-foreground">{al.title}</p>
-                      <p className="text-muted-foreground">{al.detail}</p>
+                      <p className="font-semibold text-foreground">{serverText(tx, al.title)}</p>
+                      <p className="text-muted-foreground">{serverText(tx, al.detail)}</p>
                     </div>
                   </div>
                 ))}
@@ -1199,10 +1193,9 @@ export function VisionWorkspace() {
                 {showAddForm ? (
                 <Card>
                   <CardHeader>
-                    <CardTitle>Connecter une nouvelle caméra</CardTitle>
+                    <CardTitle>{tx("connectANewCamera")}</CardTitle>
                     <CardDescription>
-                      Choisissez simplement le type d&apos;appareil que vous souhaitez utiliser dans
-                      votre établissement.
+                      {tx("chooseTheTypeOfDeviceYou")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -1228,13 +1221,12 @@ export function VisionWorkspace() {
                           <div className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-semibold text-foreground">
-                                Smartphone ou Tablette
+                                {tx("smartphoneOrTablet")}
                               </span>
-                              <Badge variant="sage">Recommandé</Badge>
+                              <Badge variant="sage">{tx("recommended")}</Badge>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              Scannez un simple QR Code pour transformer un téléphone ou une
-                              tablette en capteur de salle intelligent.
+                              {tx("scanASimpleQrCodeTo")}
                             </p>
                           </div>
                         </button>
@@ -1254,13 +1246,12 @@ export function VisionWorkspace() {
                           <div className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-semibold text-foreground">
-                                Caméra de surveillance
+                                {tx("securityCamera")}
                               </span>
                               <Badge variant="brass">Hikvision · Dahua · NVR</Badge>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              Reliez les caméras déjà installées au plafond ou au comptoir via un
-                              code d&apos;appairage sécurisé.
+                              {tx("connectTheCamerasAlreadyOnYour")}
                             </p>
                           </div>
                         </button>
@@ -1269,7 +1260,7 @@ export function VisionWorkspace() {
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                         <div>
                           <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                            Établissement
+                            {tx("branch2")}
                           </label>
                           <select
                             value={camBranchId}
@@ -1285,20 +1276,20 @@ export function VisionWorkspace() {
                         </div>
 
                         <Input
-                          label="Nom de la caméra"
+                          label={tx("cameraName")}
                           required
                           value={camName}
                           onChange={(e) => setCamName(e.target.value)}
                           placeholder={
-                            setupMode === "phone_qr" ? "Téléphone Entrée" : "Caméra Plafond Salle"
+                            setupMode === "phone_qr" ? tx("entrancePhone") : tx("roomCeilingCamera")
                           }
                         />
                         <Input
-                          label="Emplacement dans le café"
+                          label={tx("placeInTheCafe")}
                           required
                           value={camLocation}
                           onChange={(e) => setCamLocation(e.target.value)}
-                          placeholder="Porte principale / Comptoir"
+                          placeholder={tx("mainDoorCounter")}
                         />
                       </div>
 
@@ -1308,12 +1299,10 @@ export function VisionWorkspace() {
                           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
                             <div>
                               <p className="text-xs font-semibold text-foreground">
-                                Connecteur caméras du café · Détection automatique
+                                {tx("cafeCameraConnectorAutomaticDetection")}
                               </p>
                               <p className="text-[11px] text-muted-foreground">
-                                Générez un code à 6 chiffres et entrez-le une seule fois dans le
-                                connecteur de votre PC de caisse : vos caméras apparaissent toutes
-                                seules.
+                                {tx("createA6DigitCodeAnd")}
                               </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -1324,7 +1313,7 @@ export function VisionWorkspace() {
                                 onClick={() => void handleCreateBridgeCode()}
                               >
                                 <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Générer code 6 chiffres</span>
+                                <span>{tx("create6DigitCode")}</span>
                               </Button>
                               <Button
                                 size="sm"
@@ -1335,7 +1324,7 @@ export function VisionWorkspace() {
                                 }
                               >
                                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Télécharger CAFFÉA Bridge</span>
+                                <span>{tx("downloadCaffeaBridge")}</span>
                               </Button>
                             </div>
                           </div>
@@ -1351,8 +1340,8 @@ export function VisionWorkspace() {
                                     <div className="flex items-center gap-2">
                                       <Badge variant={br.status === "paired" ? "sage" : "brass"}>
                                         {br.status === "paired"
-                                          ? "Bridge connecté"
-                                          : "En attente du code"}
+                                          ? tx("bridgeConnected")
+                                          : tx("waitingForTheCode")}
                                       </Badge>
                                       <span className="font-semibold text-foreground">
                                         {br.bridge_name}
@@ -1370,14 +1359,14 @@ export function VisionWorkspace() {
                                       }}
                                       className="text-[11px] text-terracotta hover:underline cursor-pointer"
                                     >
-                                      Déconnecter
+                                      {tx("signOut")}
                                     </button>
                                   </div>
 
                                   {br.discovered_cameras.length > 0 ? (
                                     <div className="space-y-1.5 pt-1">
                                       <p className="text-[11px] font-medium text-sage">
-                                        Caméras détectées automatiquement sur votre Wi-Fi :
+                                        {tx("camerasFoundAutomaticallyOnYourWi")}
                                       </p>
                                       <div className="flex flex-wrap gap-2">
                                         {br.discovered_cameras.map((dc) => (
@@ -1414,7 +1403,7 @@ export function VisionWorkspace() {
                                               {dc.brand} · {dc.ip}
                                             </span>
                                             <span className="font-semibold text-sage">
-                                              + Utiliser
+                                              {tx("use")}
                                             </span>
                                           </button>
                                         ))}
@@ -1429,7 +1418,7 @@ export function VisionWorkspace() {
                           {/* Brand & IP Configuration */}
                           <div className="space-y-2.5">
                             <p className="text-xs font-semibold text-foreground">
-                              Marque de votre caméra
+                              {tx("yourCameraBrand")}
                             </p>
                             <div className="flex flex-wrap gap-1.5">
                               {CAMERA_BRAND_PRESETS.filter((p) => p.key !== "browser_device").map(
@@ -1449,7 +1438,7 @@ export function VisionWorkspace() {
                                         : "border-border bg-background text-muted-foreground hover:border-brass/60"
                                     }`}
                                   >
-                                    {preset.label}
+                                    {labelText(tx, preset.label)}
                                   </button>
                                 )
                               )}
@@ -1458,7 +1447,7 @@ export function VisionWorkspace() {
                             {camBrand !== "custom" ? (
                               <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
                                 <Input
-                                  label="Adresse IP locale"
+                                  label={tx("localIpAddress")}
                                   value={camIp}
                                   onChange={(e) => {
                                     const ip = e.target.value;
@@ -1477,7 +1466,7 @@ export function VisionWorkspace() {
                                 {camBrand !== "ipwebcam" ? (
                                   <>
                                     <Input
-                                      label="Identifiant"
+                                      label={tx("username")}
                                       value={camUser}
                                       onChange={(e) => {
                                         const u = e.target.value;
@@ -1492,7 +1481,7 @@ export function VisionWorkspace() {
                                       placeholder="admin"
                                     />
                                     <Input
-                                      label="Mot de passe"
+                                      label={tx("password")}
                                       type="password"
                                       value={camPass}
                                       onChange={(e) => {
@@ -1512,7 +1501,7 @@ export function VisionWorkspace() {
                               </div>
                             ) : (
                               <Input
-                                label="Lien vidéo local (RTSP ou HTTP local, chiffré)"
+                                label={tx("localVideoLinkRtspOrLocal")}
                                 value={camRtsp}
                                 onChange={(e) => setCamRtsp(e.target.value)}
                                 placeholder="rtsp://admin:pass@192.168.1.50:554/stream1"
@@ -1524,7 +1513,7 @@ export function VisionWorkspace() {
 
                       <div className="space-y-1.5">
                         <p className="text-xs font-medium text-muted-foreground">
-                          Fonctions IA à activer
+                          {tx("aiFeaturesToTurnOn")}
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {ALL_MODULES.map((m) => {
@@ -1540,7 +1529,7 @@ export function VisionWorkspace() {
                                     : "border-border bg-background text-muted-foreground hover:border-brass/60"
                                 }`}
                               >
-                                {m.label}
+                                {tx(m.label)}
                               </button>
                             );
                           })}
@@ -1557,9 +1546,9 @@ export function VisionWorkspace() {
                           />
                           <span className="text-muted-foreground">
                             <strong className="text-foreground">
-                              Masquage automatique de la rue (Loi 09-08)
+                              {tx("streetHiddenAutomaticallyLaw0908")}
                             </strong>{" "}
-                            — zéro vidéo stockée, zéro reconnaissance faciale.
+                            {tx("noVideoStoredNoFaceRecognition")}
                           </span>
                         </label>
 
@@ -1572,9 +1561,9 @@ export function VisionWorkspace() {
                           />
                           <span className="text-muted-foreground">
                             <strong className="text-foreground">
-                              Activer immédiatement (Affiche Loi 09-08 confirmée)
+                              {tx("turnOnNowLaw0908")}
                             </strong>{" "}
-                            — je confirme afficher l&apos;affiche légale en salle.
+                            {tx("iConfirmTheLegalNoticeIs")}
                           </span>
                         </label>
                       </div>
@@ -1583,12 +1572,12 @@ export function VisionWorkspace() {
                         {setupMode === "phone_qr" ? (
                           <>
                             <QrCode className="h-4 w-4" aria-hidden="true" />
-                            <span>Créer et afficher le QR Code</span>
+                            <span>{tx("createAndShowTheQrCode")}</span>
                           </>
                         ) : (
                           <>
                             <Camera className="h-4 w-4" aria-hidden="true" />
-                            <span>Ajouter cette caméra de surveillance</span>
+                            <span>{tx("addThisSecurityCamera")}</span>
                           </>
                         )}
                       </Button>
@@ -1601,15 +1590,14 @@ export function VisionWorkspace() {
                 <Card>
                   <CardHeader>
                     <CardTitle>
-                      Caméras en direct ({cameras.filter((c) => c.status === "active").length}{" "}
-                      active{cameras.filter((c) => c.status === "active").length > 1 ? "s" : ""})
+                      {tx("liveCameras")}{cameras.filter((c) => c.status === "active").length}{" "}
+                      {tx("active2")}{cameras.filter((c) => c.status === "active").length > 1 ? "s" : ""})
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-5">
                     {cameras.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                        Aucune caméra connectée. Cliquez sur « Ajouter une caméra » pour relier un
-                        téléphone, une tablette ou une caméra de surveillance.
+                        {tx("noCameraConnectedClickAddA")}
                       </p>
                     ) : (
                       [...cameras]
@@ -1647,15 +1635,15 @@ export function VisionWorkspace() {
                                     <p className="text-xs text-muted-foreground">
                                       {cam.location_label}
                                       {isQrDevice
-                                        ? " · Téléphone / Tablette QR"
-                                        : ` · ${ROLE_LABELS_FR[cam.camera_role] ?? cam.camera_role}`}
+                                        ? ` ${tx("phoneTabletQr")}`
+                                        : ` · ${labelText(tx, ROLE_LABELS[cam.camera_role] ?? cam.camera_role)}`}
                                     </p>
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-2">
                                   <EdgeHeartbeatBadge lastHeartbeatAt={cam.last_heartbeat_at} />
                                   {cam.status !== "active" ? (
-                                    <Badge variant="brass">En pause</Badge>
+                                    <Badge variant="brass">{tx("paused")}</Badge>
                                   ) : null}
                                 </div>
                               </div>
@@ -1671,9 +1659,8 @@ export function VisionWorkspace() {
                               {calibrationByCam[cam.id] ? (
                                 <div className="rounded-xl border border-sage/45 bg-sage/10 p-3 text-xs space-y-1">
                                   <p className="font-semibold text-sage">
-                                    Zone détectée :{" "}
-                                    {ROLE_LABELS_FR[calibrationByCam[cam.id]!.detected_role] ??
-                                      calibrationByCam[cam.id]!.detected_role}
+                                    {tx("areaFound")}{" "}
+                                    {labelText(tx, ROLE_LABELS[calibrationByCam[cam.id]!.detected_role] ?? calibrationByCam[cam.id]!.detected_role)}
                                   </p>
                                   <p className="text-foreground">
                                     {calibrationByCam[cam.id]!.scene_summary_fr}
@@ -1684,10 +1671,9 @@ export function VisionWorkspace() {
                               {floorplanByCam[cam.id] ? (
                                 <div className="rounded-xl border border-brass/45 bg-brass/10 p-3 text-xs space-y-1">
                                   <p className="font-semibold text-foreground">
-                                    Plan 2D mis à jour :{" "}
-                                    {floorplanByCam[cam.id]!.detected_tables.length} tables
-                                    détectées ({floorplanByCam[cam.id]!.tables_created} créées ·{" "}
-                                    {floorplanByCam[cam.id]!.qr_codes_created} QR générés)
+                                    {tx("n2dPlanUpdated")}{" "}
+                                    {floorplanByCam[cam.id]!.detected_tables.length} {tx("tablesFound")}{floorplanByCam[cam.id]!.tables_created} {tx("created2")}{" "}
+                                    {floorplanByCam[cam.id]!.qr_codes_created} {tx("qrCodesCreated")}
                                   </p>
                                   <p className="text-muted-foreground">
                                     {floorplanByCam[cam.id]!.layout_summary_fr}
@@ -1698,13 +1684,12 @@ export function VisionWorkspace() {
                               {!cam.cndp_review_acknowledged || !cam.public_signage_confirmed ? (
                                 <div className="space-y-2 rounded-lg border border-brass/35 bg-brass/5 p-3">
                                   <p className="text-xs font-medium text-foreground">
-                                    Étape obligatoire (Loi 09-08 / CNDP) : confirmez l&apos;affichage
-                                    d&apos;information en salle avant d&apos;activer la caméra.
+                                    {tx("requiredStepLaw0908Cndp")}
                                   </p>
                                   <div className="flex flex-wrap items-end gap-2">
                                     <div className="flex-1 min-w-[180px]">
                                       <Input
-                                        label="Référence déclaration CNDP (Optionnel)"
+                                        label={tx("cndpDeclarationReferenceOptional")}
                                         value={cndpRefByCam[cam.id] ?? ""}
                                         onChange={(e) =>
                                           setCndpRefByCam((prev) => ({
@@ -1758,8 +1743,8 @@ export function VisionWorkspace() {
                                     <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>
                                       {floorplanCamId === cam.id
-                                        ? "Cartographie IA..."
-                                        : "Plan 2D IA"}
+                                        ? tx("aiMapping")
+                                        : tx("ai2dPlan")}
                                     </span>
                                     <input
                                       type="file"
@@ -1822,10 +1807,10 @@ export function VisionWorkspace() {
                   <Card className="border-terracotta/45">
                     <CardHeader>
                       <CardTitle className="text-base">
-                        Vérifications caisse à valider ({pendingReviews.length})
+                        {tx("tillChecksToReview")}{pendingReviews.length})
                       </CardTitle>
                       <CardDescription>
-                        Vérification humaine uniquement — aucune décision automatique.
+                        {tx("humanReviewOnlyNoAutomaticDecision")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -1846,7 +1831,7 @@ export function VisionWorkspace() {
                           <div className="grid gap-3 pt-1 md:grid-cols-12">
                             <div className="md:col-span-3">
                               <select
-                                aria-label="Décision du gérant"
+                                aria-label={tx("managerDecision")}
                                 value={reviewDecisions[rev.id] ?? "verified_benign"}
                                 onChange={(e) =>
                                   setReviewDecisions((prev) => ({
@@ -1860,15 +1845,15 @@ export function VisionWorkspace() {
                                 }
                                 className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs"
                               >
-                                <option value="verified_benign">Vérifié conforme</option>
-                                <option value="pos_sync_gap">Décalage caisse / commande</option>
-                                <option value="escalated_audit">À approfondir</option>
-                                <option value="dismissed">Fausse alerte</option>
+                                <option value="verified_benign">{tx("checkedCorrect")}</option>
+                                <option value="pos_sync_gap">{tx("tillOrderDifference")}</option>
+                                <option value="escalated_audit">{tx("lookIntoIt")}</option>
+                                <option value="dismissed">{tx("falseAlert")}</option>
                               </select>
                             </div>
                             <div className="md:col-span-6">
                               <Input
-                                label="Note de vérification du gérant"
+                                label={tx("managerSNote")}
                                 value={reviewNotes[rev.id] ?? ""}
                                 onChange={(e) =>
                                   setReviewNotes((prev) => ({
@@ -1876,7 +1861,7 @@ export function VisionWorkspace() {
                                     [rev.id]: e.target.value,
                                   }))
                                 }
-                                placeholder="Ticket caisse vérifié, caisse équilibrée..."
+                                placeholder={tx("tillReceiptCheckedTillBalanced")}
                               />
                             </div>
                             <div className="flex items-end md:col-span-3">
@@ -1900,7 +1885,7 @@ export function VisionWorkspace() {
                 {trafficEvents.length > 0 ? (
                   <details className="rounded-2xl border border-border/80 bg-card/85 p-4">
                     <summary className="cursor-pointer text-sm font-semibold text-foreground select-none">
-                      Courbe d&apos;affluence du jour ({trafficEvents.length} mesures)
+                      {tx("todaySTrafficChart")}{trafficEvents.length} {tx("readings")}
                     </summary>
                     <div className="pt-4">
                       <VisionTrafficChart events={trafficEvents} />
@@ -1915,7 +1900,7 @@ export function VisionWorkspace() {
       <CndpSignagePrintModal
         open={cndpModalOpen}
         onClose={() => setCndpModalOpen(false)}
-        cafeName={branches[0]?.name ?? "Votre Café CAFFÉA"}
+        cafeName={branches[0]?.name ?? tx("yourCaffeaCafe")}
         cndpReference={printCndpRef}
       />
       <CameraQrConnectModal

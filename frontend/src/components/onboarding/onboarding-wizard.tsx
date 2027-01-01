@@ -12,12 +12,12 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   completeOnboarding,
   createOrganization,
   type EquipmentChoice,
   type EquipmentQuestionnairePayload,
 } from "@/lib/api";
+import { apiErrorText, labelText } from "@/lib/ui-text";
 import type { AppLocale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
 
@@ -25,15 +25,15 @@ const EQUIPMENT_KEYS: Array<{
   key: keyof EquipmentQuestionnairePayload;
   label: string;
 }> = [
-  { key: "pos_system", label: "POS / Caisse" },
-  { key: "cameras", label: "Cameras (Optional)" },
-  { key: "barcode_scanner", label: "Barcode Scanner" },
-  { key: "receipt_printer", label: "Receipt Printer" },
-  { key: "kitchen_display", label: "Kitchen Display (KDS)" },
-  { key: "payment_terminal", label: "Payment Terminal (TPE)" },
-  { key: "refrigerator_sensors", label: "Refrigerator Sensors" },
-  { key: "coffee_machines", label: "Coffee Machines" },
-  { key: "network_equipment", label: "Network / Wi-Fi" },
+  { key: "pos_system", label: "posTill" },
+  { key: "cameras", label: "camerasOptional" },
+  { key: "barcode_scanner", label: "barcodeScanner" },
+  { key: "receipt_printer", label: "receiptPrinter" },
+  { key: "kitchen_display", label: "kitchenDisplayKds" },
+  { key: "payment_terminal", label: "paymentTerminalTpe" },
+  { key: "refrigerator_sensors", label: "refrigeratorSensors" },
+  { key: "coffee_machines", label: "coffeeMachines" },
+  { key: "network_equipment", label: "networkWiFi" },
 ];
 
 const DEFAULT_EQUIPMENT: EquipmentQuestionnairePayload = {
@@ -49,6 +49,7 @@ const DEFAULT_EQUIPMENT: EquipmentQuestionnairePayload = {
 };
 
 export function OnboardingWizard() {
+  const tx = useTranslations("ui");
   const t = useTranslations("onboarding");
   const tBrand = useTranslations("brand");
   const locale = useLocale() as AppLocale;
@@ -62,7 +63,7 @@ export function OnboardingWizard() {
   const [currency, setCurrency] = React.useState("MAD");
   const [taxRate, setTaxRate] = React.useState("20");
   const [tableCapacity, setTableCapacity] = React.useState("16");
-  const [branchName, setBranchName] = React.useState("Branche Principale");
+  const [branchName, setBranchName] = React.useState(tx("mainBranch"));
   const [address, setAddress] = React.useState("");
   const [cafeLogoUrl, setCafeLogoUrl] = React.useState<string | null>(null);
   const [openTime, setOpenTime] = React.useState("07:00");
@@ -137,7 +138,7 @@ export function OnboardingWizard() {
     };
     try {
       await createOrganization({
-        name: cafeName.trim() || "Mon Café",
+        name: cafeName.trim() || tx("myCafe"),
         business_category: category,
         country,
         city,
@@ -147,7 +148,7 @@ export function OnboardingWizard() {
         reporting_language: locale,
         tax_rate_percent: Number(taxRate) || 0,
         table_capacity: Number(tableCapacity) || 0,
-        first_branch_name: branchName.trim() || "Branche Principale",
+        first_branch_name: branchName.trim() || tx("mainBranch"),
         opening_hours: defaultHours,
         logo_data_url: cafeLogoUrl,
       });
@@ -163,9 +164,7 @@ export function OnboardingWizard() {
       router.push("/dashboard");
     } catch (err) {
       setError(
-        err instanceof ApiClientError
-          ? err.detail
-          : "Please sign in first before completing onboarding."
+        apiErrorText(err, tx, tx("pleaseSignInFirstBeforeCompleting"))
       );
     } finally {
       setLoading(false);
@@ -250,7 +249,7 @@ export function OnboardingWizard() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={cafeLogoUrl}
-                      alt="Logo du café"
+                      alt={tx("cafeLogo")}
                       className="h-14 w-14 rounded-xl border border-border object-cover"
                     />
                   ) : (
@@ -259,14 +258,14 @@ export function OnboardingWizard() {
                     </span>
                   )}
                   <div className="flex-1 min-w-[180px]">
-                    <p className="text-xs font-semibold text-foreground">Logo du café (optionnel)</p>
+                    <p className="text-xs font-semibold text-foreground">{tx("cafeLogoOptional")}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      S&apos;affichera sur votre carte client QR et vos bilans quotidiens.
+                      {tx("shownOnYourCustomerQrMenu")}
                     </p>
                   </div>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-brass px-4 py-2 text-xs font-semibold text-obsidian hover:bg-brass-soft">
                     <ImagePlus className="h-3.5 w-3.5" />
-                    <span>{cafeLogoUrl ? "Changer" : "Choisir un logo"}</span>
+                    <span>{cafeLogoUrl ? tx("change") : tx("chooseALogo")}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -301,13 +300,13 @@ export function OnboardingWizard() {
                     onChange={(e) => setCurrency(e.target.value.toUpperCase())}
                   />
                   <Input
-                    label="Heure d'ouverture habituelle"
+                    label={tx("usualOpeningTime")}
                     type="time"
                     value={openTime}
                     onChange={(e) => setOpenTime(e.target.value)}
                   />
                   <Input
-                    label="Heure de fermeture habituelle"
+                    label={tx("usualClosingTime")}
                     type="time"
                     value={closeTime}
                     onChange={(e) => setCloseTime(e.target.value)}
@@ -342,7 +341,7 @@ export function OnboardingWizard() {
                   placeholder="Boulevard d'Anfa, Casablanca"
                 />
                 <Input
-                  label="Country (ISO)"
+                  label={tx("countryIso")}
                   maxLength={2}
                   value={country}
                   onChange={(e) => setCountry(e.target.value.toUpperCase())}
@@ -358,7 +357,7 @@ export function OnboardingWizard() {
                       key={item.key}
                       className="rounded-xl border border-border bg-background p-4 space-y-2.5"
                     >
-                      <p className="text-sm font-semibold text-foreground">{item.label}</p>
+                      <p className="text-sm font-semibold text-foreground">{labelText(tx, item.label)}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
@@ -392,32 +391,31 @@ export function OnboardingWizard() {
                 <div className="rounded-xl border border-brass/30 bg-brass/5 p-4 space-y-3">
                   <div>
                     <p className="text-sm font-semibold text-foreground">
-                      Modules &amp; Automatisations 24/7 adaptés à votre établissement
+                      {tx("n247ModulesAutomationsThatFit")}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Activez uniquement ce dont votre café dispose — chaque automatisation et
-                      assistant s&apos;adapte automatiquement à vos choix.
+                      {tx("turnOnOnlyWhatYourCafe")}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {(
                       [
-                        { key: "digital_menu", label: "Menu Digital" },
-                        { key: "qr_ordering", label: "Commandes QR" },
-                        { key: "tables", label: "Plan de Salle & Tables" },
-                        { key: "reservations", label: "Réservations" },
-                        { key: "inventory", label: "Stocks & Fournisseurs" },
-                        { key: "employees", label: "Équipe & Audit" },
-                        { key: "equipment_maintenance", label: "Maintenance Équipements" },
-                        { key: "ai_assistant", label: "Conseiller IA 24/7" },
-                        { key: "automation_engine", label: "Automatisations 24/7" },
-                        { key: "multi_branch", label: "Multi-branches" },
+                        { key: "digital_menu", label: tx("digitalMenu") },
+                        { key: "qr_ordering", label: tx("qrOrders") },
+                        { key: "tables", label: tx("floorPlanTables") },
+                        { key: "reservations", label: tx("bookings") },
+                        { key: "inventory", label: tx("stockSuppliers") },
+                        { key: "employees", label: tx("teamAudit") },
+                        { key: "equipment_maintenance", label: tx("equipmentMaintenance") },
+                        { key: "ai_assistant", label: tx("n247AiAdvisor") },
+                        { key: "automation_engine", label: tx("n247Automations") },
+                        { key: "multi_branch", label: tx("severalBranches") },
                         {
                           key: "smart_vision",
                           label:
                             equipment.cameras !== "none"
-                              ? "Smart Vision Caméras (Opt-in · CNDP)"
-                              : "Smart Vision (nécessite caméras)",
+                              ? tx("smartVisionCamerasOptInCndp")
+                              : tx("smartVisionNeedsCameras"),
                         },
                       ] as const
                     ).map((m) => {
@@ -457,29 +455,28 @@ export function OnboardingWizard() {
                   <ShieldCheck className="h-5 w-5 text-sage shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="text-sm space-y-1">
                     <p className="font-semibold text-foreground">
-                      {cafeName || "Mon Café"} · {branchName} ({currency})
+                      {cafeName || tx("myCafe")} · {branchName} ({currency})
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Espace privé isolé par RLS, rôles d&apos;équipe et automatisations 24/7
-                      provisionnés automatiquement selon votre matériel déclaré.
+                      {tx("privateIsolatedSpaceTeamRolesAnd")}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
                   {[
-                    modules.digital_menu ? "Menu Digital" : null,
-                    modules.qr_ordering ? "Commandes QR" : null,
-                    modules.tables ? "Plan de Salle" : null,
-                    modules.reservations ? "Réservations" : null,
-                    modules.inventory ? "Stocks & Fournisseurs" : null,
-                    modules.employees ? "Équipe & Audit" : null,
-                    modules.ai_assistant ? "Conseiller IA 24/7" : null,
-                    modules.automation_engine ? "Automatisations 24/7" : null,
-                    equipment.pos_system !== "none" ? "Connecteur POS" : null,
+                    modules.digital_menu ? tx("digitalMenu") : null,
+                    modules.qr_ordering ? tx("qrOrders") : null,
+                    modules.tables ? tx("floorPlan") : null,
+                    modules.reservations ? tx("bookings") : null,
+                    modules.inventory ? tx("stockSuppliers") : null,
+                    modules.employees ? tx("teamAudit") : null,
+                    modules.ai_assistant ? tx("n247AiAdvisor") : null,
+                    modules.automation_engine ? tx("n247Automations") : null,
+                    equipment.pos_system !== "none" ? tx("posConnector") : null,
                     equipment.cameras !== "none" && modules.smart_vision
-                      ? "Smart Vision 24/7 (Opt-in · Loi 09-08)"
-                      : "Mode Sans Caméra (0 matériel requis)",
+                      ? tx("smartVision247OptIn")
+                      : tx("noCameraModeNoHardwareNeeded"),
                   ]
                     .filter((x): x is string => x !== null)
                     .map((mod) => (

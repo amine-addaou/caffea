@@ -5,7 +5,8 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ApiClientError, importPosSalesCsv, type BranchData, type PosSalesImportReport } from "@/lib/api";
+import { importPosSalesCsv, type BranchData, type PosSalesImportReport } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 
 export function PosSalesImport({
   branches,
@@ -15,6 +16,7 @@ export function PosSalesImport({
   onImported: () => void;
 }) {
   const t = useTranslations("operations.posImport");
+  const tx = useTranslations("ui");
   const activeBranches = branches.filter((branch) => branch.is_active);
   const [selectedBranch, setSelectedBranch] = React.useState("");
   const branchId = selectedBranch || activeBranches[0]?.id || "";
@@ -39,7 +41,7 @@ export function PosSalesImport({
       if (result.imported > 0) onImported();
     } catch (cause) {
       setReport(null);
-      setError(cause instanceof ApiClientError ? cause.detail : t("failure"));
+      setError(apiErrorText(cause, tx, t("failure")));
     } finally {
       setBusy(false);
     }

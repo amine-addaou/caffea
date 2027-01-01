@@ -56,7 +56,6 @@ import { PosSalesImport } from "@/components/operations/pos-sales-import";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   alertLateReservation,
   batchGenerateQrCodes,
   configurePosConnector,
@@ -112,48 +111,49 @@ import {
   type TableStatus,
   type VisionLiveOperationsData,
 } from "@/lib/api";
+import { apiErrorText, labelText } from "@/lib/ui-text";
 import { formatPriceModifiers, parsePriceModifiers } from "@/lib/product-choices";
 import { cn } from "@/lib/utils";
 
 type OpsTab = "catalogue" | "orders" | "tablesQr" | "reservations" | "pos";
 
 const POS_PROVIDERS: ReadonlyArray<{ key: PosProviderKey; label: string; hint: string }> = [
-  { key: "loyverse", label: "Loyverse POS", hint: "Webhook natif & export CSV" },
-  { key: "square", label: "Square POS", hint: "Webhook temps réel" },
+  { key: "loyverse", label: "Loyverse POS", hint: "builtInWebhookCsvExport" },
+  { key: "square", label: "Square POS", hint: "liveWebhook" },
   { key: "sumup", label: "SumUp Caisse", hint: "Webhook / Zapier / CSV" },
   { key: "lightspeed", label: "Lightspeed", hint: "Webhook REST" },
-  { key: "zelty", label: "Zelty / Tiller", hint: "Webhook temps réel" },
+  { key: "zelty", label: "Zelty / Tiller", hint: "liveWebhook" },
   { key: "odoo_pos", label: "Odoo POS", hint: "Webhook JSON / CSV" },
-  { key: "caisse_maroc", label: "Caisse Maroc (Ciel/EBP/Sage)", hint: "Import Z-Caisse CSV 1-clic" },
-  { key: "generic_webhook", label: "Autre logiciel POS", hint: "Webhook JSON universel" },
+  { key: "caisse_maroc", label: "Caisse Maroc (Ciel/EBP/Sage)", hint: "n1ClickZReportCsvImport" },
+  { key: "generic_webhook", label: "otherPosSoftware", hint: "universalJsonWebhook" },
 ];
 
 const TABLE_STATUS_LABELS: Record<TableStatus, string> = {
-  available: "Libre",
-  occupied: "Occupée",
-  reserved: "Réservée",
-  needs_cleaning: "À débarrasser",
-  out_of_service: "Hors service",
+  available: "free",
+  occupied: "occupied",
+  reserved: "reserved",
+  needs_cleaning: "toClear",
+  out_of_service: "outOfService",
 };
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
-  pending: "En attente",
-  confirmed: "Confirmée",
-  preparing: "En préparation",
-  ready: "Prête",
-  served: "Servie",
-  completed: "Terminée",
-  cancelled: "Annulée",
+  pending: "pending",
+  confirmed: "confirmed",
+  preparing: "preparing",
+  ready: "ready",
+  served: "served",
+  completed: "completed",
+  cancelled: "cancelled",
 };
 
 const RESERVATION_STATUS_LABELS: Record<string, string> = {
-  pending: "En attente",
-  confirmed: "Confirmée",
-  seated: "Installée",
-  completed: "Terminée",
-  cancelled: "Annulée",
-  no_show: "Absent",
-  waitlist: "Liste d'attente",
+  pending: "pending",
+  confirmed: "confirmed",
+  seated: "seated",
+  completed: "completed",
+  cancelled: "cancelled",
+  no_show: "noShow",
+  waitlist: "waitingList",
 };
 
 function defaultDateTimeLocalPlusOneHour(): string {
@@ -162,7 +162,7 @@ function defaultDateTimeLocalPlusOneHour(): string {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
 
-async function compressImageFileToJpegB64(file: File): Promise<string> {
+async function compressImageFileToJpegB64(file: File, unreadable: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
@@ -192,7 +192,7 @@ async function compressImageFileToJpegB64(file: File): Promise<string> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error("Impossible de lire cette image."));
+      reject(new Error(unreadable));
     };
     img.src = objectUrl;
   });
@@ -217,6 +217,7 @@ const NEXT_ORDER_STATUS: Record<string, string | null> = {
 };
 
 export function OperationsWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("operations");
   const tBrand = useTranslations("brand");
   const locale = useLocale();
@@ -435,7 +436,7 @@ export function OperationsWorkspace() {
       if (successMessage) setMsg(successMessage);
       triggerRefresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.detail : "Opération impossible.");
+      setErr(apiErrorText(e, tx, tx("thisActionFailed")));
     }
   };
 
@@ -539,14 +540,14 @@ export function OperationsWorkspace() {
   const handleAiFloorplanPhoto = async (file: File) => {
     const targetCamId = floorplanCamId || cameras[0]?.id;
     if (!targetCamId) {
-      setErr("Enregistrez d'abord une caméra dans /vision pour lancer la cartographie IA.");
+      setErr(tx("firstSaveACameraInVision"));
       return;
     }
     setFloorplanRunning(true);
     setErr(null);
     setMsg(null);
     try {
-      const b64 = await compressImageFileToJpegB64(file);
+      const b64 = await compressImageFileToJpegB64(file, tx("thisImageCouldNotBeRead"));
       const res = await generateAiCafeFloorplan(targetCamId, {
         masked_frame_jpeg_b64: b64,
         apply_to_cafe: true,
@@ -554,11 +555,11 @@ export function OperationsWorkspace() {
       });
       setFloorplanResult(res);
       setMsg(
-        `Plan IA généré (${res.detected_tables.length} tables détectées, ${res.tables_created} créées, ${res.tables_updated} positionnées, ${res.qr_codes_created} QR générés). ${res.layout_summary_fr}`
+        tx("aiPlanReadyTablesFoundCreated", { v0: res.detected_tables.length, v1: res.tables_created, v2: res.tables_updated, v3: res.qr_codes_created, v4: res.layout_summary_fr })
       );
       triggerRefresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.detail : "Échec de la cartographie IA.");
+      setErr(apiErrorText(e, tx, tx("theAiFloorPlanFailed")));
     } finally {
       setFloorplanRunning(false);
     }
@@ -609,10 +610,10 @@ export function OperationsWorkspace() {
           <Card className="p-8 text-center space-y-4">
             <Coffee className="mx-auto h-8 w-8 text-brass" aria-hidden="true" />
             <p className="text-sm text-muted-foreground">
-              Sign in to manage menu products, QR codes, live orders, floor tables, and bookings.
+              {tx("signInToManageMenuProducts")}
             </p>
             <Link href="/login" className={cn(buttonVariants({ variant: "primary" }))}>
-              Sign In
+              {tx("signIn")}
             </Link>
           </Card>
         ) : (
@@ -628,7 +629,7 @@ export function OperationsWorkspace() {
                     className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
                   >
                     <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Envoyer sur WhatsApp</span>
+                    <span>{tx("sendOnWhatsapp")}</span>
                   </a>
                 ) : null}
               </div>
@@ -725,7 +726,7 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center justify-between gap-2 text-base">
                         <span>
-                          {editingCatId ? "Modifier la catégorie" : t("addCategory")}
+                          {editingCatId ? tx("editCategory") : t("addCategory")}
                         </span>
                         {editingCatId ? (
                           <Button
@@ -738,7 +739,7 @@ export function OperationsWorkspace() {
                               setCatDesc("");
                             }}
                           >
-                            Annuler
+                            {tx("cancel")}
                           </Button>
                         ) : null}
                       </CardTitle>
@@ -763,13 +764,13 @@ export function OperationsWorkspace() {
                             }
                             setCatName("");
                             setCatDesc("");
-                          }, editingCatId ? "Catégorie mise à jour." : "Catégorie ajoutée au menu.");
+                          }, editingCatId ? tx("categoryUpdated") : tx("categoryAddedToTheMenu"));
                         }}
                       >
                         <div className="flex gap-2">
                           <Input
                             required
-                            placeholder="Boissons chaudes, Pâtisseries, Brunch..."
+                            placeholder={tx("hotDrinksPastriesBrunch")}
                             value={catName}
                             onChange={(e) => setCatName(e.target.value)}
                             className="flex-1"
@@ -779,7 +780,7 @@ export function OperationsWorkspace() {
                           </Button>
                         </div>
                         <Input
-                          placeholder="Sous-titre de section (ex. Torréfaction maison 100% Arabica)"
+                          placeholder={tx("sectionSubtitleEGHouseRoast")}
                           value={catDesc}
                           onChange={(e) => setCatDesc(e.target.value)}
                         />
@@ -810,11 +811,11 @@ export function OperationsWorkspace() {
                               </button>
                               <button
                                 type="button"
-                                aria-label={`Supprimer la catégorie ${c.name}`}
+                                aria-label={tx("deleteCategory", { v0: c.name })}
                                 onClick={() => {
                                   if (
                                     !window.confirm(
-                                      `Supprimer la catégorie « ${c.name} » ? Les produits resteront dans le menu.`
+                                      tx("deleteTheCategoryItsProductsWill", { v0: c.name })
                                     )
                                   ) {
                                     return;
@@ -844,7 +845,7 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center justify-between gap-2 text-base">
                         <span>
-                          {editingProdId ? "Modifier le produit du menu" : t("addProduct")}
+                          {editingProdId ? tx("editTheMenuProduct") : t("addProduct")}
                         </span>
                         {editingProdId ? (
                           <Button
@@ -853,13 +854,12 @@ export function OperationsWorkspace() {
                             type="button"
                             onClick={resetProductForm}
                           >
-                            Annuler
+                            {tx("cancel")}
                           </Button>
                         ) : null}
                       </CardTitle>
                       <CardDescription>
-                        Composition, prix, promotions et allergènes synchronisés en direct avec la
-                        carte QR et les commandes.
+                        {tx("ingredientsPricesPromotionsAndAllergensUpdate")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -917,19 +917,19 @@ export function OperationsWorkspace() {
                               });
                             }
                             resetProductForm();
-                          }, editingProdId ? "Produit mis à jour dans la carte." : "Produit ajouté au menu professionnel.");
+                          }, editingProdId ? tx("productUpdated") : tx("productAddedToTheMenu2"));
                         }}
                       >
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="Nom du produit"
+                            label={tx("productName")}
                             required
                             placeholder="Spanish Latte Signature"
                             value={prodName}
                             onChange={(e) => setProdName(e.target.value)}
                           />
                           <Input
-                            label="Code SKU (auto si vide)"
+                            label={tx("skuCodeAutomaticIfEmpty")}
                             disabled={Boolean(editingProdId)}
                             placeholder="LAT-01"
                             value={prodSku}
@@ -938,7 +938,7 @@ export function OperationsWorkspace() {
                         </div>
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label={`Prix (${org?.currency ?? "MAD"})`}
+                            label={tx("price3", { v0: org?.currency ?? "MAD" })}
                             type="number"
                             step="0.50"
                             required
@@ -950,7 +950,7 @@ export function OperationsWorkspace() {
                             onChange={(e) => setProdCatId(e.target.value)}
                             className="mt-6 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="">Sans catégorie</option>
+                            <option value="">{tx("noCategory")}</option>
                             {categories.map((c) => (
                               <option key={c.id} value={c.id}>
                                 {c.name}
@@ -959,27 +959,27 @@ export function OperationsWorkspace() {
                           </select>
                         </div>
                         <Input
-                          label="Description appétissante (affichée aux clients)"
-                          placeholder="Double espresso équilibré, lait velouté et touche de lait concentré"
+                          label={tx("descriptionShownToCustomers")}
+                          placeholder={tx("balancedDoubleEspressoSilkyMilkAnd")}
                           value={prodDescription}
                           onChange={(e) => setProdDescription(e.target.value)}
                         />
                         <Input
-                          label="Composition / Ingrédients (séparés par virgule)"
-                          placeholder="Espresso 100% Arabica, lait frais, lait concentré, cannelle"
+                          label={tx("ingredientsSeparatedByCommas")}
+                          placeholder={tx("espresso100ArabicaFreshMilkCondensed")}
                           value={prodIngredients}
                           onChange={(e) => setProdIngredients(e.target.value)}
                         />
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="Allergènes (virgule)"
-                            placeholder="lait, gluten, fruits à coque"
+                            label={tx("allergensComma")}
+                            placeholder={tx("milkGlutenNuts")}
                             value={prodAllergens}
                             onChange={(e) => setProdAllergens(e.target.value)}
                           />
                           <Input
-                            label="Note préparation (Bar / Cuisine)"
-                            placeholder="Servir à 65°C · 3 min"
+                            label={tx("preparationNoteBarKitchen")}
+                            placeholder={tx("serveAt65C3Min")}
                             value={prodPrepNotes}
                             onChange={(e) => setProdPrepNotes(e.target.value)}
                           />
@@ -998,7 +998,7 @@ export function OperationsWorkspace() {
                         />
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="Prix promo (optionnel)"
+                            label={tx("promoPriceOptional")}
                             type="number"
                             step="0.50"
                             placeholder="24.00"
@@ -1006,8 +1006,8 @@ export function OperationsWorkspace() {
                             onChange={(e) => setProdPromoPrice(e.target.value)}
                           />
                           <Input
-                            label="Badge promo (optionnel)"
-                            placeholder="Offre Matin · Best-seller"
+                            label={tx("promoLabelOptional")}
+                            placeholder={tx("morningOfferBestSeller")}
                             value={prodPromoLabel}
                             onChange={(e) => setProdPromoLabel(e.target.value)}
                           />
@@ -1016,8 +1016,8 @@ export function OperationsWorkspace() {
                           <Sparkles className="h-4 w-4" aria-hidden="true" />
                           <span>
                             {editingProdId
-                              ? "Mettre à jour ce produit"
-                              : "Ajouter à la carte professionnelle"}
+                              ? tx("updateThisProduct")
+                              : tx("addToTheMenu")}
                           </span>
                         </Button>
                       </form>
@@ -1028,13 +1028,13 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="text-base">{t("importCsv")}</CardTitle>
                       <CardDescription>
-                        Colonnes : sku, name, price, category, ingredients, allergens, available
+                        {tx("columnsSkuNamePriceCategoryIngredients")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <label className={cn(buttonVariants({ variant: "secondary" }), "w-full cursor-pointer")}>
                         <Upload className="h-4 w-4" aria-hidden="true" />
-                        <span>Importer un catalogue CSV (UTF-8)</span>
+                        <span>{tx("importACsvCatalogueUtf8")}</span>
                         <input
                           type="file"
                           accept=".csv,text/csv"
@@ -1045,19 +1045,18 @@ export function OperationsWorkspace() {
                             void runAction(async () => {
                               const rep = await importProductsCsv(f);
                               setCsvReport(rep);
-                            }, "Import CSV traité.");
+                            }, tx("csvImportDone"));
                           }}
                         />
                       </label>
                       {csvReport ? (
                         <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs space-y-1">
                           <p className="font-mono">
-                            Créés : {csvReport.created_count} · Mis à jour : {csvReport.updated_count} ·
-                            Erreurs : {csvReport.error_count}
+                            {tx("created")} {csvReport.created_count} {tx("updated")} {csvReport.updated_count} {tx("errors")} {csvReport.error_count}
                           </p>
                           {csvReport.errors.map((eRow) => (
                             <p key={eRow.row_number} className="text-terracotta">
-                              Ligne {eRow.row_number} : {eRow.error}
+                              {tx("line")} {eRow.row_number} : {eRow.error}
                             </p>
                           ))}
                         </div>
@@ -1077,7 +1076,7 @@ export function OperationsWorkspace() {
                         onClick={() => setMenuViewMode("manage")}
                       >
                         <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Gestion produits ({products.length})</span>
+                        <span>{tx("manageProducts")}{products.length})</span>
                       </Button>
                       <Button
                         size="sm"
@@ -1086,7 +1085,7 @@ export function OperationsWorkspace() {
                         onClick={() => setMenuViewMode("preview")}
                       >
                         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Aperçu Carte Pro</span>
+                        <span>{tx("menuPreview")}</span>
                       </Button>
                     </div>
                     {org ? (
@@ -1097,21 +1096,21 @@ export function OperationsWorkspace() {
                           variant="secondary"
                           onClick={() =>
                             setTableQrPrint({
-                              tableNumber: "Menu Général",
-                              zone: "Carte Digitale & Commande",
+                              tableNumber: tx("generalMenu"),
+                              zone: tx("digitalMenuOrdering"),
                               menuPath: `/${locale}/menu/${org.slug}`,
                             })
                           }
                         >
                           <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>QR Menu Global</span>
+                          <span>{tx("globalMenuQr")}</span>
                         </Button>
                         <Link
                           href={`/menu/${org.slug}`}
                           className={cn(buttonVariants({ variant: "editorial", size: "sm" }))}
                         >
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Voir côté client</span>
+                          <span>{tx("seeAsACustomer")}</span>
                         </Link>
                       </div>
                     ) : null}
@@ -1129,10 +1128,10 @@ export function OperationsWorkspace() {
                           />
                         ) : null}
                         <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-brass-soft">
-                          La Carte Officielle
+                          {tx("theOfficialMenu")}
                         </p>
                         <h3 className="mt-1 font-editorial text-3xl font-semibold tracking-tight">
-                          {org?.name ?? "Votre Café"}
+                          {org?.name ?? tx("yourCafe")}
                         </h3>
                         {org?.description ? (
                           <p className="mx-auto mt-1.5 max-w-md text-xs text-cream/75">
@@ -1153,7 +1152,7 @@ export function OperationsWorkspace() {
                               })),
                               {
                                 id: "uncat",
-                                name: "Sélection Maison",
+                                name: tx("houseSelection"),
                                 description: null,
                                 items: products.filter((p) => !p.category_id && p.is_available),
                               },
@@ -1161,7 +1160,7 @@ export function OperationsWorkspace() {
                           : [
                               {
                                 id: "all",
-                                name: "Notre Carte",
+                                name: tx("ourMenu"),
                                 description: null,
                                 items: products.filter((p) => p.is_available),
                               },
@@ -1205,7 +1204,7 @@ export function OperationsWorkspace() {
                                       </span>
                                       <button
                                         type="button"
-                                        title={`Modifier ${p.name}`}
+                                        title={tx("edit", { v0: p.name })}
                                         onClick={() => startEditProduct(p)}
                                         className="ml-1 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
                                       >
@@ -1220,14 +1219,14 @@ export function OperationsWorkspace() {
                                     {p.ingredients && p.ingredients.length > 0 ? (
                                       <p className="text-[11px] text-foreground/80">
                                         <span className="font-semibold text-brass">
-                                          Composition :
+                                          {tx("ingredients2")}
                                         </span>{" "}
                                         {p.ingredients.join(" · ")}
                                       </p>
                                     ) : null}
                                     {p.allergens.length > 0 ? (
                                       <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                                        Allergènes : {p.allergens.join(", ")}
+                                        {tx("allergens3")} {p.allergens.join(", ")}
                                       </p>
                                     ) : null}
                                   </div>
@@ -1237,8 +1236,7 @@ export function OperationsWorkspace() {
                           ))}
                         {products.filter((p) => p.is_available).length === 0 ? (
                           <p className="py-8 text-center text-sm text-muted-foreground">
-                            Ajoutez vos premiers produits à gauche pour voir votre carte
-                            professionnelle prendre forme instantanément.
+                            {tx("addYourFirstProductsOnThe")}
                           </p>
                         ) : null}
                       </CardContent>
@@ -1273,7 +1271,7 @@ export function OperationsWorkspace() {
                             ) : null}
                             {p.ingredients && p.ingredients.length > 0 ? (
                               <p className="text-xs text-foreground/85">
-                                <span className="font-semibold text-brass">Composition :</span>{" "}
+                                <span className="font-semibold text-brass">{tx("ingredients2")}</span>{" "}
                                 {p.ingredients.join(", ")}
                               </p>
                             ) : null}
@@ -1288,7 +1286,7 @@ export function OperationsWorkspace() {
                                     void runAction(async () => {
                                       await updateProduct(p.id, { price: num });
                                       setQuickPriceId(null);
-                                    }, `Prix de « ${p.name} » mis à jour (${num.toFixed(2)} ${p.currency}).`);
+                                    }, tx("priceOfUpdated", { v0: p.name, v1: num.toFixed(2), v2: p.currency }));
                                   }}
                                 >
                                   <input
@@ -1316,7 +1314,7 @@ export function OperationsWorkspace() {
                               ) : (
                                 <button
                                   type="button"
-                                  title="Cliquer pour changer le prix rapidement"
+                                  title={tx("clickToChangeThePriceQuickly")}
                                   onClick={() => {
                                     setQuickPriceId(p.id);
                                     setQuickPriceVal(String(p.price));
@@ -1325,7 +1323,7 @@ export function OperationsWorkspace() {
                                 >
                                   <Badge variant="brass" className="hover:opacity-85">
                                     {p.promotion_price
-                                      ? `${p.promotion_price} ${p.currency} (au lieu de ${p.price})`
+                                      ? tx("insteadOf", { v0: p.promotion_price, v1: p.currency, v2: p.price })
                                       : `${p.price} ${p.currency}`}{" "}
                                     ✎
                                   </Badge>
@@ -1346,7 +1344,7 @@ export function OperationsWorkspace() {
                               onClick={() => startEditProduct(p)}
                             >
                               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Modifier</span>
+                              <span>{tx("edit2")}</span>
                             </Button>
                             <Button
                               size="sm"
@@ -1358,21 +1356,21 @@ export function OperationsWorkspace() {
                                     toggleProductAvailability(p.id, !p.is_available).then(
                                       () => {}
                                     ),
-                                  "Disponibilité mise à jour."
+                                  tx("availabilityUpdated")
                                 )
                               }
                             >
-                              {p.is_available ? "Disponible" : "Indisponible"}
+                              {p.is_available ? tx("available") : tx("unavailable")}
                             </Button>
                             <Button
                               size="sm"
                               type="button"
                               variant="ghost"
-                              aria-label={`Supprimer ${p.name}`}
+                              aria-label={tx("delete", { v0: p.name })}
                               onClick={() => {
                                 if (
                                   !window.confirm(
-                                    `Supprimer définitivement « ${p.name} » du menu ?`
+                                    tx("permanentlyDeleteFromTheMenu", { v0: p.name })
                                   )
                                 ) {
                                   return;
@@ -1403,20 +1401,20 @@ export function OperationsWorkspace() {
                     <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
                       <div className="flex items-center gap-2 font-semibold text-foreground">
                         <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
-                        <span>Suivi Caméra IA · Comptoir & Commandes en direct</span>
+                        <span>{tx("aiCameraTrackingLiveCounterOrders")}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="brass">
-                          Comptoir : {visionLive.live_camera_fusion.clients_at_counter_now} client(s)
+                          {tx("counter2")} {visionLive.live_camera_fusion.clients_at_counter_now} {tx("customerS")}
                         </Badge>
                         <Badge variant="sage">
-                          Commandes prêtes : {visionLive.live_camera_fusion.drinks_on_counter_now}
+                          {tx("ordersReady")} {visionLive.live_camera_fusion.drinks_on_counter_now}
                         </Badge>
                         <Badge variant="outline">
-                          Boissons salle : {visionLive.live_camera_fusion.drinks_in_room_now}
+                          {tx("drinksInTheRoom")} {visionLive.live_camera_fusion.drinks_in_room_now}
                         </Badge>
                         <Badge variant="outline">
-                          Employés poste : {visionLive.live_camera_fusion.staff_at_counter_now}
+                          {tx("staffOnPost")} {visionLive.live_camera_fusion.staff_at_counter_now}
                         </Badge>
                       </div>
                     </CardContent>
@@ -1430,18 +1428,18 @@ export function OperationsWorkspace() {
                 <div className="md:col-span-2 flex flex-wrap items-center gap-2">
                   {(
                     [
-                      ["all", `Toutes (${orders.length})`],
+                      ["all", tx("all", { v0: orders.length })],
                       [
                         "active",
-                        `En cours (${orders.filter((o) => !["completed", "cancelled"].includes(o.status)).length})`,
+                        tx("inProgress", { v0: orders.filter((o) => !["completed", "cancelled"].includes(o.status)).length }),
                       ],
                       [
                         "qr",
-                        `Commandes QR (${orders.filter((o) => o.source === "qr_menu").length})`,
+                        tx("qrOrders2", { v0: orders.filter((o) => o.source === "qr_menu").length }),
                       ],
                       [
                         "delayed",
-                        `En retard ≥ 12 min (${orders.filter((o) => !["served", "completed", "cancelled"].includes(o.status) && Math.floor((nowTickMs - new Date(o.created_at).getTime()) / 60000) >= 12).length})`,
+                        tx("late12Min", { v0: orders.filter((o) => !["served", "completed", "cancelled"].includes(o.status) && Math.floor((nowTickMs - new Date(o.created_at).getTime()) / 60000) >= 12).length }),
                       ],
                     ] as const
                   ).map(([key, label]) => (
@@ -1481,7 +1479,7 @@ export function OperationsWorkspace() {
                     const matchedLive = visionLive?.counter_orders_live.find(
                       (c) => c.order_id === ord.id
                     );
-                    const hasLoyaltyTag = (ord.customer_notes ?? "").includes("[Fidélité");
+                    const hasLoyaltyTag = (ord.customer_notes ?? "").includes(tx("loyalty"));
                     return (
                       <Card
                         key={ord.id}
@@ -1496,50 +1494,50 @@ export function OperationsWorkspace() {
                                 {ord.order_number}
                               </CardTitle>
                               {ord.table_number ? (
-                                <Badge variant="brass">Table {ord.table_number}</Badge>
+                                <Badge variant="brass">{tx("table")} {ord.table_number}</Badge>
                               ) : (
-                                <Badge variant="outline">Comptoir</Badge>
+                                <Badge variant="outline">{tx("counter3")}</Badge>
                               )}
                               {ord.source === "qr_menu" ? (
-                                <Badge variant="sage">QR Client</Badge>
+                                <Badge variant="sage">{tx("customerQr")}</Badge>
                               ) : null}
                               {hasLoyaltyTag ? (
-                                <Badge variant="brass">Membre Fidélité</Badge>
+                                <Badge variant="brass">{tx("loyaltyMember")}</Badge>
                               ) : null}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               {isDelayed ? (
                                 <Badge variant="terracotta" className="animate-pulse">
                                   <AlertTriangle className="mr-1 h-3 w-3" />
-                                  Retard {waitMin} min
+                                  {tx("late2")} {waitMin} {tx("min4")}
                                 </Badge>
                               ) : !["completed", "cancelled"].includes(ord.status) ? (
                                 <Badge variant="outline">
                                   <Clock className="mr-1 h-3 w-3" />
-                                  {waitMin} min
+                                  {waitMin} {tx("min4")}
                                 </Badge>
                               ) : null}
                               <Badge variant="brass">
-                                {ORDER_STATUS_LABELS[ord.status] ?? ord.status}
+                                {labelText(tx, ORDER_STATUS_LABELS[ord.status] ?? ord.status)}
                               </Badge>
                               <Badge variant={ord.payment_status === "paid" ? "sage" : "default"}>
                                 {ord.payment_status === "paid"
-                                  ? "Payée"
+                                  ? tx("paid")
                                   : ord.payment_status === "refunded"
-                                    ? "Remboursée"
-                                    : "À encaisser"}
+                                    ? tx("refunded")
+                                    : tx("toCollect")}
                               </Badge>
                             </div>
                           </div>
                           <CardDescription>
                             {ord.source === "qr_menu"
-                              ? "Commande QR Table"
+                              ? tx("tableQrOrder")
                               : ord.source === "pos_import"
-                                ? "Import Caisse POS"
-                                : "Comptoir / POS"}
+                                ? tx("posImport")
+                                : tx("counterPos2")}
                             {ord.customer_name ? ` · ${ord.customer_name}` : ""}
                             {matchedLive?.assigned_server_name
-                              ? ` · Serveur : ${matchedLive.assigned_server_name}`
+                              ? ` ${tx("waiter3", { v0: matchedLive.assigned_server_name })}`
                               : ""}
                           </CardDescription>
                         </CardHeader>
@@ -1561,11 +1559,11 @@ export function OperationsWorkspace() {
                           </ul>
                           {ord.customer_notes ? (
                             <p className="rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                              Note : {ord.customer_notes}
+                              {tx("note")} {ord.customer_notes}
                             </p>
                           ) : null}
                           <div className="flex items-center justify-between border-t border-border pt-2 font-mono text-sm font-semibold">
-                            <span>Total TTC</span>
+                            <span>{tx("totalInclTax")}</span>
                             <span>
                               {ord.total_amount} {ord.currency}
                             </span>
@@ -1579,11 +1577,11 @@ export function OperationsWorkspace() {
                                 onClick={() =>
                                   void runAction(
                                     () => updateOrderStatus(ord.id, nextStatus).then(() => {}),
-                                    `Commande passée à « ${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus} ».`
+                                    tx("orderMovedTo", { v0: labelText(tx, ORDER_STATUS_LABELS[nextStatus] ?? nextStatus) })
                                   )
                                 }
                               >
-                                Passer → {ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}
+                                {tx("moveTo")} {labelText(tx, ORDER_STATUS_LABELS[nextStatus] ?? nextStatus)}
                               </Button>
                             ) : null}
                             {ord.payment_status === "unpaid" && ord.status !== "cancelled" ? (
@@ -1597,12 +1595,12 @@ export function OperationsWorkspace() {
                                       updateOrderStatus(ord.id, ord.status, "paid").then(
                                         () => {}
                                       ),
-                                    "Commande marquée payée."
+                                    tx("orderMarkedAsPaid")
                                   )
                                 }
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Encaisser</span>
+                                <span>{tx("takePayment")}</span>
                               </Button>
                             ) : null}
                             {!["served", "completed", "cancelled"].includes(ord.status) ? (
@@ -1626,7 +1624,7 @@ export function OperationsWorkspace() {
                                   }
                                 >
                                   <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Alerter serveur</span>
+                                  <span>{tx("alertWaiter")}</span>
                                 </Button>
                                 <Button
                                   size="sm"
@@ -1635,19 +1633,19 @@ export function OperationsWorkspace() {
                                   onClick={() => {
                                     if (
                                       !window.confirm(
-                                        `Annuler la commande ${ord.order_number} ?`
+                                        tx("cancelOrder", { v0: ord.order_number })
                                       )
                                     ) {
                                       return;
                                     }
                                     void runAction(
                                       () => updateOrderStatus(ord.id, "cancelled").then(() => {}),
-                                      `Commande ${ord.order_number} annulée.`
+                                      tx("orderCancelled", { v0: ord.order_number })
                                     );
                                   }}
                                 >
                                   <X className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
-                                  <span className="text-terracotta">Annuler</span>
+                                  <span className="text-terracotta">{tx("cancel")}</span>
                                 </Button>
                               </>
                             ) : null}
@@ -1669,12 +1667,10 @@ export function OperationsWorkspace() {
                       <div>
                         <CardTitle className="flex items-center gap-2 text-base">
                           <Wand2 className="h-4 w-4 text-brass" aria-hidden="true" />
-                          <span>Plan 2D Automatisé par IA (Comptoir, Caisse & Tables)</span>
+                          <span>{tx("n2dPlanMadeByAiCounter")}</span>
                         </CardTitle>
                         <CardDescription>
-                          Importez une photo de votre salle ou utilisez une caméra : l&apos;IA
-                          détecte automatiquement le comptoir, positionne chaque table sur le plan
-                          et génère leurs QR Codes imprimables (zéro photo stockée, Loi 09-08).
+                          {tx("importAPhotoOfYourRoom")}
                         </CardDescription>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1687,7 +1683,7 @@ export function OperationsWorkspace() {
                             >
                               {cameras.map((cam) => (
                                 <option key={cam.id} value={cam.id}>
-                                  Caméra : {cam.name}
+                                  {tx("camera2")} {cam.name}
                                 </option>
                               ))}
                             </select>
@@ -1701,8 +1697,8 @@ export function OperationsWorkspace() {
                               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>
                                 {floorplanRunning
-                                  ? "Cartographie IA en cours..."
-                                  : "Cartographier par photo IA"}
+                                  ? tx("aiMappingInProgress")
+                                  : tx("mapFromAPhotoWithAi")}
                               </span>
                               <input
                                 type="file"
@@ -1722,7 +1718,7 @@ export function OperationsWorkspace() {
                             className={cn(buttonVariants({ variant: "gold", size: "sm" }))}
                           >
                             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Activer une caméra IA</span>
+                            <span>{tx("turnOnAnAiCamera")}</span>
                           </Link>
                         )}
                       </div>
@@ -1740,7 +1736,7 @@ export function OperationsWorkspace() {
                       onStatusChange={(tableId, nextSt) =>
                         void runAction(
                           () => updateTableStatus(tableId, nextSt).then(() => {}),
-                          `Statut de la table mis à jour (${TABLE_STATUS_LABELS[nextSt]}).`
+                          tx("tableStatusUpdated", { v0: tx(TABLE_STATUS_LABELS[nextSt]) })
                         )
                       }
                       onOpenQr={(node) => openTableQrModal(node.id, node.tableNumber, node.zone)}
@@ -1766,7 +1762,7 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center justify-between gap-2 text-base">
                         <span>
-                          {editingTableId ? "Modifier la table" : "Ajouter une table manuellement"}
+                          {editingTableId ? tx("editTable") : tx("addATableManually")}
                         </span>
                         {editingTableId ? (
                           <Button
@@ -1780,12 +1776,12 @@ export function OperationsWorkspace() {
                               setTableZone("Salle Principale");
                             }}
                           >
-                            Annuler
+                            {tx("cancel")}
                           </Button>
                         ) : null}
                       </CardTitle>
                       <CardDescription>
-                        Un code QR imprimable est généré automatiquement à la création.
+                        {tx("aPrintableQrCodeIsCreated")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -1811,31 +1807,31 @@ export function OperationsWorkspace() {
                               });
                             }
                             setTableNum("");
-                          }, editingTableId ? "Table mise à jour." : "Table ajoutée au plan avec son QR Code prêt à imprimer.");
+                          }, editingTableId ? tx("tableUpdated") : tx("tableAddedToThePlanWith"));
                         }}
                       >
                         <div className="grid grid-cols-2 gap-2.5">
                           <Input
-                            label="N° Table"
+                            label={tx("tableNo")}
                             required
                             placeholder="T-01"
                             value={tableNum}
                             onChange={(e) => setTableNum(e.target.value)}
                           />
                           <Input
-                            label="Places"
+                            label={tx("seats2")}
                             type="number"
                             value={tableCap}
                             onChange={(e) => setTableCap(e.target.value)}
                           />
                         </div>
                         <Input
-                          label="Zone (Salle / Terrasse / Salon)"
+                          label={tx("areaRoomTerraceLounge")}
                           value={tableZone}
                           onChange={(e) => setTableZone(e.target.value)}
                         />
                         <Button type="submit" variant="primary" className="w-full">
-                          {editingTableId ? "Enregistrer la table" : "Créer la table + QR auto"}
+                          {editingTableId ? tx("saveTable") : tx("createTableAutomaticQr")}
                         </Button>
                       </form>
                     </CardContent>
@@ -1845,11 +1841,10 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2 text-base">
                         <QrCode className="h-4 w-4 text-brass" aria-hidden="true" />
-                        <span>QR Codes signés en lot &amp; Planche A4</span>
+                        <span>{tx("allSignedQrCodesA4Sheet")}</span>
                       </CardTitle>
                       <CardDescription>
-                        Générez tous les QR Codes signés de vos tables (+ comptoir à emporter) en
-                        1 clic, puis imprimez toute la planche A4 avec votre logo.
+                        {tx("createEverySignedQrCodeFor")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2.5">
@@ -1867,13 +1862,13 @@ export function OperationsWorkspace() {
                               regenerate_existing: false,
                             });
                             setMsg(
-                              `Lot QR prêt : ${res.created_count} nouveau(x) QR généré(s), ${res.skipped_count} déjà existant(s).`
+                              tx("qrCodesReadyCreatedAlreadyThere", { v0: res.created_count, v1: res.skipped_count })
                             );
                           });
                         }}
                       >
                         <Sparkles className="h-4 w-4" aria-hidden="true" />
-                        <span>Générer tous les QR en lot ({tables.length} tables)</span>
+                        <span>{tx("createAllQrCodes")}{tables.length} {tx("tables")}</span>
                       </Button>
                       <Button
                         type="button"
@@ -1884,7 +1879,7 @@ export function OperationsWorkspace() {
                       >
                         <Printer className="h-4 w-4" aria-hidden="true" />
                         <span>
-                          Imprimer planche QR A4 ({qrCodes.filter((q) => q.is_active).length || tables.length})
+                          {tx("printA4QrSheet")}{qrCodes.filter((q) => q.is_active).length || tables.length})
                         </span>
                       </Button>
                     </CardContent>
@@ -1892,7 +1887,7 @@ export function OperationsWorkspace() {
 
                   <Card>
                     <CardHeader>
-                      <CardTitle className="text-base">Générer un QR Code supplémentaire</CardTitle>
+                      <CardTitle className="text-base">{tx("createAnExtraQrCode")}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form
@@ -1908,13 +1903,13 @@ export function OperationsWorkspace() {
                               order_mode: qrMode,
                             });
                             setQrLabel("");
-                          }, "QR Code signé créé avec succès.");
+                          }, tx("signedQrCodeCreated"));
                         }}
                       >
                         <Input
-                          label="Libellé du QR"
+                          label={tx("qrLabel")}
                           required
-                          placeholder="Terrasse Table 1 / Comptoir Emporter"
+                          placeholder={tx("terraceTable1TakeawayCounter")}
                           value={qrLabel}
                           onChange={(e) => setQrLabel(e.target.value)}
                         />
@@ -1924,7 +1919,7 @@ export function OperationsWorkspace() {
                             onChange={(e) => setQrTableId(e.target.value)}
                             className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="">Menu général (sans table)</option>
+                            <option value="">{tx("generalMenuNoTable")}</option>
                             {tables.map((tb) => (
                               <option key={tb.id} value={tb.id}>
                                 {tb.table_number} ({tb.zone})
@@ -1938,13 +1933,13 @@ export function OperationsWorkspace() {
                             }
                             className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="dine_in">Sur place</option>
-                            <option value="takeaway">À emporter</option>
-                            <option value="delivery">Livraison</option>
+                            <option value="dine_in">{tx("eatIn")}</option>
+                            <option value="takeaway">{tx("takeaway")}</option>
+                            <option value="delivery">{tx("delivery2")}</option>
                           </select>
                         </div>
                         <Button type="submit" variant="gold" className="w-full">
-                          Générer le QR Code
+                          {tx("createQrCode")}
                         </Button>
                       </form>
                     </CardContent>
@@ -1958,7 +1953,7 @@ export function OperationsWorkspace() {
                         <div className="flex items-center justify-between">
                           <div>
                             <p className="font-semibold">
-                              Table {tb.table_number} · {tb.capacity} places
+                              {tx("table")} {tb.table_number} · {tb.capacity} {tx("seats")}
                             </p>
                             <p className="text-xs text-muted-foreground">{tb.zone}</p>
                           </div>
@@ -1971,7 +1966,7 @@ export function OperationsWorkspace() {
                                   : "brass"
                             }
                           >
-                            {TABLE_STATUS_LABELS[tb.status]}
+                            {tx(TABLE_STATUS_LABELS[tb.status])}
                           </Badge>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1990,7 +1985,7 @@ export function OperationsWorkspace() {
                                     : "border border-border text-muted-foreground hover:text-foreground"
                                 )}
                               >
-                                {TABLE_STATUS_LABELS[st]}
+                                {tx(TABLE_STATUS_LABELS[st])}
                               </button>
                             ))}
                           </div>
@@ -1999,7 +1994,7 @@ export function OperationsWorkspace() {
                               size="sm"
                               variant="ghost"
                               type="button"
-                              aria-label={`Modifier Table ${tb.table_number}`}
+                              aria-label={tx("editTable2", { v0: tb.table_number })}
                               onClick={() => {
                                 setEditingTableId(tb.id);
                                 setTableNum(tb.table_number);
@@ -2024,11 +2019,11 @@ export function OperationsWorkspace() {
                               size="sm"
                               variant="ghost"
                               type="button"
-                              aria-label={`Supprimer Table ${tb.table_number}`}
+                              aria-label={tx("deleteTable", { v0: tb.table_number })}
                               onClick={() => {
                                 if (
                                   !window.confirm(
-                                    `Supprimer la Table ${tb.table_number} et ses QR codes associés ?`
+                                    tx("deleteTableAndItsQrCodes", { v0: tb.table_number })
                                   )
                                 ) {
                                   return;
@@ -2054,7 +2049,7 @@ export function OperationsWorkspace() {
                   {qrCodes.length > 0 && org ? (
                     <Card>
                       <CardHeader>
-                        <CardTitle className="text-base">Liens QR actifs & Statistiques de scan</CardTitle>
+                        <CardTitle className="text-base">{tx("activeQrLinksScanStatistics")}</CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-2.5">
                         {qrCodes.map((qr) => (
@@ -2064,7 +2059,7 @@ export function OperationsWorkspace() {
                           >
                             <div className="space-y-0.5">
                               <p className="font-semibold">
-                                {qr.label} ({qr.order_mode}) · Scans : {qr.scan_count}
+                                {qr.label} ({qr.order_mode}{tx("scans")} {qr.scan_count}
                               </p>
                               <a
                                 href={`/${locale}/menu/${org.slug}?qr=${encodeURIComponent(qr.public_code)}`}
@@ -2084,16 +2079,16 @@ export function OperationsWorkspace() {
                                   )
                                 }
                               >
-                                {qr.is_active ? "Actif" : "Désactivé"}
+                                {qr.is_active ? tx("active") : tx("off")}
                               </Button>
                               <Button
                                 size="sm"
                                 type="button"
                                 variant="ghost"
-                                aria-label={`Supprimer QR ${qr.label}`}
+                                aria-label={tx("deleteQr", { v0: qr.label })}
                                 onClick={() => {
                                   if (
-                                    !window.confirm(`Supprimer le QR Code « ${qr.label} » ?`)
+                                    !window.confirm(tx("deleteTheQrCode", { v0: qr.label }))
                                   ) {
                                     return;
                                   }
@@ -2123,8 +2118,8 @@ export function OperationsWorkspace() {
                     <CardTitle className="flex items-center justify-between gap-2 text-base">
                       <span>
                         {editingResId
-                          ? "Modifier la réservation"
-                          : "Nouvelle réservation / Liste d'attente"}
+                          ? tx("editBooking")
+                          : tx("newBookingWaitingList")}
                       </span>
                       {editingResId ? (
                         <Button
@@ -2141,13 +2136,12 @@ export function OperationsWorkspace() {
                             setResWaitlist(false);
                           }}
                         >
-                          Annuler
+                          {tx("cancel")}
                         </Button>
                       ) : null}
                     </CardTitle>
                     <CardDescription>
-                      Choisissez le créneau, la table et le nombre de personnes. Les retards
-                      supérieurs à 10 min déclenchent une alerte responsable.
+                      {tx("chooseTheTimeTheTableAnd")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -2187,11 +2181,11 @@ export function OperationsWorkspace() {
                           setResPhone("");
                           setResNotes("");
                           setResTableId("");
-                        }, editingResId ? "Réservation mise à jour." : resWaitlist ? "Client ajouté à la liste d'attente." : "Réservation confirmée !");
+                        }, editingResId ? tx("bookingUpdated") : resWaitlist ? tx("customerAddedToTheWaitingList") : tx("bookingConfirmed"));
                       }}
                     >
                       <Input
-                        label="Nom du client"
+                        label={tx("customerName")}
                         required
                         placeholder="Salma Benali"
                         value={resName}
@@ -2199,13 +2193,13 @@ export function OperationsWorkspace() {
                       />
                       <div className="grid grid-cols-2 gap-2.5">
                         <Input
-                          label="Téléphone (WhatsApp)"
+                          label={tx("phoneWhatsapp")}
                           placeholder="06..."
                           value={resPhone}
                           onChange={(e) => setResPhone(e.target.value)}
                         />
                         <Input
-                          label="Personnes"
+                          label={tx("guests")}
                           type="number"
                           min={1}
                           max={30}
@@ -2215,7 +2209,7 @@ export function OperationsWorkspace() {
                       </div>
                       <div className="grid grid-cols-2 gap-2.5">
                         <Input
-                          label="Date & Heure"
+                          label={tx("dateTime")}
                           type="datetime-local"
                           required
                           value={resSlot}
@@ -2223,25 +2217,25 @@ export function OperationsWorkspace() {
                         />
                         <div>
                           <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                            Table assignée
+                            {tx("assignedTable")}
                           </label>
                           <select
                             value={resTableId}
                             onChange={(e) => setResTableId(e.target.value)}
                             className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
                           >
-                            <option value="">Attribution libre</option>
+                            <option value="">{tx("anyTable")}</option>
                             {tables.map((tb) => (
                               <option key={tb.id} value={tb.id}>
-                                Table {tb.table_number} ({tb.capacity}p · {tb.zone})
+                                {tx("table")} {tb.table_number} ({tb.capacity}p · {tb.zone})
                               </option>
                             ))}
                           </select>
                         </div>
                       </div>
                       <Input
-                        label="Demandes particulières (optionnel)"
-                        placeholder="Terrasse calme, chaise bébé, anniversaire..."
+                        label={tx("specialRequestsOptional")}
+                        placeholder={tx("quietTerraceHighChairBirthday")}
                         value={resNotes}
                         onChange={(e) => setResNotes(e.target.value)}
                       />
@@ -2251,12 +2245,12 @@ export function OperationsWorkspace() {
                           checked={resWaitlist}
                           onChange={(e) => setResWaitlist(e.target.checked)}
                         />
-                        <span>Placer en liste d&apos;attente (si salle complète)</span>
+                        <span>{tx("putOnTheWaitingListIf")}</span>
                       </label>
                       <Button type="submit" variant="gold" className="w-full">
                         {editingResId
-                          ? "Mettre à jour la réservation"
-                          : "Enregistrer la réservation"}
+                          ? tx("updateBooking")
+                          : tx("saveBooking")}
                       </Button>
                     </form>
                   </CardContent>
@@ -2265,8 +2259,7 @@ export function OperationsWorkspace() {
                 <div className="lg:col-span-7 space-y-3">
                   {reservations.length === 0 ? (
                     <Card className="p-8 text-center text-sm text-muted-foreground">
-                      Aucune réservation pour le moment. Les réservations effectuées depuis le
-                      menu QR apparaissent ici automatiquement.
+                      {tx("noBookingsYetBookingsMadeFrom")}
                     </Card>
                   ) : null}
                   {reservations.map((r) => {
@@ -2286,39 +2279,39 @@ export function OperationsWorkspace() {
                           <div className="space-y-1 text-sm">
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-semibold text-foreground">
-                                {r.customer_name} · {r.party_size} pers.
+                                {r.customer_name} · {r.party_size} {tx("guests2")}
                               </p>
                               <span className="font-mono text-xs text-muted-foreground">
                                 ({r.confirmation_code})
                               </span>
                               {r.table_number ? (
-                                <Badge variant="brass">Table {r.table_number}</Badge>
+                                <Badge variant="brass">{tx("table")} {r.table_number}</Badge>
                               ) : null}
                               {isLate ? (
                                 <Badge variant="terracotta" className="animate-pulse">
                                   <AlertTriangle className="mr-1 h-3 w-3" />
-                                  Retard +{lateMin} min
+                                  {tx("late3")}{lateMin} {tx("min4")}
                                 </Badge>
                               ) : null}
                             </div>
                             <p className="text-xs text-muted-foreground">
                               {new Date(r.reserved_for).toLocaleString()}
-                              {r.customer_phone ? ` · Tél : ${r.customer_phone}` : ""}
+                              {r.customer_phone ? ` ${tx("tel", { v0: r.customer_phone })}` : ""}
                             </p>
                             {r.special_requests ? (
                               <p className="text-xs italic text-foreground/80">
-                                Note : {r.special_requests}
+                                {tx("note")} {r.special_requests}
                               </p>
                             ) : null}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant={r.is_waitlist ? "brass" : "sage"}>
-                              {RESERVATION_STATUS_LABELS[r.status] ?? r.status}
+                              {labelText(tx, RESERVATION_STATUS_LABELS[r.status] ?? r.status)}
                             </Badge>
                             {!["completed", "cancelled", "no_show"].includes(r.status) ? (
                               <select
-                                aria-label="Assigner une table"
+                                aria-label={tx("assignATable")}
                                 value={r.table_id ?? ""}
                                 onChange={(e) =>
                                   void runAction(
@@ -2326,12 +2319,12 @@ export function OperationsWorkspace() {
                                       updateReservationStatus(r.id, {
                                         table_id: e.target.value || null,
                                       }).then(() => {}),
-                                    "Table assignée à la réservation."
+                                    tx("tableAssignedToTheBooking")
                                   )
                                 }
                                 className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
                               >
-                                <option value="">Table...</option>
+                                <option value="">{tx("table2")}</option>
                                 {tables.map((tb) => (
                                   <option key={tb.id} value={tb.id}>
                                     {tb.table_number} ({tb.capacity}p)
@@ -2355,11 +2348,11 @@ export function OperationsWorkspace() {
                                       status: "confirmed",
                                       is_waitlist: false,
                                     }).then(() => {}),
-                                  "Client promu de la liste d'attente !"
+                                  tx("customerMovedUpFromTheWaiting")
                                 )
                               }
                             >
-                              Promouvoir & Confirmer
+                              {tx("moveUpConfirm")}
                             </Button>
                           ) : null}
                           {r.status === "pending" ? (
@@ -2373,11 +2366,11 @@ export function OperationsWorkspace() {
                                     updateReservationStatus(r.id, { status: "confirmed" }).then(
                                       () => {}
                                     ),
-                                  "Réservation confirmée."
+                                  tx("bookingConfirmed2")
                                 )
                               }
                             >
-                              Confirmer
+                              {tx("confirm")}
                             </Button>
                           ) : null}
                           {["pending", "confirmed", "waitlist"].includes(r.status) ? (
@@ -2392,11 +2385,11 @@ export function OperationsWorkspace() {
                                       status: "seated",
                                       is_waitlist: false,
                                     }).then(() => {}),
-                                  "Client installé à table (Seated)."
+                                  tx("customerSeated")
                                 )
                               }
                             >
-                              Installer (Seated)
+                              {tx("seat")}
                             </Button>
                           ) : null}
                           {r.status === "seated" ? (
@@ -2410,11 +2403,11 @@ export function OperationsWorkspace() {
                                     updateReservationStatus(r.id, { status: "completed" }).then(
                                       () => {}
                                     ),
-                                  "Réservation terminée."
+                                  tx("bookingCompleted")
                                 )
                               }
                             >
-                              Terminer
+                              {tx("finish")}
                             </Button>
                           ) : null}
                           {isLate ? (
@@ -2431,7 +2424,7 @@ export function OperationsWorkspace() {
                               }
                             >
                               <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Alerter retard / WhatsApp</span>
+                              <span>{tx("alertLateWhatsapp")}</span>
                             </Button>
                           ) : null}
                           {!["completed", "cancelled", "no_show"].includes(r.status) ? (
@@ -2446,11 +2439,11 @@ export function OperationsWorkspace() {
                                       updateReservationStatus(r.id, { status: "no_show" }).then(
                                         () => {}
                                       ),
-                                    "Marqué absent (No-Show)."
+                                    tx("markedAsNoShow")
                                   )
                                 }
                               >
-                                Absent
+                                {tx("noShow")}
                               </Button>
                               <Button
                                 size="sm"
@@ -2462,11 +2455,11 @@ export function OperationsWorkspace() {
                                       updateReservationStatus(r.id, { status: "cancelled" }).then(
                                         () => {}
                                       ),
-                                    "Réservation annulée."
+                                    tx("bookingCancelled")
                                   )
                                 }
                               >
-                                Annuler
+                                {tx("cancel")}
                               </Button>
                             </>
                           ) : null}
@@ -2492,17 +2485,17 @@ export function OperationsWorkspace() {
                             }}
                           >
                             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Modifier</span>
+                            <span>{tx("edit2")}</span>
                           </Button>
                           <Button
                             size="sm"
                             type="button"
                             variant="ghost"
-                            aria-label={`Supprimer réservation ${r.customer_name}`}
+                            aria-label={tx("deleteBooking", { v0: r.customer_name })}
                             onClick={() => {
                               if (
                                 !window.confirm(
-                                  `Supprimer la réservation de ${r.customer_name} (${r.confirmation_code}) ?`
+                                  tx("deleteTheBookingOf", { v0: r.customer_name, v1: r.confirmation_code })
                                 )
                               ) {
                                 return;
@@ -2551,8 +2544,8 @@ export function OperationsWorkspace() {
                               : "border-border bg-background text-muted-foreground hover:border-brass/60"
                           )}
                         >
-                          <p className="font-semibold text-foreground">{p.label}</p>
-                          <p className="mt-0.5 text-[10px] text-muted-foreground">{p.hint}</p>
+                          <p className="font-semibold text-foreground">{labelText(tx, p.label)}</p>
+                          <p className="mt-0.5 text-[10px] text-muted-foreground">{labelText(tx, p.hint)}</p>
                         </button>
                       ))}
                     </div>
@@ -2566,8 +2559,7 @@ export function OperationsWorkspace() {
                       />
                       <span>
                         <strong className="text-foreground">{t("posAutoDeduct")}</strong>{" "}
-                        — chaque ticket POS reçu met à jour vos quantités dans Stock et vérifie la
-                        précision des caméras comptoir.
+                        {tx("eachPosTicketReceivedUpdatesYour")}
                       </span>
                     </label>
 
@@ -2588,7 +2580,7 @@ export function OperationsWorkspace() {
                             if (res.webhook_secret_once) {
                               setPosSecretOnce(res.webhook_secret_once);
                             }
-                          }, "Connecteur POS configuré avec succès !");
+                          }, tx("posConnectorSetUp"));
                         }}
                       >
                         <PlugZap className="h-4 w-4" aria-hidden="true" />
@@ -2614,7 +2606,7 @@ export function OperationsWorkspace() {
                               if (res.webhook_secret_once) {
                                 setPosSecretOnce(res.webhook_secret_once);
                               }
-                            }, "Nouvelle clé Webhook POS générée.");
+                            }, tx("newPosWebhookKeyCreated"));
                           }}
                         >
                           {t("posRotate")}
@@ -2630,8 +2622,8 @@ export function OperationsWorkspace() {
                           </span>
                           <Badge variant={posStatus.connected ? "sage" : "brass"}>
                             {posStatus.connected
-                              ? `Actif · ${posStatus.synced_orders_count} tickets synchronisés`
-                              : "Non activé"}
+                              ? tx("activeTicketsSynced", { v0: posStatus.synced_orders_count })
+                              : tx("notActive")}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-2">
@@ -2659,8 +2651,7 @@ export function OperationsWorkspace() {
                         {posSecretOnce ? (
                           <div className="space-y-1.5 rounded-xl border border-sage/50 bg-sage/10 p-3">
                             <p className="font-semibold text-sage">
-                              Clé secrète POS (Header <code>X-POS-Webhook-Secret</code> — affichée
-                              une seule fois) :
+                              {tx("posSecretKeyHeader")} <code>X-POS-Webhook-Secret</code> {tx("shownOnlyOnce")}
                             </p>
                             <div className="flex items-center gap-2">
                               <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
@@ -2686,7 +2677,7 @@ export function OperationsWorkspace() {
                           </div>
                         ) : posStatus.webhook_secret_prefix ? (
                           <p className="text-[11px] text-muted-foreground">
-                            Clé active :{" "}
+                            {tx("activeKey")}{" "}
                             <code className="font-mono">{posStatus.webhook_secret_prefix}…</code>
                           </p>
                         ) : null}
@@ -2700,9 +2691,7 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="text-base">{t("posCsvTitle")}</CardTitle>
                       <CardDescription>
-                        Votre logiciel de caisse n&apos;a pas de webhook ? Exportez simplement vos
-                        ventes en CSV (<code className="break-all">order_number,table_number,item_name,quantity,unit_price</code>)
-                        et importez-les ici en 1 clic.
+                        {tx("yourPosHasNoWebhookExport")}<code className="break-all">order_number,table_number,item_name,quantity,unit_price</code>{tx("andImportThemHereIn1")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -2719,7 +2708,7 @@ export function OperationsWorkspace() {
                             void runAction(async () => {
                               const r = await importPosOrdersCsv(f);
                               setMsg(
-                                `Import POS réussi : ${r.orders_imported} tickets (${r.items_imported} articles), ${r.stock_items_updated} stocks mis à jour !`
+                                tx("posImportDoneTicketsItemsStock", { v0: r.orders_imported, v1: r.items_imported, v2: r.stock_items_updated })
                               );
                             });
                             e.target.value = "";
@@ -2736,8 +2725,7 @@ export function OperationsWorkspace() {
                         <span>{t("posTestTitle")}</span>
                       </CardTitle>
                       <CardDescription>
-                        Envoyez un ticket test réaliste pour vérifier immédiatement la
-                        synchronisation dans Commandes, Stock et Caméras IA.
+                        {tx("sendARealisticTestTicketTo")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -2763,7 +2751,7 @@ export function OperationsWorkspace() {
                               ],
                             });
                             setMsg(
-                              `Ticket POS ${res.order_number} synchronisé (${res.total_amount} ${res.currency}) ! Stock mis à jour : ${res.stock_items_updated}.`
+                              tx("posTicketSyncedStockUpdated", { v0: res.order_number, v1: res.total_amount, v2: res.currency, v3: res.stock_items_updated })
                             );
                           })
                         }
@@ -2797,7 +2785,7 @@ export function OperationsWorkspace() {
       <TableQrPrintModal
         open={Boolean(tableQrPrint)}
         onClose={() => setTableQrPrint(null)}
-        cafeName={org?.name ?? "Votre Café CAFFÉA"}
+        cafeName={org?.name ?? tx("yourCaffeaCafe")}
         cafeLogoUrl={org?.logo_data_url ?? null}
         tableNumber={tableQrPrint?.tableNumber ?? ""}
         zone={tableQrPrint?.zone ?? ""}
@@ -2806,7 +2794,7 @@ export function OperationsWorkspace() {
       <BatchQrPrintSheetModal
         open={batchQrPrintOpen}
         onClose={() => setBatchQrPrintOpen(false)}
-        cafeName={org?.name ?? "Votre Café CAFFÉA"}
+        cafeName={org?.name ?? tx("yourCaffeaCafe")}
         cafeLogoUrl={org?.logo_data_url ?? null}
         items={(() => {
           if (!org) return [] as BatchQrSheetItem[];
@@ -2816,20 +2804,20 @@ export function OperationsWorkspace() {
               const tbl = tables.find((tb) => tb.id === qr.table_id);
               return {
                 id: qr.id,
-                label: tbl ? `Table ${tbl.table_number}` : qr.label,
+                label: tbl ? tx("table3", { v0: tbl.table_number }) : qr.label,
                 subtitle: tbl
-                  ? `${tbl.zone} · ${tbl.capacity} places`
+                  ? tx("seats3", { v0: tbl.zone, v1: tbl.capacity })
                   : qr.order_mode === "takeaway"
-                    ? "Comptoir · À emporter"
-                    : "Menu Digital",
+                    ? tx("counterTakeaway")
+                    : tx("digitalMenu"),
                 menuPath: `/${locale}/menu/${org.slug}?qr=${encodeURIComponent(qr.public_code)}`,
               };
             });
           }
           return tables.map((tb) => ({
             id: tb.id,
-            label: `Table ${tb.table_number}`,
-            subtitle: `${tb.zone} · ${tb.capacity} places`,
+            label: tx("table3", { v0: tb.table_number }),
+            subtitle: tx("seats3", { v0: tb.zone, v1: tb.capacity }),
             menuPath: `/${locale}/menu/${org.slug}?table=${encodeURIComponent(tb.table_number)}`,
           }));
         })()}

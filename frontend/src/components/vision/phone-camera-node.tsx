@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -23,6 +24,7 @@ import {
   loadSmartCafeModel,
   mapHdVisionResponse,
   runMultiScaleCafeInference,
+  type CafeEntityKind,
   type CocoSsdModelLike,
   type MultiScaleWorkspace,
   type SmartCafeBox,
@@ -68,14 +70,30 @@ interface ZoomCapabilityTrack extends MediaTrackCapabilities {
   focusMode?: string[];
 }
 
+const ENTITY_LABELS: Record<CafeEntityKind, string> = {
+  staff_counter: "employeeWaiter",
+  client_counter: "customerAtCounter",
+  client_room: "customerInRoom",
+  stock_item: "barStock",
+  drink_room: "drinkOnTable",
+  drink_counter: "orderAtCounter",
+  table_furniture: "table",
+  table_occupied: "occupied",
+  table_waiting: "toServe2",
+  table_cleanup: "toClear",
+  table_free: "free",
+  stock_container: "barStock",
+};
+
 export function PhoneCameraNode() {
+  const tx = useTranslations("ui");
   const searchParams = useSearchParams();
   const edgeToken = (searchParams.get("t") ?? "").trim();
 
   const [config, setConfig] = React.useState<EdgeCameraConfigData | null>(null);
   const [loadingConfig, setLoadingConfig] = React.useState(Boolean(edgeToken));
   const [fatalError, setFatalError] = React.useState<string | null>(
-    edgeToken ? null : "Lien QR incomplet. Scannez à nouveau le QR Code affiché dans CAFFÉA."
+    edgeToken ? null : tx("incompleteQrLinkScanTheQr")
   );
   const [running, setRunning] = React.useState(false);
   const [facingMode, setFacingMode] = React.useState<"environment" | "user">("environment");
@@ -174,10 +192,10 @@ export function PhoneCameraNode() {
         if (!active) return;
         if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
           setFatalError(
-            "Ce QR Code a été révoqué ou cette caméra a été supprimée par le gérant."
+            tx("thisQrCodeWasCancelledOr")
           );
         } else {
-          setFatalError("Impossible de joindre CAFFÉA. Vérifiez votre connexion Internet.");
+          setFatalError(tx("caffeaCannotBeReachedCheckYour"));
         }
       })
       .finally(() => {
@@ -186,7 +204,7 @@ export function PhoneCameraNode() {
     return () => {
       active = false;
     };
-  }, [edgeToken]);
+  }, [edgeToken, tx]);
 
   const stopAll = React.useCallback(() => {
     if (rtcPeerRef.current) {
@@ -231,7 +249,7 @@ export function PhoneCameraNode() {
   const startCamera = React.useCallback(async (nextFacing: "environment" | "user") => {
     setFatalError(null);
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setFatalError("Votre navigateur ne permet pas d'accéder à la caméra.");
+      setFatalError(tx("yourBrowserCannotUseTheCamera"));
       return;
     }
     if (streamRef.current) {
@@ -307,10 +325,10 @@ export function PhoneCameraNode() {
       setRunning(true);
     } catch {
       setFatalError(
-        "Autorisez l'accès à la caméra dans votre navigateur pour démarrer la surveillance IA."
+        tx("allowCameraAccessInYourBrowser")
       );
     }
-  }, []);
+  }, [tx]);
 
   // Load local aspect-preserving fallback tracker on GPU/WebGL
   React.useEffect(() => {
@@ -428,14 +446,14 @@ export function PhoneCameraNode() {
       } catch (err) {
         if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
           stopAll();
-          setFatalError("Cette caméra a été mise en pause ou supprimée par le gérant.");
+          setFatalError(tx("theManagerPausedOrDeletedThis"));
         }
       } finally {
         hdInFlightRef.current = false;
         setHdScanning(false);
       }
     },
-    [config, edgeToken, stopAll]
+    [config, edgeToken, stopAll, tx]
   );
 
   // Dual-Brain Loop: Gemini HD Vision every 6s + aspect-true local tracker every 600ms
@@ -514,7 +532,7 @@ export function PhoneCameraNode() {
         payloads.push({
           event_type: "counter_eye",
           zone_id: "z_pickup",
-          zone_name: "Retrait Comptoir",
+          zone_name: tx("counterPickUp"),
           counter_stage: "pickup",
           queue_length: c.counterQueue,
           avg_wait_seconds: c.avgWaitSec,
@@ -528,7 +546,7 @@ export function PhoneCameraNode() {
         payloads.push({
           event_type: "smart_till_check",
           zone_id: "z_till",
-          zone_name: "Zone Caisse",
+          zone_name: tx("tillArea"),
           observed_till_interactions: tillDelta,
           window_minutes: 5,
           confidence: c.confidence,
@@ -556,7 +574,7 @@ export function PhoneCameraNode() {
         .catch((err) => {
           if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
             stopAll();
-            setFatalError("Cette caméra a été mise en pause ou supprimée par le gérant.");
+            setFatalError(tx("theManagerPausedOrDeletedThis"));
           }
         })
         .finally(() => {
@@ -754,7 +772,7 @@ export function PhoneCameraNode() {
       window.clearInterval(hbTimer);
       window.clearInterval(webrtcTimer);
     };
-  }, [running, config, edgeToken, stopAll, runHdVisionScan]);
+  }, [running, config, edgeToken, stopAll, runHdVisionScan, tx]);
 
   return (
     <div className="min-h-screen bg-[#120B08] text-[#F7F1E7] flex flex-col">
@@ -765,10 +783,10 @@ export function PhoneCameraNode() {
           </span>
           <div>
             <p className="font-editorial text-base font-semibold leading-tight">
-              {config?.name ?? "Caméra IA CAFFÉA"}
+              {config?.name ?? tx("caffeaAiCamera")}
             </p>
             <p className="text-[11px] text-white/65">
-              {config?.location_label ?? "Surveillance IA HD · Loi 09-08"}
+              {config?.location_label ?? tx("hdAiTrackingLaw0908")}
             </p>
           </div>
         </div>
@@ -781,11 +799,11 @@ export function PhoneCameraNode() {
           {running ? (
             <Badge variant="sage" className="inline-flex items-center gap-1.5">
               <Radio className="h-3 w-3 animate-pulse" aria-hidden="true" />
-              <span>{hdEngineMode === "hd_ai" ? "IA VISION HD" : "EN LIGNE"}</span>
+              <span>{hdEngineMode === "hd_ai" ? tx("aiVisionHd") : tx("online")}</span>
             </Badge>
           ) : null}
           {webrtcState === "streaming" ? (
-            <Badge variant="brass">Live gérant HD</Badge>
+            <Badge variant="brass">{tx("managerLiveHd")}</Badge>
           ) : null}
         </div>
       </header>
@@ -793,7 +811,7 @@ export function PhoneCameraNode() {
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-3.5 p-4">
         {loadingConfig ? (
           <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center text-sm text-white/70">
-            Connexion sécurisée à votre espace CAFFÉA...
+            {tx("secureConnectionToYourCaffeaSpace")}
           </div>
         ) : fatalError ? (
           <div className="space-y-3 rounded-2xl border border-red-400/35 bg-red-500/10 p-6 text-center">
@@ -842,11 +860,10 @@ export function PhoneCameraNode() {
                     </div>
                     <div className="space-y-1">
                       <h1 className="font-editorial text-xl sm:text-2xl font-semibold">
-                        Prêt à filmer votre café en HD
+                        {tx("readyToFilmYourCafeIn")}
                       </h1>
                       <p className="max-w-xs text-xs text-white/75">
-                        Posez ce téléphone face à la salle ou au comptoir (horizontal recommandé),
-                        puis appuyez sur Démarrer. Aucune vidéo n&apos;est enregistrée (Loi 09-08).
+                        {tx("placeThisPhoneFacingTheRoom")}
                       </p>
                     </div>
                   </div>
@@ -858,12 +875,12 @@ export function PhoneCameraNode() {
                       style={{ height: "9%" }}
                     >
                       <span className="font-mono text-[9px] sm:text-[10px] tracking-wide text-[#E5C17B]">
-                        ZONE RUE MASQUÉE (LOI 09-08) · 0 VIDÉO STOCKÉE
+                        {tx("streetAreaHiddenLaw0908")}
                       </span>
                       {hdScanning ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#C2984A]/25 px-2 py-0.5 text-[9px] font-semibold text-[#E5C17B]">
                           <ScanEye className="h-2.5 w-2.5 animate-pulse" aria-hidden="true" />
-                          Scan HD...
+                          {tx("hdScan")}
                         </span>
                       ) : null}
                     </div>
@@ -888,7 +905,7 @@ export function PhoneCameraNode() {
                               b.y < 140 ? "top-1" : "-top-5"
                             }`}
                           >
-                            {b.zoneLabel} {Math.round(b.score * 100)}%
+                            {tx(ENTITY_LABELS[b.kind])} {Math.round(b.score * 100)}%
                           </span>
                         </div>
                       ))}
@@ -899,14 +916,14 @@ export function PhoneCameraNode() {
                         <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                         <span>
                           {modelState === "loading" && hdEngineMode !== "hd_ai"
-                            ? "Démarrage IA Vision HD..."
-                            : `Clients : ${stats.occupancy} (+${stats.entries}/-${stats.exits}) · Personnel : ${stats.staffNow} · Boissons : ${stats.drinksNow} · Stock : ${stats.stockNow}`}
+                            ? tx("startingAiVisionHd")
+                            : tx("customersStaffDrinksStock", { v0: stats.occupancy, v1: stats.entries, v2: stats.exits, v3: stats.staffNow, v4: stats.drinksNow, v5: stats.stockNow })}
                         </span>
                       </span>
                       <span className="rounded-full bg-black/80 px-2.5 py-1 text-[10px] text-white/85 backdrop-blur-md">
                         {stats.lastSync
                           ? `Sync ${stats.lastSync}${hdLatencyMs ? ` · ${hdLatencyMs}ms` : ""}`
-                          : "Sync auto temps réel"}
+                          : tx("liveAutoSync")}
                       </span>
                     </div>
                   </>
@@ -919,11 +936,11 @@ export function PhoneCameraNode() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#E5C17B]">
                     <ScanEye className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Diagnostic IA Vision HD en direct</span>
+                    <span>{tx("liveAiVisionHdCheck")}</span>
                   </span>
                   {stats.tablesWait > 0 ? (
                     <Badge variant="terracotta">
-                      {stats.tablesWait} table{stats.tablesWait > 1 ? "s" : ""} sans boisson
+                      {stats.tablesWait} {tx("table5")}{stats.tablesWait > 1 ? "s" : ""} {tx("noDrink")}
                     </Badge>
                   ) : null}
                 </div>
@@ -951,7 +968,7 @@ export function PhoneCameraNode() {
                 className="w-full py-4 text-base font-semibold shadow-lg btn-sheen"
               >
                 <Camera className="h-5 w-5" aria-hidden="true" />
-                <span>Démarrer la caméra IA HD</span>
+                <span>{tx("startTheAiCameraInHd")}</span>
               </Button>
             ) : (
               <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -962,7 +979,7 @@ export function PhoneCameraNode() {
                   onClick={() => void runHdVisionScan(true)}
                 >
                   <ScanEye className="h-4 w-4" aria-hidden="true" />
-                  <span>{hdScanning ? "Analyse HD..." : "Analyser HD maintenant"}</span>
+                  <span>{hdScanning ? tx("hdAnalysis") : tx("analyseInHdNow")}</span>
                 </Button>
                 {zoomCaps ? (
                   <div className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2 py-1">
@@ -995,11 +1012,11 @@ export function PhoneCameraNode() {
                   }}
                 >
                   <SwitchCamera className="h-4 w-4" aria-hidden="true" />
-                  <span>Avant / Arrière</span>
+                  <span>{tx("frontBack")}</span>
                 </Button>
                 <Button size="sm" variant="destructive" onClick={stopAll}>
                   <VideoOff className="h-4 w-4" aria-hidden="true" />
-                  <span>Arrêter</span>
+                  <span>{tx("stop")}</span>
                 </Button>
               </div>
             )}
@@ -1007,11 +1024,11 @@ export function PhoneCameraNode() {
             <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-white/60">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                <span>Zéro reconnaissance faciale</span>
+                <span>{tx("noFaceRecognition")}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 text-[#E5C17B]" aria-hidden="true" />
-                <span>Full HD 1080p · Wi-Fi, 4G ou 5G</span>
+                <span>{tx("fullHd1080pWiFi4g")}</span>
               </span>
             </div>
           </>

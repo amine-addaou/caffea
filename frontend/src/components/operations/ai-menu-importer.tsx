@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import {
   CheckCircle2,
@@ -25,13 +26,13 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  ApiClientError,
   aiImportMenuDocument,
   applyAiMenuImport,
   type AiMenuCategoryDraft,
   type AiMenuImportExtractData,
   type AiMenuProductDraft,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 
 interface AiMenuImporterCardProps {
   currency: string;
@@ -45,9 +46,9 @@ const ACCEPTED_MENU_TYPES =
 // What the document did not say. The owner fills it in; the AI never guesses it.
 function reviewLabels(item: AiMenuProductDraft): string[] {
   return [
-    Number(item.price) > 0 ? "" : "prix",
-    item.ingredients.length > 0 ? "" : "composition",
-    item.allergens.length > 0 ? "" : "allergènes",
+    Number(item.price) > 0 ? "" : "price2",
+    item.ingredients.length > 0 ? "" : "ingredients",
+    item.allergens.length > 0 ? "" : "allergens",
   ].filter(Boolean);
 }
 
@@ -56,6 +57,7 @@ export function AiMenuImporterCard({
   onSuccess,
   onError,
 }: AiMenuImporterCardProps) {
+  const tx = useTranslations("ui");
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [showTextBox, setShowTextBox] = React.useState(false);
   const [rawText, setRawText] = React.useState("");
@@ -72,7 +74,7 @@ export function AiMenuImporterCard({
   const handleAnalyze = async (autoApply: boolean) => {
     if (!selectedFile && !rawText.trim()) {
       onError(
-        "Sélectionnez un fichier menu (PDF, photo, Word, Excel, CSV, texte) ou collez votre carte."
+        tx("chooseAMenuFilePdfPhoto")
       );
       return;
     }
@@ -89,9 +91,9 @@ export function AiMenuImporterCard({
         setRawText("");
         setExtractResult(null);
         onSuccess(
-          `Carte générée automatiquement par l'IA (${res.source_format}) : ${res.categories_created} catégorie(s) créée(s), ${res.products_created} produit(s) ajouté(s), ${res.products_updated} mis à jour, ${res.ai_enriched_count} enrichi(s) par l'IA` +
+          tx("menuCreatedByAiCategoriesCreated", { v0: res.source_format, v1: res.categories_created, v2: res.products_created, v3: res.products_updated, v4: res.ai_enriched_count }) +
             (res.stock_links_created > 0
-              ? ` et ${res.stock_links_created} article(s) de stock relié(s) !`
+              ? ` ${tx("andStockItemsLinked", { v0: res.stock_links_created })}`
               : " !")
         );
       } else {
@@ -101,9 +103,7 @@ export function AiMenuImporterCard({
       }
     } catch (e) {
       onError(
-        e instanceof ApiClientError
-          ? e.detail
-          : "Impossible d'analyser ce fichier menu. Vérifiez le format et réessayez."
+        apiErrorText(e, tx, tx("thisMenuFileCouldNotBe"))
       );
     } finally {
       setAnalyzing(false);
@@ -112,7 +112,7 @@ export function AiMenuImporterCard({
 
   const handleConfirmApply = async () => {
     if (draftProducts.length === 0) {
-      onError("Ajoutez ou conservez au moins un produit avant de générer la carte.");
+      onError(tx("addOrKeepAtLeastOne"));
       return;
     }
     setApplying(true);
@@ -132,7 +132,7 @@ export function AiMenuImporterCard({
       onSuccess(res.summary_fr);
     } catch (e) {
       onError(
-        e instanceof ApiClientError ? e.detail : "Échec de l'enregistrement du menu généré."
+        apiErrorText(e, tx, tx("theGeneratedMenuCouldNotBe"))
       );
     } finally {
       setApplying(false);
@@ -148,11 +148,11 @@ export function AiMenuImporterCard({
   };
 
   const addBlankDraftProduct = () => {
-    const defaultCat = draftCategories[0]?.name ?? "Cafés & Boissons Chaudes";
+    const defaultCat = draftCategories[0]?.name ?? tx("coffeeHotDrinks");
     setDraftProducts((prev) => [
       ...prev,
       {
-        name: "Nouveau produit",
+        name: tx("newProduct"),
         category_name: defaultCat,
         price: 0,
         currency,
@@ -174,13 +174,10 @@ export function AiMenuImporterCard({
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Wand2 className="h-4 w-4 text-brass" aria-hidden="true" />
-                <span>Import Menu Magique par IA (Tous Formats)</span>
+                <span>{tx("magicAiMenuImportAllFormats")}</span>
               </CardTitle>
               <CardDescription>
-                Importez votre carte existante (PDF, photo JPG/PNG/WebP, Word .docx, Excel .xlsx,
-                CSV ou texte) : l&apos;IA détecte et confirme automatiquement vos catégories, place
-                chaque produit au bon endroit, signale les prix, compositions et allergènes à vérifier
-                et relie votre carte au Stock &amp; QR Menu.
+                {tx("importYourExistingMenuPdfJpg")}
               </CardDescription>
             </div>
             <div className="flex flex-wrap gap-1">
@@ -190,7 +187,7 @@ export function AiMenuImporterCard({
               </Badge>
               <Badge variant="sage">
                 <ImageIcon className="mr-1 h-3 w-3" />
-                Photos
+                {tx("photos")}
               </Badge>
               <Badge variant="outline">
                 <FileSpreadsheet className="mr-1 h-3 w-3" />
@@ -209,17 +206,16 @@ export function AiMenuImporterCard({
                     {selectedFile.name}
                   </span>
                   <span className="text-[11px] text-muted-foreground">
-                    {(selectedFile.size / 1024).toFixed(0)} Ko · Cliquez pour changer de fichier
+                    {(selectedFile.size / 1024).toFixed(0)} {tx("kbClickToChangeFile")}
                   </span>
                 </>
               ) : (
                 <>
                   <span className="text-sm font-semibold text-foreground">
-                    Déposer ou choisir votre menu (jusqu&apos;à 10 Mo)
+                    {tx("dropOrChooseYourMenuUp")}
                   </span>
                   <span className="text-[11px] text-muted-foreground">
-                    PDF · Photos smartphone (JPG, PNG, WebP, HEIC) · Word (.docx) · Excel (.xlsx) ·
-                    CSV · TXT
+                    {tx("pdfPhonePhotosJpgPngWebp")}
                   </span>
                 </>
               )}
@@ -242,7 +238,7 @@ export function AiMenuImporterCard({
                     checked={overwriteExisting}
                     onChange={(e) => setOverwriteExisting(e.target.checked)}
                   />
-                  <span>Mettre à jour les produits déjà existants (prix &amp; infos)</span>
+                  <span>{tx("updateProductsThatAlreadyExistPrice")}</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -250,7 +246,7 @@ export function AiMenuImporterCard({
                     checked={autoLinkStock}
                     onChange={(e) => setAutoLinkStock(e.target.checked)}
                   />
-                  <span>Relier automatiquement au module Stock &amp; Caméras IA</span>
+                  <span>{tx("linkAutomaticallyToStockAiCameras")}</span>
                 </label>
                 <button
                   type="button"
@@ -258,8 +254,8 @@ export function AiMenuImporterCard({
                   className="text-left text-[11px] font-medium text-primary underline-offset-2 hover:underline cursor-pointer"
                 >
                   {showTextBox
-                    ? "Masquer la zone de texte collé"
-                    : "+ Ou coller directement un menu texte / WhatsApp"}
+                    ? tx("hideTheTextBox")
+                    : tx("orPasteATextWhatsappMenu")}
                 </button>
               </div>
 
@@ -277,7 +273,7 @@ export function AiMenuImporterCard({
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  <span>{analyzing ? "Analyse IA..." : "Analyser & Prévisualiser"}</span>
+                  <span>{analyzing ? tx("aiAnalysis") : tx("analysePreview")}</span>
                 </Button>
                 <Button
                   type="button"
@@ -288,7 +284,7 @@ export function AiMenuImporterCard({
                   onClick={() => void handleAnalyze(true)}
                 >
                   <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Générer 1-clic (Auto)</span>
+                  <span>{tx("createIn1ClickAuto")}</span>
                 </Button>
               </div>
             </div>
@@ -321,13 +317,13 @@ export function AiMenuImporterCard({
                 <div className="flex flex-wrap items-center gap-2">
                   <Sparkles className="h-4 w-4 text-brass-soft" aria-hidden="true" />
                   <h3 className="font-editorial text-xl font-semibold">
-                    Vérification du Menu Structuré par l&apos;IA
+                    {tx("checkTheMenuPreparedByAi")}
                   </h3>
                   <Badge variant="brass">{extractResult.source_format}</Badge>
-                  <Badge variant="sage">{draftProducts.length} produits</Badge>
+                  <Badge variant="sage">{draftProducts.length} {tx("products")}</Badge>
                   {extractResult.ai_enriched_count > 0 ? (
                     <Badge variant="outline" className="border-brass-soft/50 text-cream">
-                      ✨ {extractResult.ai_enriched_count} complété(s) par IA
+                      ✨ {extractResult.ai_enriched_count} {tx("completedByAi")}
                     </Badge>
                   ) : null}
                 </div>
@@ -347,7 +343,7 @@ export function AiMenuImporterCard({
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
               {/* Detected Categories Strip */}
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/30 p-3 text-xs">
-                <span className="font-semibold text-foreground mr-1">Catégories confirmées :</span>
+                <span className="font-semibold text-foreground mr-1">{tx("confirmedCategories")}</span>
                 {Array.from(new Set(draftProducts.map((p) => p.category_name))).map((cat) => (
                   <Badge key={cat} variant="brass">
                     {cat}
@@ -369,14 +365,14 @@ export function AiMenuImporterCard({
                         </span>
                         {item.ai_enriched_fields.length > 0 ? (
                           <Badge variant="sage">
-                            ✨ Complété par IA : {item.ai_enriched_fields.join(", ")}
+                            {tx("completedByAi2")} {item.ai_enriched_fields.join(", ")}
                           </Badge>
                         ) : (
-                          <Badge variant="outline">Extrait du document</Badge>
+                          <Badge variant="outline">{tx("readFromTheDocument")}</Badge>
                         )}
-                        {reviewLabels(item).map((label) => (
+                        {reviewLabels(item).map((key) => tx(key)).map((label) => (
                           <Badge key={label} variant="brass">
-                            À vérifier : {label}
+                            {tx("toCheck")} {label}
                           </Badge>
                         ))}
                       </div>
@@ -387,21 +383,21 @@ export function AiMenuImporterCard({
                         onClick={() => removeDraftProduct(idx)}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
-                        <span className="text-terracotta">Retirer</span>
+                        <span className="text-terracotta">{tx("remove")}</span>
                       </Button>
                     </div>
 
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                       <div className="sm:col-span-4">
                         <Input
-                          label="Produit"
+                          label={tx("product")}
                           value={item.name}
                           onChange={(e) => updateDraftProduct(idx, { name: e.target.value })}
                         />
                       </div>
                       <div className="sm:col-span-4">
                         <Input
-                          label="Catégorie"
+                          label={tx("category")}
                           value={item.category_name}
                           onChange={(e) =>
                             updateDraftProduct(idx, { category_name: e.target.value })
@@ -410,7 +406,7 @@ export function AiMenuImporterCard({
                       </div>
                       <div className="sm:col-span-2">
                         <Input
-                          label={`Prix (${currency})`}
+                          label={tx("price3", { v0: currency })}
                           type="number"
                           step="0.50"
                           value={String(item.price)}
@@ -419,7 +415,7 @@ export function AiMenuImporterCard({
                       </div>
                       <div className="sm:col-span-2">
                         <Input
-                          label="Allergènes"
+                          label={tx("allergens2")}
                           value={item.allergens.join(", ")}
                           onChange={(e) =>
                             updateDraftProduct(idx, {
@@ -435,12 +431,12 @@ export function AiMenuImporterCard({
 
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <Input
-                        label="Description client"
+                        label={tx("customerDescription")}
                         value={item.description ?? ""}
                         onChange={(e) => updateDraftProduct(idx, { description: e.target.value })}
                       />
                       <Input
-                        label="Composition / Ingrédients (virgule)"
+                        label={tx("ingredientsComma")}
                         value={item.ingredients.join(", ")}
                         onChange={(e) =>
                           updateDraftProduct(idx, {
@@ -458,14 +454,13 @@ export function AiMenuImporterCard({
 
               <Button type="button" size="sm" variant="secondary" onClick={addBlankDraftProduct}>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Ajouter une ligne produit</span>
+                <span>{tx("addAProductLine")}</span>
               </Button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/30 px-6 py-4">
               <p className="text-xs text-muted-foreground">
-                Les produits avec un prix seront visibles dans le Menu QR client. Ceux sans prix restent
-                masqués jusqu&apos;à ce que vous en indiquiez un.
+                {tx("productsWithAPriceWillBe")}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -474,7 +469,7 @@ export function AiMenuImporterCard({
                   onClick={() => setExtractResult(null)}
                   disabled={applying}
                 >
-                  Annuler
+                  {tx("cancel")}
                 </Button>
                 <Button
                   type="button"
@@ -489,8 +484,8 @@ export function AiMenuImporterCard({
                   )}
                   <span>
                     {applying
-                      ? "Génération en cours..."
-                      : `Confirmer & Générer (${draftProducts.length} produits)`}
+                      ? tx("creating")
+                      : tx("confirmCreateProducts", { v0: draftProducts.length })}
                   </span>
                 </Button>
               </div>

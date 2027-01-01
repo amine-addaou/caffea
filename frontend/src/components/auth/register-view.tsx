@@ -31,6 +31,7 @@ import {
   verifyEmailToken,
   type RegisterResponse,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 import type { AppLocale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +74,7 @@ function getInitials(name: string): string {
 }
 
 export function RegisterView() {
+  const tx = useTranslations("ui");
   const t = useTranslations("auth.register");
   const tAuth = useTranslations("auth");
   const tBrand = useTranslations("brand");
@@ -203,13 +205,13 @@ export function RegisterView() {
               ? "A verified account already uses this email address. Please sign in instead."
               : locale === "ar" || locale === "ary"
                 ? "هذا البريد الإلكتروني مسجّل ومؤكّد بالفعل. يمكنك تسجيل الدخول مباشرة."
-                : "Un compte vérifié existe déjà avec cette adresse e-mail. Connectez-vous directement."
+                : tx("aVerifiedAccountAlreadyExistsWith")
           );
         } else {
           setError(err.detail);
         }
       } else {
-        setError("Unable to reach the authentication service.");
+        setError(tx("unableToReachTheAuthenticationService"));
       }
     } finally {
       setLoading(false);
@@ -225,7 +227,7 @@ export function RegisterView() {
       await verifyEmailToken(verificationToken.trim());
       setVerified(true);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Verification failed.");
+      setError(apiErrorText(err, tx, tx("verificationFailed")));
     } finally {
       setLoading(false);
     }
@@ -243,7 +245,7 @@ export function RegisterView() {
         setVerificationToken(res.dev_verification_token);
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to resend verification code.");
+      setError(apiErrorText(err, tx, tx("unableToResendVerificationCode")));
     }
   };
 
@@ -536,7 +538,7 @@ export function RegisterView() {
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-label={showPassword ? tx("hidePassword") : tx("showPassword")}
                         className="absolute end-3 top-[34px] text-muted-foreground hover:text-primary cursor-pointer transition-colors"
                       >
                         {showPassword ? (
@@ -631,7 +633,7 @@ export function RegisterView() {
                       <button
                         type="button"
                         onClick={() => setShowConfirmPassword((v) => !v)}
-                        aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                        aria-label={showConfirmPassword ? tx("hidePassword") : tx("showPassword")}
                         className="absolute end-3 top-[34px] text-muted-foreground hover:text-primary cursor-pointer transition-colors"
                       >
                         {showConfirmPassword ? (

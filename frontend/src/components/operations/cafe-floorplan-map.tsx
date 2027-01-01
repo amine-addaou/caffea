@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -47,7 +48,7 @@ const DEFAULT_STATUS_STYLE = {
   bg: "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-900 dark:text-emerald-200",
   border: "border-emerald-500/55",
   dot: "bg-emerald-500",
-  label: "Libre",
+  label: "free",
 };
 
 const STATUS_STYLE: Record<
@@ -64,25 +65,25 @@ const STATUS_STYLE: Record<
     bg: "bg-amber-500/20 hover:bg-amber-500/30 text-amber-950 dark:text-amber-100",
     border: "border-amber-500/65",
     dot: "bg-amber-500",
-    label: "Occupée",
+    label: "occupied",
   },
   reserved: {
     bg: "bg-sky-500/18 hover:bg-sky-500/28 text-sky-950 dark:text-sky-100",
     border: "border-sky-500/60",
     dot: "bg-sky-500",
-    label: "Réservée",
+    label: "reserved",
   },
   needs_cleaning: {
     bg: "bg-orange-500/20 hover:bg-orange-500/30 text-orange-950 dark:text-orange-100",
     border: "border-orange-500/65",
     dot: "bg-orange-500",
-    label: "À débarrasser",
+    label: "toClear",
   },
   out_of_service: {
     bg: "bg-muted/70 text-muted-foreground",
     border: "border-border",
     dot: "bg-muted-foreground",
-    label: "Hors service",
+    label: "outOfService",
   },
 };
 
@@ -96,6 +97,7 @@ export function CafeFloorplanMap({
   onOpenQr,
   onAlertDelay,
 }: CafeFloorplanMapProps) {
+  const tx = useTranslations("ui");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const placedTables = useMemo(() => {
@@ -155,24 +157,24 @@ export function CafeFloorplanMap({
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Libres : {counts.available}
+            {tx("free2")} {counts.available}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-800 dark:text-amber-300">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
-            Occupées : {counts.occupied}
+            {tx("occupied2")} {counts.occupied}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 font-medium text-sky-800 dark:text-sky-300">
             <span className="h-2 w-2 rounded-full bg-sky-500" />
-            Réservées : {counts.reserved}
+            {tx("reserved2")} {counts.reserved}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/35 bg-orange-500/10 px-2.5 py-1 font-medium text-orange-800 dark:text-orange-300">
             <span className="h-2 w-2 rounded-full bg-orange-500" />
-            À débarrasser : {counts.cleanup}
+            {tx("toClear2")} {counts.cleanup}
           </span>
           {counts.delayed > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/50 bg-red-500/15 px-2.5 py-1 font-semibold text-red-700 dark:text-red-300 animate-pulse">
               <AlertTriangle className="h-3 w-3" />
-              Retard : {counts.delayed}
+              {tx("late")} {counts.delayed}
             </span>
           )}
         </div>
@@ -195,7 +197,7 @@ export function CafeFloorplanMap({
       >
         {/* Subtle Architectural Entrance Marker */}
         <div className="pointer-events-none absolute bottom-2 left-4 inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/85 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground backdrop-blur">
-          Entrée Café
+          {tx("cafeEntrance")}
         </div>
 
         {/* Counter / Bar / POS Zone */}
@@ -205,21 +207,21 @@ export function CafeFloorplanMap({
         >
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-foreground">
             <Coffee className="h-3.5 w-3.5 text-brass" />
-            <span>Comptoir & Caisse POS</span>
+            <span>{tx("counterPos")}</span>
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-muted-foreground">
             {counterOrdersCount > 0 && (
               <span className="rounded-full bg-brass/20 px-2 py-0.5 font-semibold text-foreground">
-                {counterOrdersCount} cmd en cours
+                {counterOrdersCount} {tx("ordersInProgress")}
               </span>
             )}
             {drinksOnCounterCount > 0 && (
               <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                {drinksOnCounterCount} boissons prêtes
+                {drinksOnCounterCount} {tx("drinksReady")}
               </span>
             )}
             {counterOrdersCount === 0 && drinksOnCounterCount === 0 && (
-              <span>Bar espresso · Sortie commandes</span>
+              <span>{tx("espressoBarOrderPickUp")}</span>
             )}
           </div>
         </div>
@@ -228,11 +230,10 @@ export function CafeFloorplanMap({
         {placedTables.length === 0 ? (
           <div className="flex h-[340px] flex-col items-center justify-center px-6 text-center text-sm text-muted-foreground">
             <p className="font-medium text-foreground">
-              Aucune table positionnée sur le plan 2D.
+              {tx("noTablePlacedOnThe2d")}
             </p>
             <p className="mt-1 text-xs">
-              Utilisez « Générer le plan du café par IA » ci-dessus ou ajoutez vos tables pour les
-              voir apparaître automatiquement.
+              {tx("useGenerateTheCafePlanWith")}
             </p>
           </div>
         ) : (
@@ -290,19 +291,19 @@ export function CafeFloorplanMap({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-foreground">
-                Table {selected.tableNumber}
+                {tx("table")} {selected.tableNumber}
               </span>
               <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                {selected.zone} · {selected.capacity} places
+                {selected.zone} · {selected.capacity} {tx("seats")}
               </span>
               <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold">
-                {(STATUS_STYLE[selected.status] ?? DEFAULT_STATUS_STYLE).label}
+                {tx((STATUS_STYLE[selected.status] ?? DEFAULT_STATUS_STYLE).label)}
               </span>
               {selected.activeOrderNumber && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                   <Clock className="h-3 w-3" />
                   {selected.activeOrderNumber}
-                  {selected.waitMinutes != null ? ` · ${selected.waitMinutes} min` : ""}
+                  {selected.waitMinutes != null ? ` ${tx("min3", { v0: selected.waitMinutes })}` : ""}
                 </span>
               )}
             </div>
@@ -310,12 +311,12 @@ export function CafeFloorplanMap({
               {selected.assignedServerName && (
                 <span className="inline-flex items-center gap-1">
                   <UserCheck className="h-3 w-3 text-brass" />
-                  Serveur : <strong className="text-foreground">{selected.assignedServerName}</strong>
+                  {tx("waiter2")} <strong className="text-foreground">{selected.assignedServerName}</strong>
                 </span>
               )}
               {selected.nextReservationName && (
                 <span>
-                  Réservation :{" "}
+                  {tx("booking")}{" "}
                   <strong className="text-foreground">{selected.nextReservationName}</strong>
                   {selected.nextReservationAt
                     ? ` (${new Date(selected.nextReservationAt).toLocaleTimeString([], {
@@ -337,7 +338,7 @@ export function CafeFloorplanMap({
                   variant={selected.status === "available" ? "primary" : "secondary"}
                   onClick={() => onStatusChange(selected.id, "available")}
                 >
-                  Libre
+                  {tx("free")}
                 </Button>
                 <Button
                   type="button"
@@ -345,7 +346,7 @@ export function CafeFloorplanMap({
                   variant={selected.status === "occupied" ? "primary" : "secondary"}
                   onClick={() => onStatusChange(selected.id, "occupied")}
                 >
-                  Occupée
+                  {tx("occupied")}
                 </Button>
                 <Button
                   type="button"
@@ -353,7 +354,7 @@ export function CafeFloorplanMap({
                   variant={selected.status === "needs_cleaning" ? "primary" : "secondary"}
                   onClick={() => onStatusChange(selected.id, "needs_cleaning")}
                 >
-                  À débarrasser
+                  {tx("toClear")}
                 </Button>
               </>
             )}
@@ -365,7 +366,7 @@ export function CafeFloorplanMap({
                 onClick={() => onOpenQr(selected)}
               >
                 <QrCode className="mr-1 h-3.5 w-3.5" />
-                QR Table
+                {tx("tableQr")}
               </Button>
             )}
             {selected.deliveryDelayed && onAlertDelay && (
@@ -376,7 +377,7 @@ export function CafeFloorplanMap({
                 onClick={() => onAlertDelay(selected)}
               >
                 <AlertTriangle className="mr-1 h-3.5 w-3.5" />
-                Alerter retard
+                {tx("alertLate")}
               </Button>
             )}
           </div>

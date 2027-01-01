@@ -38,7 +38,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { InvoiceReceiptDraft } from "@/components/inventory/invoice-receipt-draft";
 import {
-  ApiClientError,
   confirmPurchaseOrderManually,
   createInventoryItem,
   createPurchaseOrder,
@@ -78,11 +77,13 @@ import {
   type SupplierInvoiceData,
   type VisionLiveOperationsData,
 } from "@/lib/api";
+import { serverText, apiErrorText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 type TabKey = "stock" | "movements" | "suppliers" | "procurement";
 
 export function InventoryWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("inventory");
   const tBrand = useTranslations("brand");
 
@@ -249,9 +250,7 @@ export function InventoryWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Sign in to your café workspace to manage inventory and procurement."
+          apiErrorText(err, tx, tx("signInToYourCafeWorkspace"))
         );
       } finally {
         if (active) setLoading(false);
@@ -263,7 +262,7 @@ export function InventoryWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   React.useEffect(() => {
     if (!selectedSupplierId) return;
@@ -313,10 +312,10 @@ export function InventoryWorkspace() {
       setInvStorageLocation("");
       setInvLinkedProductId("");
       setInvExpiry("");
-      setBanner("Inventory item created with initial stock ledger entry.");
+      setBanner(tx("inventoryItemCreatedWithInitialStock"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to create inventory item.");
+      setError(apiErrorText(err, tx, tx("failedToCreateInventoryItem")));
     }
   };
 
@@ -334,12 +333,12 @@ export function InventoryWorkspace() {
       setMovReason("");
       setBanner(
         mv.unusual_change_flag
-          ? "Stock movement logged (flagged as unusual stock change for review)."
-          : "Stock movement recorded in append-only ledger."
+          ? tx("stockMovementLoggedFlaggedAsUnusual")
+          : tx("stockMovementRecordedInAppendOnly")
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to log stock movement.");
+      setError(apiErrorText(err, tx, tx("failedToLogStockMovement")));
     }
   };
 
@@ -354,10 +353,10 @@ export function InventoryWorkspace() {
         quantity: trQty,
         reason: trReason.trim(),
       });
-      setBanner("Atomic inter-branch stock transfer completed.");
+      setBanner(tx("atomicInterBranchStockTransferCompleted"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Branch transfer failed.");
+      setError(apiErrorText(err, tx, tx("branchTransferFailed")));
     }
   };
 
@@ -377,10 +376,10 @@ export function InventoryWorkspace() {
       setSupName("");
       setSupEmail("");
       setSelectedSupplierId(sup.id);
-      setBanner(`Supplier ${sup.company_name} added.`);
+      setBanner(tx("supplierAdded", { v0: sup.company_name }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to add supplier.");
+      setError(apiErrorText(err, tx, tx("failedToAddSupplier")));
     }
   };
 
@@ -396,11 +395,11 @@ export function InventoryWorkspace() {
       setInviteEmail("");
       setInviteTokenPreview(res.dev_invitation_token);
       setBanner(
-        `Restricted Supplier Portal invitation created for ${res.contact_email}.`
+        tx("restrictedSupplierPortalInvitationCreatedFor", { v0: res.contact_email })
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to invite supplier.");
+      setError(apiErrorText(err, tx, tx("failedToInviteSupplier")));
     }
   };
 
@@ -418,10 +417,10 @@ export function InventoryWorkspace() {
       });
       setCatSku("");
       setCatName("");
-      setBanner("Supplier catalogue item added.");
+      setBanner(tx("supplierCatalogueItemAdded"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to add catalogue item.");
+      setError(apiErrorText(err, tx, tx("failedToAddCatalogueItem")));
     }
   };
 
@@ -446,10 +445,10 @@ export function InventoryWorkspace() {
         ],
       });
       setPoItemName("");
-      setBanner(`Purchase order ${po.po_number} submitted for owner approval.`);
+      setBanner(tx("purchaseOrderSubmittedForOwnerApproval", { v0: po.po_number }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to draft purchase order.");
+      setError(apiErrorText(err, tx, tx("failedToDraftPurchaseOrder")));
     }
   };
 
@@ -457,10 +456,10 @@ export function InventoryWorkspace() {
     setError(null);
     try {
       const res = await decidePurchaseOrder(poId, { decision });
-      setBanner(`Purchase order ${res.po_number} updated to ${res.status}.`);
+      setBanner(tx("purchaseOrderUpdatedTo", { v0: res.po_number, v1: res.status }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to decide purchase order.");
+      setError(apiErrorText(err, tx, tx("unableToDecidePurchaseOrder")));
     }
   };
 
@@ -468,10 +467,10 @@ export function InventoryWorkspace() {
     setError(null);
     try {
       const res = await confirmPurchaseOrderManually(poId);
-      setBanner(`Purchase order ${res.po_number} marked confirmed.`);
+      setBanner(tx("purchaseOrderMarkedConfirmed", { v0: res.po_number }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to confirm purchase order.");
+      setError(apiErrorText(err, tx, tx("unableToConfirmPurchaseOrder")));
     }
   };
 
@@ -490,11 +489,11 @@ export function InventoryWorkspace() {
         items: pendingLines,
       });
       setBanner(
-        `Goods received for ${res.po_number}; linked branch inventory automatically updated.`
+        tx("goodsReceivedForLinkedBranchInventory", { v0: res.po_number })
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Goods receipt failed.");
+      setError(apiErrorText(err, tx, tx("goodsReceiptFailed")));
     }
   };
 
@@ -502,10 +501,10 @@ export function InventoryWorkspace() {
     setError(null);
     try {
       await updateSupplierInvoiceStatus(invoiceId, { status: nextStatus });
-      setBanner(`Invoice marked ${nextStatus}.`);
+      setBanner(tx("invoiceMarked", { v0: nextStatus }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to update invoice status.");
+      setError(apiErrorText(err, tx, tx("unableToUpdateInvoiceStatus")));
     }
   };
 
@@ -683,7 +682,7 @@ export function InventoryWorkspace() {
                           </Badge>
                         </div>
                         <p className="text-foreground">
-                          {visionOps.ai_calibration.recommendation_fr}
+                          {serverText(tx, visionOps.ai_calibration.recommendation_fr)}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -702,15 +701,13 @@ export function InventoryWorkspace() {
                             void reconcileVisionAiCalibration()
                               .then((res) => {
                                 setBanner(
-                                  `IA Caméra réajustée avec votre stock & POS (facteur x${res.calibration_factor}, précision ${res.camera_vs_pos_accuracy_pct} %).`
+                                  tx("aiCameraAdjustedWithYourStock", { v0: res.calibration_factor, v1: res.camera_vs_pos_accuracy_pct })
                                 );
                                 refresh();
                               })
                               .catch((err) => {
                                 setError(
-                                  err instanceof ApiClientError
-                                    ? err.detail
-                                    : "Impossible de recalibrer l'IA Caméra."
+                                  apiErrorText(err, tx, tx("theAiCameraCouldNotBe"))
                                 );
                               })
                               .finally(() => setReconcilingAi(false));
@@ -747,13 +744,13 @@ export function InventoryWorkspace() {
                       {t("branchInventory")} ({items.length})
                     </CardTitle>
                     <CardDescription>
-                      Live tenant-isolated ingredient and supply levels across your branches.
+                      {tx("liveTenantIsolatedIngredientAndSupply")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {items.length === 0 ? (
                       <p className="text-sm text-muted-foreground">
-                        No inventory items yet. Add your first coffee beans, dairy, or cup stock.
+                        {tx("noInventoryItemsYetAddYour")}
                       </p>
                     ) : (
                       items.map((it) => (
@@ -776,7 +773,7 @@ export function InventoryWorkspace() {
                               )}
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              Min: {it.min_stock_level} {it.unit} · Unit Cost: {it.unit_cost}{" "}
+                              {tx("min")} {it.min_stock_level} {it.unit} {tx("unitCost")} {it.unit_cost}{" "}
                               {it.currency}
                               {it.expiration_date ? ` · Exp: ${it.expiration_date}` : ""}
                             </p>
@@ -790,11 +787,11 @@ export function InventoryWorkspace() {
                                 size="sm"
                                 variant="ghost"
                                 type="button"
-                                aria-label={`Supprimer ${it.name}`}
+                                aria-label={tx("delete", { v0: it.name })}
                                 onClick={() => {
                                   if (
                                     !window.confirm(
-                                      `Supprimer ou archiver « ${it.name} » du stock ?`
+                                      tx("deleteOrArchiveFromStock", { v0: it.name })
                                     )
                                   ) {
                                     return;
@@ -807,9 +804,7 @@ export function InventoryWorkspace() {
                                     })
                                     .catch((err) =>
                                       setError(
-                                        err instanceof ApiClientError
-                                          ? err.detail
-                                          : "Suppression impossible."
+                                        apiErrorText(err, tx, tx("couldNotDelete"))
                                       )
                                     );
                                 }}
@@ -829,13 +824,13 @@ export function InventoryWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
                         <Plus className="h-4 w-4 text-brass" aria-hidden="true" />
-                        Add Stock Item
+                        {tx("addStockItem")}
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleCreateItem} className="space-y-3">
                         <select
-                          aria-label="Branch"
+                          aria-label={tx("branch")}
                           value={invBranchId}
                           onChange={(e) => setInvBranchId(e.target.value)}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
@@ -848,33 +843,33 @@ export function InventoryWorkspace() {
                           ))}
                         </select>
                         <Input
-                          placeholder="SKU (e.g. BEAN-ETH-01)"
+                          placeholder={tx("skuEGBeanEth01")}
                           value={invSku}
                           onChange={(e) => setInvSku(e.target.value)}
                           required
                         />
                         <Input
-                          placeholder="Item Name (e.g. Arabica Beans)"
+                          placeholder={tx("itemNameEGArabicaBeans")}
                           value={invName}
                           onChange={(e) => setInvName(e.target.value)}
                           required
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <select
-                            aria-label="Category"
+                            aria-label={tx("category")}
                             value={invCategory}
                             onChange={(e) => setInvCategory(e.target.value)}
                             className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
                           >
-                            <option value="coffee_beans">Coffee Beans</option>
-                            <option value="dairy">Dairy</option>
-                            <option value="syrups">Syrups</option>
-                            <option value="pastries">Pastries</option>
-                            <option value="packaging">Packaging</option>
-                            <option value="other">Other</option>
+                            <option value="coffee_beans">{tx("coffeeBeans")}</option>
+                            <option value="dairy">{tx("dairy")}</option>
+                            <option value="syrups">{tx("syrups")}</option>
+                            <option value="pastries">{tx("pastries")}</option>
+                            <option value="packaging">{tx("packaging")}</option>
+                            <option value="other">{tx("other")}</option>
                           </select>
                           <select
-                            aria-label="Unit"
+                            aria-label={tx("unit")}
                             value={invUnit}
                             onChange={(e) => setInvUnit(e.target.value)}
                             className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
@@ -883,26 +878,26 @@ export function InventoryWorkspace() {
                             <option value="g">g</option>
                             <option value="L">L</option>
                             <option value="mL">mL</option>
-                            <option value="unit">unit</option>
-                            <option value="box">box</option>
-                            <option value="pack">pack</option>
+                            <option value="unit">{tx("unit2")}</option>
+                            <option value="box">{tx("box")}</option>
+                            <option value="pack">{tx("pack")}</option>
                           </select>
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           <Input
-                            placeholder="Qty"
+                            placeholder={tx("qty")}
                             value={invQty}
                             onChange={(e) => setInvQty(e.target.value)}
                             required
                           />
                           <Input
-                            placeholder="Min"
+                            placeholder={tx("min2")}
                             value={invMin}
                             onChange={(e) => setInvMin(e.target.value)}
                             required
                           />
                           <Input
-                            placeholder="Cost MAD"
+                            placeholder={tx("costMad")}
                             value={invCost}
                             onChange={(e) => setInvCost(e.target.value)}
                             required
@@ -921,7 +916,7 @@ export function InventoryWorkspace() {
                           />
                           <Input
                             type="date"
-                            aria-label="Expiration date"
+                            aria-label={tx("expirationDate")}
                             value={invExpiry}
                             onChange={(e) => setInvExpiry(e.target.value)}
                           />
@@ -958,12 +953,12 @@ export function InventoryWorkspace() {
                     <>
                       <Card>
                         <CardHeader>
-                          <CardTitle>Log Waste / Adjustment</CardTitle>
+                          <CardTitle>{tx("logWasteAdjustment")}</CardTitle>
                         </CardHeader>
                         <CardContent>
                           <form onSubmit={handleRecordMovement} className="space-y-3">
                             <select
-                              aria-label="Inventory item"
+                              aria-label={tx("inventoryItem")}
                               value={movItemId}
                               onChange={(e) => setMovItemId(e.target.value)}
                               className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
@@ -977,7 +972,7 @@ export function InventoryWorkspace() {
                               ))}
                             </select>
                             <select
-                              aria-label="Movement type"
+                              aria-label={tx("movementType")}
                               value={movType}
                               onChange={(e) =>
                                 setMovType(
@@ -986,24 +981,24 @@ export function InventoryWorkspace() {
                               }
                               className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                             >
-                              <option value="waste">Waste / Spoilage</option>
-                              <option value="adjustment">Manual Adjustment (+/-)</option>
-                              <option value="sale_consumption">Consumption</option>
+                              <option value="waste">{tx("wasteSpoilage")}</option>
+                              <option value="adjustment">{tx("manualAdjustment")}</option>
+                              <option value="sale_consumption">{tx("consumption")}</option>
                             </select>
                             <Input
-                              placeholder="Quantity delta (e.g. 2.500)"
+                              placeholder={tx("quantityDeltaEG2500")}
                               value={movDelta}
                               onChange={(e) => setMovDelta(e.target.value)}
                               required
                             />
                             <Input
-                              placeholder="Reason (required)"
+                              placeholder={tx("reasonRequired")}
                               value={movReason}
                               onChange={(e) => setMovReason(e.target.value)}
                               required
                             />
                             <Button type="submit" className="w-full">
-                              Record Movement
+                              {tx("recordMovement")}
                             </Button>
                           </form>
                         </CardContent>
@@ -1012,12 +1007,12 @@ export function InventoryWorkspace() {
                       {branches.length > 1 && (
                         <Card>
                           <CardHeader>
-                            <CardTitle>Inter-Branch Transfer</CardTitle>
+                            <CardTitle>{tx("interBranchTransfer")}</CardTitle>
                           </CardHeader>
                           <CardContent>
                             <form onSubmit={handleBranchTransfer} className="space-y-3">
                               <select
-                                aria-label="Source item"
+                                aria-label={tx("sourceItem")}
                                 value={trItemId}
                                 onChange={(e) => setTrItemId(e.target.value)}
                                 className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
@@ -1030,7 +1025,7 @@ export function InventoryWorkspace() {
                                 ))}
                               </select>
                               <select
-                                aria-label="Destination branch"
+                                aria-label={tx("destinationBranch")}
                                 value={trDestBranchId}
                                 onChange={(e) => setTrDestBranchId(e.target.value)}
                                 className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
@@ -1038,24 +1033,24 @@ export function InventoryWorkspace() {
                               >
                                 {branches.map((b) => (
                                   <option key={b.id} value={b.id}>
-                                    To: {b.name}
+                                    {tx("to")} {b.name}
                                   </option>
                                 ))}
                               </select>
                               <Input
-                                placeholder="Quantity"
+                                placeholder={tx("quantity")}
                                 value={trQty}
                                 onChange={(e) => setTrQty(e.target.value)}
                                 required
                               />
                               <Input
-                                placeholder="Transfer reason"
+                                placeholder={tx("transferReason")}
                                 value={trReason}
                                 onChange={(e) => setTrReason(e.target.value)}
                                 required
                               />
                               <Button type="submit" variant="secondary" className="w-full">
-                                Transfer Stock
+                                {tx("transferStock")}
                               </Button>
                             </form>
                           </CardContent>
@@ -1067,10 +1062,9 @@ export function InventoryWorkspace() {
 
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Stock Movement History ({movements.length})</CardTitle>
+                    <CardTitle>{tx("stockMovementHistory")}{movements.length})</CardTitle>
                     <CardDescription>
-                      Protected inventory history — every stock entry, transfer, and adjustment is
-                      permanently preserved.
+                      {tx("protectedInventoryHistoryEveryStockEntry")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2.5">
@@ -1083,14 +1077,14 @@ export function InventoryWorkspace() {
                           <div className="flex items-center gap-2">
                             <Badge variant="outline">{mv.movement_type}</Badge>
                             {mv.unusual_change_flag && (
-                              <Badge variant="terracotta">Unusual Change</Badge>
+                              <Badge variant="terracotta">{tx("unusualChange")}</Badge>
                             )}
                             <span className="text-xs text-muted-foreground">
                               {branchName(mv.branch_id)}
                             </span>
                           </div>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            {mv.reason || "System entry"} · {mv.quantity_before} →{" "}
+                            {mv.reason || tx("systemEntry")} · {mv.quantity_before} →{" "}
                             {mv.quantity_after}
                           </p>
                         </div>
@@ -1114,9 +1108,9 @@ export function InventoryWorkspace() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Suppliers ({suppliers.length})</CardTitle>
+                    <CardTitle>{tx("suppliers")}{suppliers.length})</CardTitle>
                     <CardDescription>
-                      Supports manual suppliers and invite-only restricted portal accounts.
+                      {tx("supportsManualSuppliersAndInviteOnly")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -1136,7 +1130,7 @@ export function InventoryWorkspace() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium">{s.company_name}</span>
                             <Badge variant={s.portal_enabled ? "sage" : "outline"}>
-                              {s.portal_enabled ? "Portal" : "Manual"}
+                              {s.portal_enabled ? tx("portal") : tx("manual")}
                             </Badge>
                           </div>
                           <p className="mt-1 font-mono text-xs text-muted-foreground">
@@ -1152,28 +1146,28 @@ export function InventoryWorkspace() {
                         className="space-y-2.5 border-t border-border pt-4"
                       >
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          New Supplier
+                          {tx("newSupplier")}
                         </p>
                         <Input
-                          placeholder="Code (e.g. SUP-ROAST-01)"
+                          placeholder={tx("codeEGSupRoast01")}
                           value={supCode}
                           onChange={(e) => setSupCode(e.target.value)}
                           required
                         />
                         <Input
-                          placeholder="Company Name"
+                          placeholder={tx("companyName")}
                           value={supName}
                           onChange={(e) => setSupName(e.target.value)}
                           required
                         />
                         <Input
                           type="email"
-                          placeholder="Contact Email"
+                          placeholder={tx("contactEmail")}
                           value={supEmail}
                           onChange={(e) => setSupEmail(e.target.value)}
                         />
                         <Input
-                          placeholder="City"
+                          placeholder={tx("city")}
                           value={supCity}
                           onChange={(e) => setSupCity(e.target.value)}
                         />
@@ -1183,10 +1177,10 @@ export function InventoryWorkspace() {
                             checked={supPortalEnabled}
                             onChange={(e) => setSupPortalEnabled(e.target.checked)}
                           />
-                          Enable Restricted Supplier Portal
+                          {tx("enableRestrictedSupplierPortal")}
                         </label>
                         <Button type="submit" size="sm" className="w-full">
-                          Add Supplier
+                          {tx("addSupplier")}
                         </Button>
                       </form>
                     )}
@@ -1199,11 +1193,10 @@ export function InventoryWorkspace() {
                       <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                           <Send className="h-4 w-4 text-brass" aria-hidden="true" />
-                          Invite Contact to Restricted Supplier Portal
+                          {tx("inviteContactToRestrictedSupplierPortal")}
                         </CardTitle>
                         <CardDescription>
-                          Invited supplier accounts can only view their own catalogue, approved
-                          POs, deliveries, and invoices — never internal café sales or staff.
+                          {tx("invitedSupplierAccountsCanOnlyView")}
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="space-y-3">
@@ -1216,12 +1209,12 @@ export function InventoryWorkspace() {
                             className="flex-1"
                             required
                           />
-                          <Button type="submit">Send Portal Invite</Button>
+                          <Button type="submit">{tx("sendPortalInvite")}</Button>
                         </form>
                         {inviteTokenPreview && (
                           <div className="rounded-xl border border-brass/40 bg-brass/10 p-3 text-xs">
                             <p className="font-semibold">
-                              Development Invitation Token (single-use):
+                              {tx("developmentInvitationTokenSingleUse")}
                             </p>
                             <code className="mt-1 block break-all font-mono">
                               {inviteTokenPreview}
@@ -1230,7 +1223,7 @@ export function InventoryWorkspace() {
                               href={`/supplier-portal?token=${encodeURIComponent(inviteTokenPreview)}`}
                               className="mt-2 inline-flex items-center gap-1 font-medium text-primary underline"
                             >
-                              Open Restricted Supplier Portal
+                              {tx("openRestrictedSupplierPortal")}
                               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                             </Link>
                           </div>
@@ -1241,7 +1234,7 @@ export function InventoryWorkspace() {
 
                   <Card>
                     <CardHeader>
-                      <CardTitle>Supplier Catalogue ({catalogue.length})</CardTitle>
+                      <CardTitle>{tx("supplierCatalogue")}{catalogue.length})</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
                       {catalogue.map((c) => (
@@ -1257,7 +1250,7 @@ export function InventoryWorkspace() {
                               </span>
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              Min order: {c.min_order_quantity} {c.unit} · Lead time:{" "}
+                              {tx("minOrder")} {c.min_order_quantity} {c.unit} {tx("leadTime")}{" "}
                               {c.lead_time_days}d
                             </p>
                           </div>
@@ -1266,7 +1259,7 @@ export function InventoryWorkspace() {
                               {c.unit_price} {c.currency}/{c.unit}
                             </p>
                             <Badge variant={c.is_available ? "sage" : "outline"}>
-                              {c.is_available ? "Available" : "Unavailable"}
+                              {c.is_available ? tx("available") : tx("unavailable")}
                             </Badge>
                           </div>
                         </div>
@@ -1278,37 +1271,37 @@ export function InventoryWorkspace() {
                           className="grid gap-2 border-t border-border pt-4 sm:grid-cols-4"
                         >
                           <Input
-                            placeholder="Supplier SKU"
+                            placeholder={tx("supplierSku")}
                             value={catSku}
                             onChange={(e) => setCatSku(e.target.value)}
                             required
                           />
                           <Input
-                            placeholder="Item Name"
+                            placeholder={tx("itemName")}
                             value={catName}
                             onChange={(e) => setCatName(e.target.value)}
                             required
                           />
                           <Input
-                            placeholder="Price MAD"
+                            placeholder={tx("priceMad")}
                             value={catPrice}
                             onChange={(e) => setCatPrice(e.target.value)}
                             required
                           />
                           <div className="flex gap-2">
                             <select
-                              aria-label="Catalogue unit"
+                              aria-label={tx("catalogueUnit")}
                               value={catUnit}
                               onChange={(e) => setCatUnit(e.target.value)}
                               className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
                             >
                               <option value="kg">kg</option>
                               <option value="L">L</option>
-                              <option value="unit">unit</option>
-                              <option value="box">box</option>
+                              <option value="unit">{tx("unit2")}</option>
+                              <option value="box">{tx("box")}</option>
                             </select>
                             <Button type="submit" size="sm" className="flex-1">
-                              Add
+                              {tx("add")}
                             </Button>
                           </div>
                         </form>
@@ -1325,16 +1318,16 @@ export function InventoryWorkspace() {
                 <div className="space-y-6 lg:col-span-2">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Purchase Orders ({purchaseOrders.length})</CardTitle>
+                      <CardTitle>{tx("purchaseOrders")}{purchaseOrders.length})</CardTitle>
                       <CardDescription>
-                        Financial purchase orders require explicit Owner approval (
-                        <code>po.approve</code>) before reaching suppliers.
+                        {tx("financialPurchaseOrdersRequireExplicitOwner")}
+                        <code>po.approve</code>{tx("beforeReachingSuppliers")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
                       {purchaseOrders.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
-                          No purchase orders created yet.
+                          {tx("noPurchaseOrdersCreatedYet")}
                         </p>
                       ) : (
                         purchaseOrders.map((po) => {
@@ -1378,7 +1371,7 @@ export function InventoryWorkspace() {
                                 {po.items.map((it) => (
                                   <li key={it.id}>
                                     {it.item_name}: {it.quantity_ordered} {it.unit} @{" "}
-                                    {it.unit_price} {po.currency} (received:{" "}
+                                    {it.unit_price} {po.currency} {tx("received")}{" "}
                                     {it.quantity_received})
                                   </li>
                                 ))}
@@ -1387,9 +1380,9 @@ export function InventoryWorkspace() {
                               {deliv && (
                                 <p className="flex items-center gap-1.5 text-xs text-brass">
                                   <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Delivery: {deliv.status}
+                                  {tx("delivery")} {deliv.status}
                                   {deliv.tracking_reference
-                                    ? ` · Ref ${deliv.tracking_reference}`
+                                    ? ` ${tx("ref2", { v0: deliv.tracking_reference })}`
                                     : ""}
                                 </p>
                               )}
@@ -1420,7 +1413,7 @@ export function InventoryWorkspace() {
                                     variant="secondary"
                                     onClick={() => handleManualConfirm(po.id)}
                                   >
-                                    Manual Confirm
+                                    {tx("manualConfirm")}
                                   </Button>
                                 )}
                                 {[
@@ -1457,7 +1450,7 @@ export function InventoryWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
                         <FileText className="h-4 w-4 text-brass" aria-hidden="true" />
-                        Supplier Invoices ({invoices.length})
+                        {tx("supplierInvoices")}{invoices.length})
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -1494,7 +1487,7 @@ export function InventoryWorkspace() {
                                 variant="secondary"
                                 onClick={() => handleVerifyInvoice(inv.id, "verified")}
                               >
-                                Verify
+                                {tx("verify")}
                               </Button>
                             )}
                             {canApprovePo && inv.status === "verified" && (
@@ -1502,7 +1495,7 @@ export function InventoryWorkspace() {
                                 size="sm"
                                 onClick={() => handleVerifyInvoice(inv.id, "paid")}
                               >
-                                Mark Paid
+                                {tx("markPaid")}
                               </Button>
                             )}
                           </div>
@@ -1515,12 +1508,12 @@ export function InventoryWorkspace() {
                 {canCreatePo && (
                   <Card>
                     <CardHeader>
-                      <CardTitle>Draft Purchase Request</CardTitle>
+                      <CardTitle>{tx("draftPurchaseRequest")}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleCreatePo} className="space-y-3">
                         <select
-                          aria-label="Branch"
+                          aria-label={tx("branch")}
                           value={poBranchId}
                           onChange={(e) => setPoBranchId(e.target.value)}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
@@ -1533,13 +1526,13 @@ export function InventoryWorkspace() {
                           ))}
                         </select>
                         <select
-                          aria-label="Supplier"
+                          aria-label={tx("supplier")}
                           value={poSupplierId}
                           onChange={(e) => setPoSupplierId(e.target.value)}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                           required
                         >
-                          <option value="">Select supplier...</option>
+                          <option value="">{tx("selectSupplier")}</option>
                           {suppliers.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.company_name}
@@ -1547,7 +1540,7 @@ export function InventoryWorkspace() {
                           ))}
                         </select>
                         <select
-                          aria-label="Link inventory item (auto-credits stock on receipt)"
+                          aria-label={tx("linkInventoryItemAutoCreditsStock")}
                           value={poInvItemId}
                           onChange={(e) => {
                             setPoInvItemId(e.target.value);
@@ -1559,7 +1552,7 @@ export function InventoryWorkspace() {
                           }}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="">Optional: Link to Inventory Item</option>
+                          <option value="">{tx("optionalLinkToInventoryItem")}</option>
                           {items.map((it) => (
                             <option key={it.id} value={it.id}>
                               {it.name} ({branchName(it.branch_id)})
@@ -1567,27 +1560,27 @@ export function InventoryWorkspace() {
                           ))}
                         </select>
                         <Input
-                          placeholder="Item Name"
+                          placeholder={tx("itemName")}
                           value={poItemName}
                           onChange={(e) => setPoItemName(e.target.value)}
                           required
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Qty"
+                            placeholder={tx("qty")}
                             value={poQty}
                             onChange={(e) => setPoQty(e.target.value)}
                             required
                           />
                           <Input
-                            placeholder="Unit Price MAD"
+                            placeholder={tx("unitPriceMad")}
                             value={poPrice}
                             onChange={(e) => setPoPrice(e.target.value)}
                             required
                           />
                         </div>
                         <Button type="submit" className="w-full">
-                          Submit for Owner Approval
+                          {tx("submitForOwnerApproval")}
                         </Button>
                       </form>
                     </CardContent>
