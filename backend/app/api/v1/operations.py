@@ -427,7 +427,7 @@ async def create_public_reservation(
 
 @router.get("/operations/pos-connector", response_model=PosConnectorStatusResponse)
 async def get_pos_connector_status(
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("branches.manage")),
 ) -> PosConnectorStatusResponse:
     return await operations_service.get_pos_connector_status(principal)
 
@@ -435,7 +435,7 @@ async def get_pos_connector_status(
 @router.post("/operations/pos-connector/configure", response_model=PosConnectorStatusResponse)
 async def configure_pos_connector(
     payload: PosConnectorConfigureRequest,
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("branches.manage")),
 ) -> PosConnectorStatusResponse:
     return await operations_service.configure_pos_connector(payload, principal=principal)
 
@@ -447,7 +447,7 @@ async def configure_pos_connector(
 )
 async def ingest_pos_ticket_authenticated(
     payload: PosTicketIngestRequest,
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("branches.manage")),
 ) -> PosTicketIngestResponse:
     return await operations_service.ingest_pos_ticket_authenticated(payload, principal=principal)
 
@@ -458,7 +458,7 @@ async def ingest_pos_ticket_authenticated(
 )
 async def import_pos_orders_csv(
     file: UploadFile = File(...),
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("branches.manage")),
 ) -> PosCsvImportResponse:
     data = await file.read()
     if len(data) > 2 * 1024 * 1024:

@@ -90,6 +90,12 @@ from app.services.order_effects import (
     settle_loyalty,
     split_tax_inclusive,
 )
+from app.services.reservation_rules import (
+    ACTIVE_STATUSES,
+    ensure_bookable_time,
+    ensure_seats_left,
+    ensure_table_bookable,
+)
 
 TWO_DP = Decimal("0.01")
 MAX_PUBLIC_ORDER_UNITS = 30
@@ -1396,6 +1402,20 @@ async def create_reservation(
     _ensure_branch_scope(principal, payload.branch_id)
     code = f"RES-{secrets.token_hex(3).upper()}"
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+        ensure_bookable_time(org, payload.reserved_for)
+        if payload.table_id is not None and not payload.is_waitlist:
+            await ensure_table_bookable(
+                db,
+                branch_id=payload.branch_id,
+                table_id=payload.table_id,
+                party_size=payload.party_size,
+                reserved_for=payload.reserved_for,
+            )
         res = Reservation(
             organization_id=principal.organization_id,
             branch_id=payload.branch_id,
@@ -1466,8 +1486,36 @@ async def update_reservation(
         _ensure_branch_scope(principal, res.branch_id)
         if "customer_name" in updates and isinstance(updates["customer_name"], str):
             updates["customer_name"] = updates["customer_name"].strip()
+        was_active = res.status in ACTIVE_STATUSES
+        previous_slot = (res.table_id, res.party_size, res.reserved_for)
         for k, v in updates.items():
+            if v is None and k in ("customer_name", "status", "party_size", "reserved_for"):
+                continue
             setattr(res, k, v)
+        if res.reserved_for != previous_slot[2]:
+            org = (
+                await db.execute(
+                    select(Organization).where(Organization.id == principal.organization_id)
+                )
+            ).scalar_one()
+            ensure_bookable_time(org, res.reserved_for)
+        # Closing an old booking must always work; only a new or moved slot is checked.
+        if (
+            res.table_id is not None
+            and res.status in ACTIVE_STATUSES
+            and (
+                not was_active
+                or (res.table_id, res.party_size, res.reserved_for) != previous_slot
+            )
+        ):
+            await ensure_table_bookable(
+                db,
+                branch_id=res.branch_id,
+                table_id=res.table_id,
+                party_size=res.party_size,
+                reserved_for=res.reserved_for,
+                exclude_id=res.id,
+            )
         tbl_num: str | None = None
         if res.table_id is not None:
             tbl = (
@@ -2137,6 +2185,13 @@ async def create_public_reservation(
                 detail="This cafe has no active branch accepting reservations.",
                 status_code=400,
             )
+        ensure_bookable_time(org, payload.reserved_for)
+        await ensure_seats_left(
+            db,
+            branch_id=primary_branch.id,
+            party_size=payload.party_size,
+            reserved_for=payload.reserved_for,
+        )
         res = Reservation(
             organization_id=org.id,
             branch_id=primary_branch.id,
@@ -2335,17 +2390,25 @@ async def _persist_pos_ticket(
     order_items: list[OrderItem] = []
 
     for line in payload.items:
-        line_total = (line.unit_price * Decimal(line.quantity)).quantize(
-            TWO_DP, rounding=ROUND_HALF_UP
-        )
-        subtotal += line_total
         matched_prod = prod_by_name.get(line.name.strip().lower())
+        unit_price = line.unit_price
+        if unit_price is None and matched_prod is not None:
+            unit_price = matched_prod.price
+        if unit_price is None:
+            raise AppError(
+                code="pos_price_missing",
+                title="POS Price Missing",
+                detail=f"'{line.name.strip()}' has no price and is not in the menu.",
+                status_code=422,
+            )
+        line_total = _quantize(unit_price * Decimal(line.quantity))
+        subtotal += line_total
         order_items.append(
             OrderItem(
                 organization_id=org.id,
                 product_id=matched_prod.id if matched_prod else None,
                 product_name_snapshot=line.name.strip()[:160],
-                unit_price=line.unit_price.quantize(TWO_DP, rounding=ROUND_HALF_UP),
+                unit_price=_quantize(unit_price),
                 quantity=line.quantity,
                 selected_options=[],
                 line_total=line_total,
@@ -2544,8 +2607,11 @@ async def import_pos_orders_csv(
         tbl_num = row.get("table_number") or row.get("table") or None
         try:
             qty = max(1, int(float(row.get("quantity") or row.get("qty") or "1")))
-            price_str = (row.get("unit_price") or row.get("prix") or "25.00").replace(",", ".")
-            unit_price = max(Decimal("0.00"), Decimal(price_str))
+            # A row without a readable price is skipped: a sale amount is never guessed.
+            price_str = (row.get("unit_price") or row.get("prix") or "").replace(",", ".")
+            unit_price = Decimal(price_str)
+            if not unit_price.is_finite() or unit_price < 0:
+                raise ValueError("unusable price")
         except (ValueError, InvalidOperation):
             skipped += 1
             continue

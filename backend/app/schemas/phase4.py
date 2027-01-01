@@ -457,7 +457,7 @@ class PosConnectorStatusResponse(BaseModel):
 class PosTicketLineItem(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     quantity: int = Field(default=1, ge=1, le=200)
-    unit_price: Decimal = Field(default=Decimal("25.00"), ge=Decimal("0"))
+    unit_price: Decimal | None = Field(default=None, ge=Decimal("0"))
 
 
 class PosTicketIngestRequest(BaseModel):
@@ -518,6 +518,7 @@ class AiMenuProductDraft(BaseModel):
     promotion_label: str | None = Field(default=None, max_length=80)
     promotion_price: Decimal | None = Field(default=None, ge=Decimal("0.00"))
     ai_enriched_fields: list[str] = Field(default_factory=list)
+    needs_review_fields: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.92, ge=0.0, le=1.0)
 
 

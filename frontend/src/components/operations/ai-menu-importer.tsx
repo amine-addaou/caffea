@@ -42,6 +42,15 @@ interface AiMenuImporterCardProps {
 const ACCEPTED_MENU_TYPES =
   ".pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.docx,.doc,.xlsx,.xls,.odt,.ods,.csv,.tsv,.txt,.md,.html,.rtf";
 
+// What the document did not say. The owner fills it in; the AI never guesses it.
+function reviewLabels(item: AiMenuProductDraft): string[] {
+  return [
+    Number(item.price) > 0 ? "" : "prix",
+    item.ingredients.length > 0 ? "" : "composition",
+    item.allergens.length > 0 ? "" : "allergènes",
+  ].filter(Boolean);
+}
+
 export function AiMenuImporterCard({
   currency,
   onSuccess,
@@ -145,7 +154,7 @@ export function AiMenuImporterCard({
       {
         name: "Nouveau produit",
         category_name: defaultCat,
-        price: 25,
+        price: 0,
         currency,
         description: "",
         ingredients: [],
@@ -170,8 +179,8 @@ export function AiMenuImporterCard({
               <CardDescription>
                 Importez votre carte existante (PDF, photo JPG/PNG/WebP, Word .docx, Excel .xlsx,
                 CSV ou texte) : l&apos;IA détecte et confirme automatiquement vos catégories, place
-                chaque produit au bon endroit, complète les informations manquantes (description,
-                composition, allergènes, note bar) et relie votre carte au Stock &amp; QR Menu.
+                chaque produit au bon endroit, signale les prix, compositions et allergènes à vérifier
+                et relie votre carte au Stock &amp; QR Menu.
               </CardDescription>
             </div>
             <div className="flex flex-wrap gap-1">
@@ -365,6 +374,11 @@ export function AiMenuImporterCard({
                         ) : (
                           <Badge variant="outline">Extrait du document</Badge>
                         )}
+                        {reviewLabels(item).map((label) => (
+                          <Badge key={label} variant="brass">
+                            À vérifier : {label}
+                          </Badge>
+                        ))}
                       </div>
                       <Button
                         size="sm"
@@ -450,8 +464,8 @@ export function AiMenuImporterCard({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/30 px-6 py-4">
               <p className="text-xs text-muted-foreground">
-                Les produits seront immédiatement visibles dans la Carte Pro, le Menu QR client, les
-                Commandes et reliés au Stock.
+                Les produits avec un prix seront visibles dans le Menu QR client. Ceux sans prix restent
+                masqués jusqu&apos;à ce que vous en indiquiez un.
               </p>
               <div className="flex items-center gap-2">
                 <Button
