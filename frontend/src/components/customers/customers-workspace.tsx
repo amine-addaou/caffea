@@ -195,10 +195,10 @@ export function CustomersWorkspace() {
       const res = await draftFeedbackReply(id, chosenLocale);
       setReplyDraftById((prev) => ({ ...prev, [id]: res.draft_reply }));
       setBanner(
-        `Brouillon IA généré en ${res.locale.toUpperCase()} — relisez-le puis validez l'enregistrement.`
+        `Suggestion rédigée en ${res.locale.toUpperCase()} — relisez-la puis validez l'enregistrement.`
       );
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de générer la réponse IA.");
+      setError(err instanceof ApiClientError ? err.detail : "Impossible de rédiger la réponse.");
     } finally {
       setDraftingFbId(null);
     }
@@ -241,7 +241,7 @@ export function CustomersWorkspace() {
     );
     setCampSegment("all_opted_in");
     setTab("campaigns");
-    setBanner(`Promotion IA pré-remplie pour « ${item.product_name} ». Soumettez-la pour validation.`);
+    setBanner(`Offre pré-remplie pour « ${item.product_name} ». Soumettez-la pour validation.`);
   };
 
   const handleDraftCopy = async () => {
@@ -440,7 +440,7 @@ export function CustomersWorkspace() {
                           <div>
                             <CardTitle className="flex items-center gap-2 text-base">
                               <Target className="h-4 w-4 text-brass" aria-hidden="true" />
-                              <span>Segmentation RFM IA ({rfmInsights.total_customers} clients)</span>
+                              <span>Segmentation clients · RFM ({rfmInsights.total_customers})</span>
                             </CardTitle>
                             <CardDescription>
                               Récence, Fréquence et Montant calculés sur vos commandes réelles ·{" "}
@@ -536,7 +536,7 @@ export function CustomersWorkspace() {
                                   onClick={() => handleLaunchSlowMoverPromo(item)}
                                 >
                                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Créer cette promo IA</span>
+                                  <span>Préparer cette offre</span>
                                 </Button>
                               )}
                             </div>
@@ -666,11 +666,11 @@ export function CustomersWorkspace() {
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    Agent IA Expérience Client · Avis &amp; Réclamations ({feedback.length})
+                    Avis clients &amp; Réclamations ({feedback.length})
                   </CardTitle>
                   <CardDescription>
-                    Analyse automatique du sentiment et de la catégorie. Rédigez une réponse IA
-                    empathique en FR, EN, AR ou Darija — jamais envoyée sans votre validation.
+                    Analyse automatique du ressenti et du motif. Préparez une réponse soignée en
+                    FR, EN, AR ou Darija — toujours soumise à votre validation.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -738,7 +738,7 @@ export function CustomersWorkspace() {
                           <div className="space-y-2 rounded-xl border border-border/80 bg-muted/25 p-3">
                             <div className="flex flex-wrap items-center gap-2">
                               <select
-                                aria-label="Langue de la réponse IA"
+                                aria-label="Langue de la réponse"
                                 value={draftLocale}
                                 onChange={(e) =>
                                   setReplyLocaleById((prev) => ({
@@ -763,8 +763,8 @@ export function CustomersWorkspace() {
                                 <Wand2 className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
                                 <span>
                                   {draftingFbId === fb.id
-                                    ? "Rédaction IA..."
-                                    : "Rédiger réponse IA"}
+                                    ? "Rédaction..."
+                                    : "Suggérer une réponse"}
                                 </span>
                               </Button>
                               <Button
@@ -786,7 +786,7 @@ export function CustomersWorkspace() {
                                   [fb.id]: e.target.value,
                                 }))
                               }
-                              placeholder="Cliquez sur « Rédiger réponse IA » ou saisissez votre réponse personnalisée avant de valider..."
+                              placeholder="Cliquez sur « Suggérer une réponse » ou rédigez votre message avant de valider..."
                               className="w-full rounded-xl border border-input bg-background p-2.5 text-xs outline-none focus:border-brass"
                             />
                           </div>

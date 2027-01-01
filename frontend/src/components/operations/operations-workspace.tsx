@@ -539,7 +539,7 @@ export function OperationsWorkspace() {
   const handleAiFloorplanPhoto = async (file: File) => {
     const targetCamId = floorplanCamId || cameras[0]?.id;
     if (!targetCamId) {
-      setErr("Enregistrez d'abord une caméra dans /vision pour lancer la cartographie IA.");
+      setErr("Connectez d'abord une caméra dans /vision pour générer le plan de salle.");
       return;
     }
     setFloorplanRunning(true);
@@ -554,11 +554,11 @@ export function OperationsWorkspace() {
       });
       setFloorplanResult(res);
       setMsg(
-        `Plan IA généré (${res.detected_tables.length} tables détectées, ${res.tables_created} créées, ${res.tables_updated} positionnées, ${res.qr_codes_created} QR générés). ${res.layout_summary_fr}`
+        `Plan de salle généré (${res.detected_tables.length} tables détectées, ${res.tables_created} créées, ${res.tables_updated} positionnées, ${res.qr_codes_created} QR générés). ${res.layout_summary_fr}`
       );
       triggerRefresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.detail : "Échec de la cartographie IA.");
+      setErr(e instanceof ApiClientError ? e.detail : "Échec de la génération du plan.");
     } finally {
       setFloorplanRunning(false);
     }
@@ -1403,7 +1403,7 @@ export function OperationsWorkspace() {
                     <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
                       <div className="flex items-center gap-2 font-semibold text-foreground">
                         <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
-                        <span>Suivi Caméra IA · Comptoir & Commandes en direct</span>
+                        <span>Suivi en direct · Comptoir & Commandes</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="brass">
@@ -1669,12 +1669,12 @@ export function OperationsWorkspace() {
                       <div>
                         <CardTitle className="flex items-center gap-2 text-base">
                           <Wand2 className="h-4 w-4 text-brass" aria-hidden="true" />
-                          <span>Plan 2D Automatisé par IA (Comptoir, Caisse & Tables)</span>
+                          <span>Plan de salle interactif (Comptoir & Tables)</span>
                         </CardTitle>
                         <CardDescription>
-                          Importez une photo de votre salle ou utilisez une caméra : l&apos;IA
-                          détecte automatiquement le comptoir, positionne chaque table sur le plan
-                          et génère leurs QR Codes imprimables (zéro photo stockée, Loi 09-08).
+                          Importez une photo de votre salle : le comptoir et chaque table sont
+                          positionnés automatiquement avec leurs QR Codes prêts à imprimer (zéro
+                          photo stockée, Loi 09-08).
                         </CardDescription>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1701,8 +1701,8 @@ export function OperationsWorkspace() {
                               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>
                                 {floorplanRunning
-                                  ? "Cartographie IA en cours..."
-                                  : "Cartographier par photo IA"}
+                                  ? "Création du plan en cours..."
+                                  : "Générer depuis une photo"}
                               </span>
                               <input
                                 type="file"
@@ -1722,7 +1722,7 @@ export function OperationsWorkspace() {
                             className={cn(buttonVariants({ variant: "gold", size: "sm" }))}
                           >
                             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Activer une caméra IA</span>
+                            <span>Connecter une caméra</span>
                           </Link>
                         )}
                       </div>
@@ -2737,7 +2737,7 @@ export function OperationsWorkspace() {
                       </CardTitle>
                       <CardDescription>
                         Envoyez un ticket test réaliste pour vérifier immédiatement la
-                        synchronisation dans Commandes, Stock et Caméras IA.
+                        synchronisation dans Commandes, Stock et Suivi de salle.
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">

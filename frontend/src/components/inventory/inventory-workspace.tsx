@@ -702,7 +702,7 @@ export function InventoryWorkspace() {
                             void reconcileVisionAiCalibration()
                               .then((res) => {
                                 setBanner(
-                                  `IA Caméra réajustée avec votre stock & POS (facteur x${res.calibration_factor}, précision ${res.camera_vs_pos_accuracy_pct} %).`
+                                  `Suivi de salle réajusté avec votre stock & POS (facteur x${res.calibration_factor}, précision ${res.camera_vs_pos_accuracy_pct} %).`
                                 );
                                 refresh();
                               })
@@ -710,7 +710,7 @@ export function InventoryWorkspace() {
                                 setError(
                                   err instanceof ApiClientError
                                     ? err.detail
-                                    : "Impossible de recalibrer l'IA Caméra."
+                                    : "Impossible de recalibrer le suivi de salle."
                                 );
                               })
                               .finally(() => setReconcilingAi(false));

@@ -231,8 +231,8 @@ export function CafeFloorplanMap({
               Aucune table positionnée sur le plan 2D.
             </p>
             <p className="mt-1 text-xs">
-              Utilisez « Générer le plan du café par IA » ci-dessus ou ajoutez vos tables pour les
-              voir apparaître automatiquement.
+              Utilisez « Générer depuis une photo » ci-dessus ou ajoutez vos tables pour les voir
+              apparaître automatiquement.
             </p>
           </div>
         ) : (
