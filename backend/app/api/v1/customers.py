@@ -17,12 +17,15 @@ from app.schemas.phase10 import (
     CustomerFeedbackResponse,
     CustomerResponse,
     CustomerUpdateRequest,
+    FeedbackDraftReplyRequest,
+    FeedbackDraftReplyResponse,
     FeedbackResolveRequest,
     FeedbackSummaryResponse,
     LoyaltyAdjustRequest,
     LoyaltyTransactionResponse,
     PublicFeedbackCreatedResponse,
     PublicFeedbackCreateRequest,
+    RfmInsightsResponse,
 )
 from app.services import customer_marketing_service as svc
 
@@ -34,6 +37,13 @@ async def list_customers(
     principal: AuthPrincipal = Depends(require_permission("orders.read")),
 ) -> list[CustomerResponse]:
     return await svc.list_customers(principal)
+
+
+@router.get("/customers/rfm-segments", response_model=RfmInsightsResponse)
+async def get_customer_rfm_segments(
+    principal: AuthPrincipal = Depends(require_permission("reports.operational.read")),
+) -> RfmInsightsResponse:
+    return await svc.get_rfm_insights(principal)
 
 
 @router.post("/customers", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
@@ -115,6 +125,15 @@ async def resolve_feedback(
     principal: AuthPrincipal = Depends(require_permission("reports.operational.read")),
 ) -> CustomerFeedbackResponse:
     return await svc.resolve_feedback(feedback_id, payload, principal=principal)
+
+
+@router.post("/feedback/{feedback_id}/draft-reply", response_model=FeedbackDraftReplyResponse)
+async def draft_feedback_reply(
+    feedback_id: uuid.UUID,
+    payload: FeedbackDraftReplyRequest,
+    principal: AuthPrincipal = Depends(require_permission("reports.operational.read")),
+) -> FeedbackDraftReplyResponse:
+    return await svc.draft_feedback_reply(feedback_id, payload, principal=principal)
 
 
 # ---------------------------------------------------------------------------

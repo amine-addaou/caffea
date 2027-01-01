@@ -11,11 +11,14 @@ import {
   Clock,
   Coffee,
   Gift,
+  MessageSquareHeart,
   Minus,
   Plus,
   Search,
+  Send,
   ShoppingBag,
   Sparkles,
+  Star,
   Tag,
   UtensilsCrossed,
   X,
@@ -32,6 +35,7 @@ import {
   fetchPublicMenu,
   lookupPublicLoyalty,
   placePublicQrOrder,
+  submitPublicFeedback,
   trackPublicOrder,
   type ProductData,
   type PublicLoyaltyLookupData,
@@ -89,6 +93,12 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
     React.useState<PublicOrderCreatedData | null>(null);
   const [trackingToken, setTrackingToken] = React.useState<string | null>(null);
   const [trackedOrder, setTrackedOrder] = React.useState<PublicOrderTrackingData | null>(null);
+
+  // Post-order guest feedback
+  const [fbRating, setFbRating] = React.useState<number>(5);
+  const [fbComment, setFbComment] = React.useState("");
+  const [fbSubmitting, setFbSubmitting] = React.useState(false);
+  const [fbSubmittedMsg, setFbSubmittedMsg] = React.useState<string | null>(null);
 
   // Public booking sheet
   const [bookOpen, setBookOpen] = React.useState(false);
@@ -237,6 +247,29 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
     }
   };
 
+  const handleSubmitOrderFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFbSubmitting(true);
+    setError(null);
+    try {
+      const orderNum = trackedOrder?.order_number ?? lastCreatedOrder?.order_number ?? undefined;
+      const res = await submitPublicFeedback(slug, {
+        rating: fbRating,
+        comment: fbComment.trim() || undefined,
+        customer_name: customerName.trim() || undefined,
+        order_number: orderNum,
+      });
+      setFbSubmittedMsg(
+        res.message || "Merci ! Votre avis a bien été transmis au responsable du café."
+      );
+      setFbComment("");
+    } catch (e) {
+      setError(e instanceof ApiClientError ? e.detail : "Impossible d'envoyer votre avis.");
+    } finally {
+      setFbSubmitting(false);
+    }
+  };
+
   const handlePublicBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -273,9 +306,18 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
       <header className="sticky top-0 z-30 border-b border-border/80 bg-cream/92 dark:bg-obsidian/92 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-espresso text-brass-soft shadow-sm">
-              <Coffee className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
+            {menu?.cafe.logo_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={menu.cafe.logo_url}
+                alt={menu.cafe.name}
+                className="h-10 w-10 shrink-0 rounded-full border border-brass/50 bg-white object-cover shadow-sm"
+              />
+            ) : (
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-espresso text-brass-soft shadow-sm">
+                <Coffee className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+            )}
             <div className="truncate">
               <p className="font-editorial text-xl font-semibold truncate">
                 {menu?.cafe.name ?? slug}
@@ -308,10 +350,34 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
             <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-2 max-w-xl">
                 <div className="flex flex-wrap items-center gap-2">
+                  {menu.cafe.logo_url ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={menu.cafe.logo_url}
+                      alt={menu.cafe.name}
+                      className="h-12 w-12 rounded-2xl border border-brass/50 bg-white/95 object-cover shadow-md"
+                    />
+                  ) : null}
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-brass/40 bg-brass/15 px-3 py-0.5 text-[10px] font-mono uppercase tracking-[0.2em] text-brass-soft">
                     <UtensilsCrossed className="h-3 w-3" />
                     La Carte du Café
                   </span>
+                  {menu.cafe.status_label_fr ? (
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[11px] font-semibold",
+                        menu.cafe.is_open_now !== false
+                          ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200"
+                          : "border-amber-400/40 bg-amber-500/20 text-amber-200"
+                      )}
+                    >
+                      <Clock className="h-3 w-3" aria-hidden="true" />
+                      <span>{menu.cafe.status_label_fr}</span>
+                      {menu.cafe.today_hours_label ? (
+                        <span className="opacity-80">· {menu.cafe.today_hours_label}</span>
+                      ) : null}
+                    </span>
+                  ) : null}
                   {lockedTableNumber ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200">
                       Table {lockedTableNumber} détectée
@@ -429,6 +495,60 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 {trackedOrder?.total_amount ?? lastCreatedOrder?.total_amount}{" "}
                 {trackedOrder?.currency ?? lastCreatedOrder?.currency}
               </span>
+            </div>
+
+            {/* Post-Order 5-Star Guest Feedback Prompt */}
+            <div className="rounded-2xl border border-brass/35 bg-card/90 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <MessageSquareHeart className="h-4 w-4 text-brass" aria-hidden="true" />
+                  <span>Votre avis sur cette commande</span>
+                </p>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setFbRating(star)}
+                      aria-label={`Noter ${star} sur 5`}
+                      className="cursor-pointer p-0.5 transition-transform hover:scale-110"
+                    >
+                      <Star
+                        className={cn(
+                          "h-4 w-4",
+                          star <= fbRating
+                            ? "fill-brass text-brass"
+                            : "text-muted-foreground/45"
+                        )}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {fbSubmittedMsg ? (
+                <p className="rounded-xl border border-sage/40 bg-sage/10 px-3 py-2 text-xs text-sage">
+                  {fbSubmittedMsg}
+                </p>
+              ) : (
+                <form onSubmit={handleSubmitOrderFeedback} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={fbComment}
+                    onChange={(e) => setFbComment(e.target.value)}
+                    placeholder="Un mot sur le service, la rapidité ou les boissons (optionnel)..."
+                    className="h-9 flex-1 min-w-[180px] rounded-xl border border-border bg-background px-3 text-xs outline-none focus:border-brass"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="gold"
+                    disabled={fbSubmitting}
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{fbSubmitting ? "Envoi..." : "Envoyer mon avis"}</span>
+                  </Button>
+                </form>
+              )}
             </div>
           </Card>
         ) : null}

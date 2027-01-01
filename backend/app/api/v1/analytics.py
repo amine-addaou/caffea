@@ -13,10 +13,12 @@ from app.schemas.phase7 import (
     BranchComparisonResponse,
     BusinessReportCreateRequest,
     BusinessReportResponse,
+    DailyCafeReportResponse,
     FinancialSummaryResponse,
     PeriodPreset,
 )
 from app.services import analytics_service as svc
+from app.services import daily_report_service
 
 router = APIRouter(tags=["business_intelligence"])
 
@@ -68,6 +70,22 @@ async def get_branch_comparison(
         start_date=start_date,
         end_date=end_date,
     )
+
+
+@router.get("/analytics/daily-report/preview", response_model=DailyCafeReportResponse)
+async def preview_daily_report(
+    report_date: date | None = Query(default=None),
+    principal: AuthPrincipal = Depends(require_permission("reports.operational.read")),
+) -> DailyCafeReportResponse:
+    return await daily_report_service.preview_daily_report(principal, report_date=report_date)
+
+
+@router.post("/analytics/daily-report/send", response_model=DailyCafeReportResponse)
+async def send_daily_report_email(
+    report_date: date | None = Query(default=None),
+    principal: AuthPrincipal = Depends(require_permission("reports.operational.read")),
+) -> DailyCafeReportResponse:
+    return await daily_report_service.send_daily_report_now(principal, report_date=report_date)
 
 
 @router.get("/reports", response_model=list[BusinessReportResponse])

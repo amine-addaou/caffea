@@ -508,6 +508,9 @@ class LiveCameraFusionSummary(BaseModel):
 class VisionLiveOperationsResponse(BaseModel):
     generated_at: datetime
     organization_slug: str
+    cafe_is_open: bool = True
+    cafe_hours_label: str = ""
+    cafe_status_label: str = ""
     tables_total: int
     tables_available: int
     tables_occupied: int
@@ -556,6 +559,10 @@ class DelayAlertDispatchResponse(BaseModel):
     status: Literal["dispatched"]
     alert_message_fr: str
     whatsapp_url: str | None = None
+    resolved_server_name: str | None = None
+    resolved_server_phone: str | None = None
+    whatsapp_api_sent: bool = False
+    cafe_is_open: bool = True
 
 
 HdEntityKind = Literal[

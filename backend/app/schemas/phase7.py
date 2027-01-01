@@ -140,3 +140,55 @@ class BusinessReportResponse(BaseModel):
     payload: dict[str, Any]
     generated_by_user_id: uuid.UUID | None
     generated_at: datetime
+
+
+class DailyReportTopProduct(BaseModel):
+    name: str
+    quantity: int
+    revenue: str
+
+
+class DailyReportLowStockItem(BaseModel):
+    name: str
+    current_quantity: str
+    min_stock_level: str
+    unit: str
+
+
+class DailyCafeReportResponse(BaseModel):
+    cafe_name: str
+    cafe_city: str | None = None
+    cafe_logo_url: str | None = None
+    report_date: str
+    opening_hours_label: str
+    currency: str
+    total_revenue: str
+    orders_count: int
+    average_ticket: str
+    qr_orders_count: int
+    pos_orders_count: int
+    cancelled_orders_count: int
+    top_products: list[DailyReportTopProduct]
+    reservations_total: int
+    reservations_seated: int
+    reservations_no_show: int
+    reservations_waitlist: int
+    people_entries_today: int
+    peak_occupancy: int
+    avg_counter_wait_seconds: int
+    pending_till_reviews: int
+    low_stock_count: int
+    critical_stock_count: int
+    low_stock_items: list[DailyReportLowStockItem]
+    shifts_scheduled: int
+    staff_on_time: int
+    staff_late_or_missing: int
+    new_customers_today: int
+    loyalty_points_awarded: int
+    reviews_today: int
+    average_rating_today: str | None = None
+    open_complaints_count: int
+    recommendations_fr: list[str]
+    recipient_email: str | None = None
+    email_delivery_status: str | None = None
+    html_preview: str | None = None

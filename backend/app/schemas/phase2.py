@@ -126,6 +126,68 @@ class SwitchOrganizationRequest(BaseModel):
     organization_id: uuid.UUID
 
 
+class ProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+    phone_number: str | None = Field(default=None, max_length=40)
+    preferred_ui_locale: SupportedLocale | None = None
+    preferred_ai_locale: SupportedLocale | None = None
+    timezone: str | None = Field(default=None, min_length=2, max_length=64)
+
+    @field_validator("full_name")
+    @classmethod
+    def _clean_profile_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Full name must contain at least 2 characters.")
+        return cleaned
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+    confirm_new_password: str = Field(min_length=10, max_length=128)
+    revoke_other_sessions: bool = True
+
+    @model_validator(mode="after")
+    def _check_passwords(self) -> PasswordChangeRequest:
+        if self.new_password != self.confirm_new_password:
+            raise ValueError("New passwords do not match.")
+        if self.new_password == self.current_password:
+            raise ValueError("New password must differ from current password.")
+        return self
+
+
+class ActiveSessionResponse(BaseModel):
+    id: uuid.UUID
+    ip_address: str | None
+    user_agent: str | None
+    created_at: datetime
+    last_seen_at: datetime | None
+    is_current: bool
+
+
+class DeleteAccountRequest(BaseModel):
+    confirm_password: str = Field(min_length=1, max_length=128)
+    confirmation_phrase: str = Field(min_length=3, max_length=32)
+    mfa_code: str | None = Field(default=None, max_length=32)
+
+    @field_validator("confirmation_phrase")
+    @classmethod
+    def _check_phrase(cls, v: str) -> str:
+        cleaned = v.strip().upper()
+        if cleaned not in {"SUPPRIMER", "DELETE"}:
+            raise ValueError("Please type SUPPRIMER (or DELETE) to confirm account deletion.")
+        return cleaned
+
+
+class DeleteAccountResponse(BaseModel):
+    status: Literal["deleted"]
+    message: str
+    sessions_revoked: int
+
+
 class MembershipSummary(BaseModel):
     membership_id: uuid.UUID
     organization_id: uuid.UUID
@@ -182,6 +244,25 @@ class EquipmentQuestionnaire(BaseModel):
     network_equipment: EquipmentChoice = "none"
 
 
+def _validate_safe_logo_data_url(v: str | None) -> str | None:
+    if v is None:
+        return None
+    cleaned = v.strip()
+    if not cleaned:
+        return ""
+    allowed_prefixes = (
+        "data:image/png;base64,",
+        "data:image/jpeg;base64,",
+        "data:image/jpg;base64,",
+        "data:image/webp;base64,",
+    )
+    if not cleaned.startswith(allowed_prefixes):
+        raise ValueError("Logo must be a valid PNG, JPEG, or WebP image (SVG is not allowed).")
+    if len(cleaned) > 260_000:
+        raise ValueError("Logo image is too large (max ~180 KB after compression).")
+    return cleaned
+
+
 class CreateOrganizationRequest(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     business_category: str = Field(default="specialty_cafe", max_length=64)
@@ -197,11 +278,18 @@ class CreateOrganizationRequest(BaseModel):
     tax_rate_percent: Decimal = Field(default=Decimal("20.00"), ge=Decimal("0"), le=Decimal("100"))
     table_capacity: int = Field(default=12, ge=0, le=5000)
     first_branch_name: str = Field(default="Branche Principale", min_length=2, max_length=160)
+    opening_hours: dict[str, Any] | None = None
+    logo_data_url: str | None = None
 
     @field_validator("country", "currency")
     @classmethod
     def _upper(cls, v: str) -> str:
         return v.upper()
+
+    @field_validator("logo_data_url")
+    @classmethod
+    def _safe_logo(cls, v: str | None) -> str | None:
+        return _validate_safe_logo_data_url(v)
 
 
 class UpdateOrganizationRequest(BaseModel):
@@ -222,6 +310,14 @@ class UpdateOrganizationRequest(BaseModel):
     tax_rate_percent: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
     tax_identifier: str | None = Field(default=None, max_length=64)
     table_capacity: int | None = Field(default=None, ge=0, le=5000)
+    logo_data_url: str | None = None
+    daily_report_enabled: bool | None = None
+    daily_report_email: EmailStr | None = None
+
+    @field_validator("logo_data_url")
+    @classmethod
+    def _safe_logo_update(cls, v: str | None) -> str | None:
+        return _validate_safe_logo_data_url(v)
 
 
 class OnboardingRequest(BaseModel):
@@ -236,6 +332,9 @@ class OrganizationResponse(BaseModel):
     id: uuid.UUID
     name: str
     slug: str
+    logo_data_url: str | None = None
+    daily_report_enabled: bool = True
+    daily_report_email: str | None = None
     description: str | None
     business_category: str
     address: str | None

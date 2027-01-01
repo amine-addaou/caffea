@@ -544,11 +544,30 @@ export function OwnerDashboardShell() {
               href="/"
               className="block rounded-2xl border border-border/70 bg-card/80 p-3 backdrop-blur-md transition-all hover:border-brass/50 hover:shadow-xs dark:border-cream/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]"
             >
-              <BrandLogo
-                size="sm"
-                title={org ? org.name : tBrand("name")}
-                subtitle={authMe.user.full_name}
-              />
+              {org?.logo_data_url ? (
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={org.logo_data_url}
+                    alt={org.name}
+                    className="h-10 w-10 shrink-0 rounded-xl border border-brass/50 bg-white object-cover shadow-xs"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate font-editorial text-base font-semibold leading-tight text-foreground dark:text-cream">
+                      {org.name}
+                    </p>
+                    <p className="truncate text-[11px] text-muted-foreground dark:text-cream/65">
+                      {authMe.user.full_name}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <BrandLogo
+                  size="sm"
+                  title={org ? org.name : tBrand("name")}
+                  subtitle={authMe.user.full_name}
+                />
+              )}
             </Link>
             {renderSidebarNav()}
           </div>
@@ -602,7 +621,21 @@ export function OwnerDashboardShell() {
             <div className="sidebar-scroll relative flex h-full w-72 flex-col justify-between overflow-y-auto bg-linear-to-b from-[#FBF7F0] to-[#EFE4D4] p-5 text-foreground shadow-2xl dark:from-[#1A0A05] dark:to-[#100502] dark:text-cream">
               <div className="space-y-5">
                 <div className="flex items-center justify-between">
-                  <BrandLogo size="sm" title={org ? org.name : tBrand("name")} />
+                  {org?.logo_data_url ? (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={org.logo_data_url}
+                        alt={org.name}
+                        className="h-9 w-9 shrink-0 rounded-xl border border-brass/50 bg-white object-cover"
+                      />
+                      <span className="truncate font-editorial text-base font-semibold">
+                        {org.name}
+                      </span>
+                    </div>
+                  ) : (
+                    <BrandLogo size="sm" title={org ? org.name : tBrand("name")} />
+                  )}
                   <button
                     type="button"
                     onClick={() => setMobileNavOpen(false)}

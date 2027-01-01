@@ -882,3 +882,23 @@ async def send_notification_email(
         text_body=text_body,
         locale=locale,
     )
+
+
+async def send_custom_html_email(
+    *,
+    settings: Settings,
+    to_email: str,
+    subject: str,
+    html_body: str,
+    text_body: str,
+    locale: str = "fr",
+) -> EmailDeliveryStatus:
+    """Dispatch a custom branded HTML + plain-text email through the active mail provider."""
+    return await _dispatch_email(
+        settings=settings,
+        to_email=to_email,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        locale=locale,
+    )

@@ -1694,6 +1694,8 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
     """
     # The scanner uses this module's notification delivery and preference rules.
     from app.ai.anomalies import scan_organization
+    from app.services.cafe_hours import get_cafe_hours_status
+    from app.services.daily_report_service import send_daily_report_for_org
     from app.services.whatsapp_delivery_service import dispatch_queued_whatsapp
 
     settings = get_settings()
@@ -1719,6 +1721,7 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
         "retried_executions": 0,
         "failure_alerts": 0,
         "notification_digests": 0,
+        "daily_reports_emailed": 0,
         "whatsapp_attempts": 0,
         "maintenance_alerts": 0,
         "camera_offline_alerts": 0,
@@ -1832,6 +1835,62 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
             summary["notification_digests"] += await _deliver_notification_digests(
                 db, organization_id=org_id, local_now=local_now
             )
+
+            # 4. Automatic End-of-Day Detailed Email Report at Cafe Closing Time (1x/day idempotent)
+            org_row = (
+                await db.execute(select(Organization).where(Organization.id == org_id))
+            ).scalar_one_or_none()
+            if org_row is not None:
+                prefs = (
+                    org_row.business_preferences
+                    if isinstance(org_row.business_preferences, dict)
+                    else {}
+                )
+                hours_st = get_cafe_hours_status(org_row.opening_hours, org_row.timezone, now)
+                if (
+                    bool(prefs.get("daily_report_enabled", True))
+                    and hours_st.past_closing_time
+                    and prefs.get("daily_digest_last_sent_date") != local_date
+                ):
+                    owner_user = (
+                        await db.execute(select(User).where(User.id == owner_user_id))
+                    ).scalar_one_or_none()
+                    recipient = str(
+                        prefs.get("daily_report_email")
+                        or (owner_user.email if owner_user else "")
+                    ).strip()
+                    if recipient:
+                        try:
+                            rep, delivery = await send_daily_report_for_org(
+                                db,
+                                org_row,
+                                recipient_email=recipient,
+                                actor_user_id=owner_user_id,
+                                settings=settings,
+                                report_date=local_now.date(),
+                                trigger_source="closing_time_cron",
+                            )
+                            await create_notification_row(
+                                db,
+                                organization_id=org_id,
+                                recipient_user_id=owner_user_id,
+                                category="analytics",
+                                severity="info",
+                                channel="in_app",
+                                title=f"Bilan journalier prêt ({rep.report_date})",
+                                body=(
+                                    f"CA : {rep.total_revenue} {rep.currency} · "
+                                    f"{rep.orders_count} commandes · E-mail : {delivery}."
+                                ),
+                                is_confidential=False,
+                                resource_route="/profile",
+                            )
+                            summary["daily_reports_emailed"] += 1
+                        except Exception:
+                            logger.warning(
+                                "daily_report_cron_failed",
+                                extra={"organization_id": str(org_id)},
+                            )
 
         if whatsapp_cloud.is_configured(settings):
             summary["whatsapp_attempts"] += await dispatch_queued_whatsapp(

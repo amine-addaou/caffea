@@ -5,11 +5,18 @@ import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
   ArrowLeft,
+  BellRing,
   Camera,
+  Clock,
   Coffee,
+  Edit3,
   MailPlus,
+  MapPin,
+  MessageCircle,
   PauseCircle,
+  Phone,
   PlayCircle,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -35,6 +42,7 @@ import {
   ApiClientError,
   createEmployee,
   createInvitation,
+  dispatchVisionDelayAlert,
   fetchAuthMe,
   fetchBranches,
   fetchEmployees,
@@ -45,6 +53,7 @@ import {
   removeEmployee,
   revokeInvitation,
   suspendEmployee,
+  updateEmployee,
   uploadEmployeePhoto,
   type AuthMeResponse,
   type BranchData,
@@ -66,7 +75,56 @@ const REASON_CODES: RemovalReasonCode[] = [
   "other",
 ];
 
+const ROLE_PRESETS = [
+  "Serveur",
+  "Barista",
+  "Caissier",
+  "Chef de rang",
+  "Manager",
+  "Cuisinier",
+] as const;
+
+const ZONE_PRESETS = [
+  "Salle Principale",
+  "Terrasse",
+  "Comptoir",
+  "Salon VIP",
+  "Cuisine",
+] as const;
+
+const WORK_DAYS = [
+  { key: "mon", label: "Lun" },
+  { key: "tue", label: "Mar" },
+  { key: "wed", label: "Mer" },
+  { key: "thu", label: "Jeu" },
+  { key: "fri", label: "Ven" },
+  { key: "sat", label: "Sam" },
+  { key: "sun", label: "Dim" },
+] as const;
+
 type TabKey = "directory" | "invitations" | "removalHistory";
+
+function readScheduleField(emp: EmployeeData): {
+  assignedZone: string;
+  workStart: string;
+  workEnd: string;
+  workDays: string[];
+  whatsappEnabled: boolean;
+} {
+  const s = (emp.schedule ?? {}) as Record<string, unknown>;
+  const rawDays = Array.isArray(s.work_days) ? (s.work_days as string[]) : [];
+  return {
+    assignedZone:
+      typeof s.assigned_zone === "string" && s.assigned_zone.trim()
+        ? s.assigned_zone
+        : emp.department ?? "Salle Principale",
+    workStart: typeof s.work_start === "string" && s.work_start ? s.work_start : "08:00",
+    workEnd: typeof s.work_end === "string" && s.work_end ? s.work_end : "16:00",
+    workDays:
+      rawDays.length > 0 ? rawDays : ["mon", "tue", "wed", "thu", "fri", "sat"],
+    whatsappEnabled: s.whatsapp_alerts_enabled !== false,
+  };
+}
 
 export function EmployeeManagementView() {
   const t = useTranslations("employees");
@@ -85,15 +143,31 @@ export function EmployeeManagementView() {
   const [removalHistory, setRemovalHistory] = React.useState<EmployeeRemovalRecordData[]>([]);
   const [loading, setLoading] = React.useState(true);
 
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [zoneFilter, setZoneFilter] = React.useState<string>("all");
+
   const [bannerMsg, setBannerMsg] = React.useState<string | null>(null);
+  const [whatsappTestUrl, setWhatsappTestUrl] = React.useState<string | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
-  // Add Employee form state
+  // Add / Edit Employee modal state
   const [showAddModal, setShowAddModal] = React.useState(false);
+  const [editingEmp, setEditingEmp] = React.useState<EmployeeData | null>(null);
   const [empCode, setEmpCode] = React.useState("");
   const [empName, setEmpName] = React.useState("");
-  const [empTitle, setEmpTitle] = React.useState("");
-  const [empDept, setEmpDept] = React.useState("");
+  const [empTitle, setEmpTitle] = React.useState("Serveur");
+  const [empZone, setEmpZone] = React.useState("Salle Principale");
+  const [empWorkStart, setEmpWorkStart] = React.useState("08:00");
+  const [empWorkEnd, setEmpWorkEnd] = React.useState("16:00");
+  const [empWorkDays, setEmpWorkDays] = React.useState<string[]>([
+    "mon",
+    "tue",
+    "wed",
+    "thu",
+    "fri",
+    "sat",
+  ]);
+  const [empWhatsappAlerts, setEmpWhatsappAlerts] = React.useState(true);
   const [empEmail, setEmpEmail] = React.useState("");
   const [empPhone, setEmpPhone] = React.useState("");
   const [empBranchId, setEmpBranchId] = React.useState("");
@@ -162,34 +236,120 @@ export function EmployeeManagementView() {
     [authMe?.permissions]
   );
 
-  const handleCreateEmployee = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingEmp(null);
+    setEmpCode(`EMP-${String(employees.length + 1).padStart(3, "0")}`);
+    setEmpName("");
+    setEmpTitle("Serveur");
+    setEmpZone("Salle Principale");
+    setEmpWorkStart("08:00");
+    setEmpWorkEnd("16:00");
+    setEmpWorkDays(["mon", "tue", "wed", "thu", "fri", "sat"]);
+    setEmpWhatsappAlerts(true);
+    setEmpEmail("");
+    setEmpPhone("");
+    setEmpBranchId(branches[0]?.id ?? "");
+    setShowAddModal(true);
+  };
+
+  const openEditModal = (emp: EmployeeData) => {
+    const sched = readScheduleField(emp);
+    setEditingEmp(emp);
+    setEmpCode(emp.employee_code);
+    setEmpName(emp.full_name);
+    setEmpTitle(emp.job_title);
+    setEmpZone(sched.assignedZone);
+    setEmpWorkStart(sched.workStart);
+    setEmpWorkEnd(sched.workEnd);
+    setEmpWorkDays(sched.workDays);
+    setEmpWhatsappAlerts(sched.whatsappEnabled);
+    setEmpEmail(emp.email ?? "");
+    setEmpPhone(emp.phone_number ?? "");
+    setEmpBranchId(emp.branch_id ?? "");
+    setShowAddModal(true);
+  };
+
+  const toggleWorkDay = (dayKey: string) => {
+    setEmpWorkDays((prev) =>
+      prev.includes(dayKey) ? prev.filter((d) => d !== dayKey) : [...prev, dayKey]
+    );
+  };
+
+  const handleSaveEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setBannerMsg(null);
+    setWhatsappTestUrl(null);
     setSubmitting(true);
+    const schedulePayload = {
+      assigned_zone: empZone.trim() || "Salle Principale",
+      work_start: empWorkStart,
+      work_end: empWorkEnd,
+      work_days: empWorkDays,
+      whatsapp_alerts_enabled: empWhatsappAlerts,
+    };
     try {
-      await createEmployee({
-        employee_code: empCode,
-        full_name: empName,
-        job_title: empTitle,
-        department: empDept.trim() || undefined,
-        email: empEmail.trim() || undefined,
-        phone_number: empPhone.trim() || undefined,
-        branch_id: empBranchId || null,
-      });
+      if (editingEmp) {
+        await updateEmployee(editingEmp.id, {
+          full_name: empName.trim(),
+          job_title: empTitle.trim(),
+          department: empZone.trim() || null,
+          email: empEmail.trim() || null,
+          phone_number: empPhone.trim() || null,
+          branch_id: empBranchId || null,
+          schedule: schedulePayload,
+        });
+        setBannerMsg(
+          `Affectation et horaires de ${empName.trim()} mis à jour (${empZone} · ${empWorkStart}–${empWorkEnd}).`
+        );
+      } else {
+        await createEmployee({
+          employee_code: empCode.trim().toUpperCase(),
+          full_name: empName.trim(),
+          job_title: empTitle.trim(),
+          department: empZone.trim() || undefined,
+          email: empEmail.trim() || undefined,
+          phone_number: empPhone.trim() || undefined,
+          branch_id: empBranchId || null,
+          schedule: schedulePayload,
+        });
+        setBannerMsg(
+          `${empName.trim()} ajouté(e) sur la zone « ${empZone} » (${empWorkStart}–${empWorkEnd}) avec routage WhatsApp prêt.`
+        );
+      }
       setShowAddModal(false);
-      setEmpCode("");
-      setEmpName("");
-      setEmpTitle("");
-      setEmpDept("");
-      setEmpEmail("");
-      setEmpPhone("");
-      setBannerMsg("Employee profile created cleanly.");
+      setEditingEmp(null);
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Unable to create employee.");
+      setErrorMsg(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer l'employé.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleTestWhatsappAlert = async (emp: EmployeeData) => {
+    const sched = readScheduleField(emp);
+    setErrorMsg(null);
+    setBannerMsg(null);
+    setWhatsappTestUrl(null);
+    try {
+      const res = await dispatchVisionDelayAlert({
+        table_number: sched.assignedZone,
+        wait_minutes: 10,
+        server_name: emp.full_name,
+        server_phone: emp.phone_number ?? null,
+        custom_note: `Test d'alerte automatique CAFFÉA (${sched.assignedZone} · ${sched.workStart}-${sched.workEnd}).`,
+      });
+      setWhatsappTestUrl(res.whatsapp_url);
+      setBannerMsg(
+        res.whatsapp_api_sent
+          ? `Alerte WhatsApp envoyée directement à ${emp.full_name} (${emp.phone_number}) !`
+          : `Alerte enregistrée pour ${emp.full_name}. Cliquez sur « Ouvrir WhatsApp » pour envoyer le test.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiClientError ? err.detail : "Impossible de tester l'alerte WhatsApp."
+      );
     }
   };
 
@@ -209,10 +369,10 @@ export function EmployeeManagementView() {
       setShowInviteModal(false);
       setInvEmail("");
       setInvEmpId("");
-      setBannerMsg("Single-use signed invitation created and logged in audit trail.");
+      setBannerMsg("Invitation sécurisée à usage unique créée et envoyée.");
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Unable to create invitation.");
+      setErrorMsg(err instanceof ApiClientError ? err.detail : "Impossible de créer l'invitation.");
     } finally {
       setSubmitting(false);
     }
@@ -224,14 +384,14 @@ export function EmployeeManagementView() {
     try {
       if (emp.employment_status === "suspended") {
         await reactivateEmployee(emp.id);
-        setBannerMsg(`${emp.full_name} reactivated.`);
+        setBannerMsg(`${emp.full_name} réactivé(e).`);
       } else {
         await suspendEmployee(emp.id);
-        setBannerMsg(`${emp.full_name} suspended and active org sessions revoked.`);
+        setBannerMsg(`${emp.full_name} suspendu(e) et sessions révoquées.`);
       }
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Unable to update status.");
+      setErrorMsg(err instanceof ApiClientError ? err.detail : "Mise à jour impossible.");
     }
   };
 
@@ -241,10 +401,10 @@ export function EmployeeManagementView() {
     setBannerMsg(null);
     try {
       await uploadEmployeePhoto(empId, file);
-      setBannerMsg("Private employee photo validated (magic bytes) and saved securely.");
+      setBannerMsg("Photo employé validée et enregistrée en privé.");
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Photo upload rejected.");
+      setErrorMsg(err instanceof ApiClientError ? err.detail : "Téléversement photo refusé.");
     }
   };
 
@@ -262,8 +422,7 @@ export function EmployeeManagementView() {
         confirm_password: confirmPassword.trim() || undefined,
       });
       setBannerMsg(
-        `${res.message} (Sessions revoked: ${res.removal_record.revoked_sessions_count}, ` +
-          `Invitations cancelled: ${res.removal_record.revoked_invitations_count})`
+        `${res.message} (Sessions révoquées : ${res.removal_record.revoked_sessions_count})`
       );
       setRemoveTarget(null);
       setJustification("");
@@ -271,7 +430,7 @@ export function EmployeeManagementView() {
       setConfirmPassword("");
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Employee removal failed.");
+      setErrorMsg(err instanceof ApiClientError ? err.detail : "Retrait employé refusé.");
     } finally {
       setSubmitting(false);
     }
@@ -281,6 +440,25 @@ export function EmployeeManagementView() {
   const justificationLooksValid =
     trimmedJustification.length >= 12 &&
     trimmedJustification.split(/\s+/).filter(Boolean).length >= 2;
+
+  const activeEmps = employees.filter((e) => e.employment_status === "active");
+  const whatsappReadyCount = activeEmps.filter((e) => {
+    const s = readScheduleField(e);
+    return Boolean(e.phone_number?.trim()) && s.whatsappEnabled;
+  }).length;
+
+  const filteredEmployees = employees.filter((emp) => {
+    const sched = readScheduleField(emp);
+    if (zoneFilter !== "all" && sched.assignedZone.toLowerCase() !== zoneFilter.toLowerCase()) {
+      return false;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [emp.full_name, emp.employee_code, emp.job_title, sched.assignedZone, emp.phone_number ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  });
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -307,36 +485,63 @@ export function EmployeeManagementView() {
           imageSrc="/images/hero/chapter-4-lounge.jpg"
           eyebrow={<span>{t("eyebrow")}</span>}
           title={t("title")}
-          subtitle="Gérez vos collaborateurs, leurs rôles, leurs invitations et le journal d'accès en toute sérénité."
+          subtitle="Affectez chaque serveur ou barista à sa zone, définissez ses horaires et son numéro WhatsApp pour recevoir automatiquement les alertes caméras & retards commandes."
         />
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
-          </div>
 
-          {authMe?.active_organization_id ? (
-            <div className="flex flex-wrap items-center gap-2.5">
+        {/* Quick Team Summary & Actions */}
+        {authMe?.active_organization_id ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card className="p-4">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Équipe active
+              </p>
+              <p className="mt-1 font-mono text-2xl font-bold text-foreground">
+                {activeEmps.length}
+              </p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Alertes WhatsApp IA prêtes
+              </p>
+              <p className="mt-1 font-mono text-2xl font-bold text-sage">
+                {whatsappReadyCount}
+              </p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Invitations en attente
+              </p>
+              <p className="mt-1 font-mono text-2xl font-bold text-primary">
+                {invitations.filter((i) => i.status === "pending").length}
+              </p>
+            </Card>
+            <Card className="p-4 flex flex-col justify-center gap-2">
               {perms.has("employees.create") ? (
-                <Button variant="primary" onClick={() => setShowAddModal(true)}>
+                <Button variant="gold" size="sm" onClick={openCreateModal} className="w-full">
                   <UserPlus className="h-4 w-4" aria-hidden="true" />
                   <span>{t("addBtn")}</span>
                 </Button>
               ) : null}
               {perms.has("employees.invite") ? (
-                <Button variant="secondary" onClick={() => setShowInviteModal(true)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setShowInviteModal(true)}
+                  className="w-full"
+                >
                   <MailPlus className="h-4 w-4" aria-hidden="true" />
                   <span>{t("inviteBtn")}</span>
                 </Button>
               ) : null}
-            </div>
-          ) : null}
-        </div>
+            </Card>
+          </div>
+        ) : null}
 
         {!loading && !authMe ? (
           <Card className="p-8 text-center space-y-4">
             <Coffee className="mx-auto h-8 w-8 text-brass" aria-hidden="true" />
             <p className="text-sm text-muted-foreground">
-              Sign in as an authorized owner or manager to manage employees and audit records.
+              Connectez-vous en tant que responsable pour gérer votre équipe.
             </p>
             <Link
               href="/login"
@@ -348,8 +553,19 @@ export function EmployeeManagementView() {
         ) : null}
 
         {bannerMsg ? (
-          <div className="rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
-            {bannerMsg}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
+            <span>{bannerMsg}</span>
+            {whatsappTestUrl ? (
+              <a
+                href={whatsappTestUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>Ouvrir WhatsApp</span>
+              </a>
+            ) : null}
           </div>
         ) : null}
         {errorMsg ? (
@@ -363,7 +579,7 @@ export function EmployeeManagementView() {
         {lastDevToken ? (
           <div className="rounded-xl border border-brass/40 bg-brass/10 px-4 py-3 text-xs space-y-1">
             <p className="font-semibold text-foreground">
-              Local Dev Single-Use Invitation Token (pass to /invitations/accept):
+              Code d&apos;invitation (à transmettre à l&apos;employé sur /invitations/accept) :
             </p>
             <p className="font-mono select-all text-primary">{lastDevToken}</p>
           </div>
@@ -372,63 +588,94 @@ export function EmployeeManagementView() {
         {authMe?.active_organization_id ? (
           <>
             {/* Navigation Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-border pb-3">
-              <Button
-                size="sm"
-                variant={tab === "directory" ? "primary" : "ghost"}
-                onClick={() => setTab("directory")}
-              >
-                <Users className="h-4 w-4" aria-hidden="true" />
-                <span>
-                  {t("tabs.directory")} ({employees.length})
-                </span>
-              </Button>
-              {perms.has("employees.invite") ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  variant={tab === "invitations" ? "primary" : "ghost"}
-                  onClick={() => setTab("invitations")}
+                  variant={tab === "directory" ? "primary" : "ghost"}
+                  onClick={() => setTab("directory")}
                 >
-                  <MailPlus className="h-4 w-4" aria-hidden="true" />
+                  <Users className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    {t("tabs.invitations")} ({invitations.length})
+                    {t("tabs.directory")} ({employees.length})
                   </span>
                 </Button>
-              ) : null}
-              {perms.has("employees.removal_audit.read") ? (
-                <Button
-                  size="sm"
-                  variant={tab === "removalHistory" ? "primary" : "ghost"}
-                  onClick={() => setTab("removalHistory")}
-                >
-                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {t("tabs.removalHistory")} ({removalHistory.length})
-                  </span>
-                </Button>
+                {perms.has("employees.invite") ? (
+                  <Button
+                    size="sm"
+                    variant={tab === "invitations" ? "primary" : "ghost"}
+                    onClick={() => setTab("invitations")}
+                  >
+                    <MailPlus className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {t("tabs.invitations")} ({invitations.length})
+                    </span>
+                  </Button>
+                ) : null}
+                {perms.has("employees.removal_audit.read") ? (
+                  <Button
+                    size="sm"
+                    variant={tab === "removalHistory" ? "primary" : "ghost"}
+                    onClick={() => setTab("removalHistory")}
+                  >
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {t("tabs.removalHistory")} ({removalHistory.length})
+                    </span>
+                  </Button>
+                ) : null}
+              </div>
+
+              {tab === "directory" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Rechercher un employé..."
+                      className="h-9 rounded-full border border-border bg-card pl-8 pr-3 text-xs outline-none focus:border-brass"
+                    />
+                  </div>
+                  <select
+                    aria-label="Filtrer par zone"
+                    value={zoneFilter}
+                    onChange={(e) => setZoneFilter(e.target.value)}
+                    className="h-9 rounded-full border border-border bg-card px-3 text-xs"
+                  >
+                    <option value="all">Toutes les zones</option>
+                    {ZONE_PRESETS.map((z) => (
+                      <option key={z} value={z}>
+                        {z}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               ) : null}
             </div>
 
             {/* TAB 1: EMPLOYEE DIRECTORY */}
             {tab === "directory" ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {employees.map((emp) => {
+                {filteredEmployees.map((emp) => {
                   const isRemoved = emp.employment_status === "removed";
                   const isSuspended = emp.employment_status === "suspended";
+                  const sched = readScheduleField(emp);
+                  const hasWhatsapp = Boolean(emp.phone_number?.trim()) && sched.whatsappEnabled;
                   return (
-                    <Card key={emp.id} className={cn(isRemoved && "opacity-75")}>
+                    <Card key={emp.id} className={cn(isRemoved && "opacity-70")}>
                       <CardHeader className="pb-3">
                         <div className="flex items-start justify-between gap-3">
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <CardTitle>{emp.full_name}</CardTitle>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <CardTitle className="text-lg">{emp.full_name}</CardTitle>
                               <span className="font-mono text-xs text-muted-foreground">
                                 {emp.employee_code}
                               </span>
                             </div>
-                            <CardDescription>
+                            <CardDescription className="font-medium text-foreground/80">
                               {emp.job_title}
-                              {emp.department ? ` · ${emp.department}` : ""}
                             </CardDescription>
                           </div>
                           <div className="flex flex-wrap gap-1.5 justify-end">
@@ -441,7 +688,7 @@ export function EmployeeManagementView() {
                                     : "sage"
                               }
                             >
-                              {emp.employment_status}
+                              {isRemoved ? "Retiré" : isSuspended ? "Suspendu" : "Actif"}
                             </Badge>
                             <Badge variant={emp.has_login_account ? "brass" : "default"}>
                               {emp.has_login_account
@@ -451,18 +698,76 @@ export function EmployeeManagementView() {
                           </div>
                         </div>
                       </CardHeader>
-                      <CardContent className="space-y-4">
-                        <div className="text-xs text-muted-foreground space-y-1">
-                          {emp.email ? <p>{emp.email}</p> : null}
-                          {emp.phone_number ? <p>{emp.phone_number}</p> : null}
+                      <CardContent className="space-y-3.5">
+                        {/* Zone, Schedule & WhatsApp Routing Badges */}
+                        <div className="grid grid-cols-1 gap-2 rounded-xl border border-border/80 bg-muted/30 p-3 text-xs sm:grid-cols-2">
+                          <div className="flex items-center gap-2">
+                            <MapPin className="h-3.5 w-3.5 text-brass shrink-0" />
+                            <span>
+                              Zone : <strong className="text-foreground">{sched.assignedZone}</strong>
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-3.5 w-3.5 text-brass shrink-0" />
+                            <span className="font-mono">
+                              {sched.workStart} – {sched.workEnd}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 sm:col-span-2">
+                            <Phone className="h-3.5 w-3.5 text-sage shrink-0" />
+                            <span className="font-mono">
+                              {emp.phone_number || "Aucun numéro WhatsApp renseigné"}
+                            </span>
+                            {hasWhatsapp ? (
+                              <Badge variant="sage" className="ms-auto">
+                                <BellRing className="h-2.5 w-2.5" />
+                                Alertes WhatsApp IA
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="ms-auto">
+                                WhatsApp inactif
+                              </Badge>
+                            )}
+                          </div>
                         </div>
+
+                        {emp.email ? (
+                          <p className="text-xs text-muted-foreground">E-mail : {emp.email}</p>
+                        ) : null}
 
                         {!isRemoved ? (
                           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
                             {perms.has("employees.update") ? (
-                              <label className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}>
+                              <Button
+                                size="sm"
+                                variant="gold"
+                                onClick={() => openEditModal(emp)}
+                              >
+                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Modifier zone &amp; horaire</span>
+                              </Button>
+                            ) : null}
+
+                            {hasWhatsapp && perms.has("vision.manage") ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => void handleTestWhatsappAlert(emp)}
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Tester WhatsApp</span>
+                              </Button>
+                            ) : null}
+
+                            {perms.has("employees.update") ? (
+                              <label
+                                className={cn(
+                                  buttonVariants({ variant: "secondary", size: "sm" }),
+                                  "cursor-pointer"
+                                )}
+                              >
                                 <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t("uploadPhoto")}</span>
+                                <span>Photo</span>
                                 <input
                                   type="file"
                                   accept="image/jpeg,image/png,image/webp"
@@ -519,7 +824,7 @@ export function EmployeeManagementView() {
                     <div className="space-y-1">
                       <p className="text-sm font-semibold">{inv.email}</p>
                       <p className="text-xs text-muted-foreground">
-                        {inv.role_name} · Expires {new Date(inv.expires_at).toLocaleString()}
+                        {inv.role_name} · Expire le {new Date(inv.expires_at).toLocaleString()}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -543,7 +848,7 @@ export function EmployeeManagementView() {
                             triggerRefresh();
                           }}
                         >
-                          Revoke
+                          Révoquer
                         </Button>
                       ) : null}
                     </div>
@@ -568,7 +873,7 @@ export function EmployeeManagementView() {
                             </span>
                           </CardTitle>
                           <CardDescription>
-                            Removed by {rec.acting_user_name ?? rec.acting_user_id} ·{" "}
+                            Retiré par {rec.acting_user_name ?? rec.acting_user_id} ·{" "}
                             {new Date(rec.created_at).toLocaleString()}
                           </CardDescription>
                         </div>
@@ -580,14 +885,9 @@ export function EmployeeManagementView() {
                         {rec.justification_text}
                       </div>
                       <div className="flex flex-wrap gap-3 font-mono text-muted-foreground">
-                        <span>Event: {rec.id.slice(0, 8)}…</span>
-                        <span>
-                          Membership: {rec.previous_membership_status ?? "none"} →{" "}
-                          {rec.new_membership_status ?? "none"}
-                        </span>
-                        <span>Sessions revoked: {rec.revoked_sessions_count}</span>
-                        <span>Invites cancelled: {rec.revoked_invitations_count}</span>
-                        <span>Global user preserved: {String(rec.global_user_preserved)}</span>
+                        <span>Réf : {rec.id.slice(0, 8)}…</span>
+                        <span>Sessions révoquées : {rec.revoked_sessions_count}</span>
+                        <span>Invitations annulées : {rec.revoked_invitations_count}</span>
                       </div>
                     </CardContent>
                   </Card>
@@ -598,75 +898,190 @@ export function EmployeeManagementView() {
         ) : null}
       </main>
 
-      {/* ADD EMPLOYEE MODAL */}
+      {/* ADD / EDIT EMPLOYEE MODAL (WITH ZONE, SCHEDULE & WHATSAPP ALERTS) */}
       {showAddModal ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/65 p-4 backdrop-blur-xs overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
-          <Card className="w-full max-w-lg">
+          <Card className="w-full max-w-xl max-h-[92vh] overflow-y-auto">
             <CardHeader className="flex-row items-center justify-between">
-              <CardTitle>{t("addBtn")}</CardTitle>
+              <div>
+                <CardTitle>
+                  {editingEmp
+                    ? `Modifier ${editingEmp.full_name} (Zone & Horaire)`
+                    : "Ajouter un membre d'équipe"}
+                </CardTitle>
+                <CardDescription>
+                  Définissez son poste, son numéro WhatsApp, sa zone de service et ses horaires
+                  (modifiables à tout moment).
+                </CardDescription>
+              </div>
               <Button variant="ghost" size="icon" onClick={() => setShowAddModal(false)}>
                 <X className="h-4 w-4" aria-hidden="true" />
               </Button>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleCreateEmployee} className="space-y-3.5">
+              <form onSubmit={handleSaveEmployee} className="space-y-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input
-                    label="Employee ID"
+                    label="Matricule"
                     required
+                    disabled={Boolean(editingEmp)}
                     value={empCode}
                     onChange={(e) => setEmpCode(e.target.value.toUpperCase())}
                     placeholder="EMP-001"
                   />
                   <Input
-                    label="Full name"
+                    label="Nom complet"
                     required
                     value={empName}
                     onChange={(e) => setEmpName(e.target.value)}
                     placeholder="Youssef Benali"
                   />
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
+                {/* Job Title + Quick Presets */}
+                <div className="space-y-1.5">
                   <Input
-                    label="Job title"
+                    label="Poste / Fonction"
                     required
                     value={empTitle}
                     onChange={(e) => setEmpTitle(e.target.value)}
-                    placeholder="Barista"
+                    placeholder="Serveur"
                   />
-                  <Input
-                    label="Department"
-                    value={empDept}
-                    onChange={(e) => setEmpDept(e.target.value)}
-                    placeholder="Coffee Bar"
-                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {ROLE_PRESETS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setEmpTitle(r)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer",
+                          empTitle === r
+                            ? "border-primary bg-primary/15 text-foreground"
+                            : "border-border text-muted-foreground hover:border-brass/60"
+                        )}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                {/* Zone Assignment + Quick Presets */}
+                <div className="space-y-1.5">
+                  <Input
+                    label="Zone d'occupation dans le café"
+                    required
+                    value={empZone}
+                    onChange={(e) => setEmpZone(e.target.value)}
+                    placeholder="Salle Principale / Terrasse / Comptoir"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {ZONE_PRESETS.map((z) => (
+                      <button
+                        key={z}
+                        type="button"
+                        onClick={() => setEmpZone(z)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer",
+                          empZone === z
+                            ? "border-brass bg-brass/20 text-foreground"
+                            : "border-border text-muted-foreground hover:border-brass/60"
+                        )}
+                      >
+                        {z}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Work Hours & Days */}
+                <div className="space-y-2.5 rounded-2xl border border-border bg-muted/25 p-3.5">
+                  <p className="text-xs font-semibold text-foreground">
+                    Horaire de travail habituel (utilisé pour le routage des alertes IA)
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Input
+                      label="Début de service"
+                      type="time"
+                      required
+                      value={empWorkStart}
+                      onChange={(e) => setEmpWorkStart(e.target.value)}
+                    />
+                    <Input
+                      label="Fin de service"
+                      type="time"
+                      required
+                      value={empWorkEnd}
+                      onChange={(e) => setEmpWorkEnd(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WORK_DAYS.map((d) => {
+                      const on = empWorkDays.includes(d.key);
+                      return (
+                        <button
+                          key={d.key}
+                          type="button"
+                          onClick={() => toggleWorkDay(d.key)}
+                          className={cn(
+                            "rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                            on
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background text-muted-foreground"
+                          )}
+                        >
+                          {d.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* WhatsApp Phone + Auto Alert Toggle */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input
-                    label="Email (optional)"
+                    label="Téléphone WhatsApp (ex. +212 6...)"
+                    value={empPhone}
+                    onChange={(e) => setEmpPhone(e.target.value)}
+                    placeholder="+212 6 12 34 56 78"
+                  />
+                  <Input
+                    label="E-mail (optionnel)"
                     type="email"
                     value={empEmail}
                     onChange={(e) => setEmpEmail(e.target.value)}
                   />
-                  <Input
-                    label="Phone (optional)"
-                    value={empPhone}
-                    onChange={(e) => setEmpPhone(e.target.value)}
-                  />
                 </div>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sage/40 bg-sage/8 p-3 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={empWhatsappAlerts}
+                    onChange={(e) => setEmpWhatsappAlerts(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong className="text-foreground">
+                      Recevoir automatiquement les alertes retard commandes &amp; caméras IA sur
+                      WhatsApp
+                    </strong>{" "}
+                    pendant ses horaires et sur sa zone d&apos;affectation.
+                  </span>
+                </label>
+
                 {branches.length > 0 ? (
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-medium">Branch</label>
+                    <label className="text-xs font-medium">Établissement / Branche</label>
                     <select
                       value={empBranchId}
                       onChange={(e) => setEmpBranchId(e.target.value)}
                       className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                     >
-                      <option value="">All / Unassigned</option>
+                      <option value="">Toutes les branches</option>
                       {branches.map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.name} ({b.code})
@@ -675,8 +1090,13 @@ export function EmployeeManagementView() {
                     </select>
                   </div>
                 ) : null}
-                <Button type="submit" variant="primary" disabled={submitting} className="w-full">
-                  {t("addBtn")}
+
+                <Button type="submit" variant="gold" disabled={submitting} className="w-full">
+                  {submitting
+                    ? "Enregistrement..."
+                    : editingEmp
+                      ? "Enregistrer les modifications"
+                      : "Ajouter l'employé"}
                 </Button>
               </form>
             </CardContent>
@@ -701,14 +1121,14 @@ export function EmployeeManagementView() {
             <CardContent>
               <form onSubmit={handleCreateInvitation} className="space-y-3.5">
                 <Input
-                  label="Employee email"
+                  label="Adresse e-mail de l'employé"
                   type="email"
                   required
                   value={invEmail}
                   onChange={(e) => setInvEmail(e.target.value)}
                 />
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium">Role</label>
+                  <label className="text-xs font-medium">Rôle plateforme</label>
                   <select
                     value={invRoleSlug}
                     onChange={(e) => setInvRoleSlug(e.target.value)}
@@ -722,13 +1142,13 @@ export function EmployeeManagementView() {
                   </select>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium">Link to employee profile (optional)</label>
+                  <label className="text-xs font-medium">Relier à une fiche employé</label>
                   <select
                     value={invEmpId}
                     onChange={(e) => setInvEmpId(e.target.value)}
                     className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                   >
-                    <option value="">None</option>
+                    <option value="">Aucune</option>
                     {employees
                       .filter((e) => e.employment_status !== "removed")
                       .map((e) => (
@@ -744,7 +1164,7 @@ export function EmployeeManagementView() {
                     checked={invAllBranches}
                     onChange={(e) => setInvAllBranches(e.target.checked)}
                   />
-                  <span>Grant access to all branches</span>
+                  <span>Donner accès à toutes les branches</span>
                 </label>
                 <Button type="submit" variant="primary" disabled={submitting} className="w-full">
                   {t("inviteBtn")}
@@ -755,7 +1175,7 @@ export function EmployeeManagementView() {
         </div>
       ) : null}
 
-      {/* MANDATORY-JUSTIFICATION REMOVE EMPLOYEE MODAL (Section 5.4) */}
+      {/* MANDATORY-JUSTIFICATION REMOVE EMPLOYEE MODAL */}
       {removeTarget ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm"
@@ -812,7 +1232,7 @@ export function EmployeeManagementView() {
                     className="w-full rounded-xl border border-border bg-background p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-terracotta"
                   />
                   <span className="font-mono text-[11px] text-muted-foreground">
-                    {trimmedJustification.length} / 12+ chars
+                    {trimmedJustification.length} / 12+ car.
                   </span>
                 </div>
 

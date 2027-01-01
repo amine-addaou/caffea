@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
@@ -44,6 +46,7 @@ from app.services.billing_service import (
     enforce_branch_entitlement,
     provision_trial_subscription,
 )
+from app.services.cafe_hours import DEFAULT_OPENING_HOURS, normalize_opening_hours
 from app.services.storage_service import (
     PrivateFileDownload,
     resolve_private_download,
@@ -62,6 +65,22 @@ CORE_ALWAYS_AVAILABLE_MODULES: dict[str, bool] = {
     "analytics": True,
     "ai_assistant": True,
 }
+
+
+def _to_org_response(org: Organization) -> OrganizationResponse:
+    resp = OrganizationResponse.model_validate(org)
+    prefs: dict[str, Any] = (
+        org.business_preferences if isinstance(org.business_preferences, dict) else {}
+    )
+    logo = prefs.get("logo_data_url")
+    resp.logo_data_url = logo if isinstance(logo, str) and logo.strip() else None
+    resp.daily_report_enabled = bool(prefs.get("daily_report_enabled", True))
+    rep_email = prefs.get("daily_report_email")
+    resp.daily_report_email = (
+        rep_email if isinstance(rep_email, str) and rep_email.strip() else None
+    )
+    resp.opening_hours = normalize_opening_hours(org.opening_hours)
+    return resp
 
 
 def _slugify(name: str) -> str:
@@ -101,6 +120,14 @@ async def create_organization(
     initial_modules = derive_enabled_modules(default_equipment, {})
 
     org_id = uuid.uuid4()
+    initial_prefs: dict[str, Any] = {"daily_report_enabled": True}
+    if payload.logo_data_url:
+        initial_prefs["logo_data_url"] = payload.logo_data_url
+    initial_hours = (
+        normalize_opening_hours(payload.opening_hours)
+        if payload.opening_hours
+        else dict(DEFAULT_OPENING_HOURS)
+    )
     async with db_session(user_id=principal.user_id, organization_id=org_id) as db:
         org = Organization(
             id=org_id,
@@ -113,6 +140,7 @@ async def create_organization(
             city=payload.city,
             contact_email=str(payload.contact_email) if payload.contact_email else None,
             contact_phone=payload.contact_phone,
+            opening_hours=initial_hours,
             currency=payload.currency,
             timezone=payload.timezone,
             reporting_language=payload.reporting_language,
@@ -120,6 +148,7 @@ async def create_organization(
             table_capacity=payload.table_capacity,
             equipment_profile=default_equipment.model_dump(),
             enabled_modules=initial_modules,
+            business_preferences=initial_prefs,
         )
         db.add(org)
         await db.flush()
@@ -205,7 +234,7 @@ async def create_organization(
             details={"name": org.name, "currency": org.currency},
         )
         await db.flush()
-        return OrganizationResponse.model_validate(org)
+        return _to_org_response(org)
 
 
 async def get_current_organization(principal: AuthPrincipal) -> OrganizationResponse:
@@ -223,7 +252,7 @@ async def get_current_organization(principal: AuthPrincipal) -> OrganizationResp
                 detail="Active organization was not found.",
                 status_code=404,
             )
-        return OrganizationResponse.model_validate(org)
+        return _to_org_response(org)
 
 
 async def update_current_organization(
@@ -239,10 +268,36 @@ async def update_current_organization(
                 select(Organization).where(Organization.id == principal.organization_id)
             )
         ).scalar_one()
+        prefs: dict[str, Any] = dict(org.business_preferences or {})
+        prefs_changed = False
+
         for field, value in updates.items():
+            if field == "logo_data_url":
+                if value:
+                    prefs["logo_data_url"] = value
+                else:
+                    prefs.pop("logo_data_url", None)
+                prefs_changed = True
+                continue
+            if field == "daily_report_enabled":
+                prefs["daily_report_enabled"] = bool(value)
+                prefs_changed = True
+                continue
+            if field == "daily_report_email":
+                if value:
+                    prefs["daily_report_email"] = str(value).lower()
+                else:
+                    prefs.pop("daily_report_email", None)
+                prefs_changed = True
+                continue
+            if field == "opening_hours" and isinstance(value, dict):
+                value = normalize_opening_hours(value)
             if field in ("country", "currency") and isinstance(value, str):
                 value = value.upper()
             setattr(org, field, value)
+
+        if prefs_changed:
+            org.business_preferences = prefs
 
         await record_audit_event(
             db,
@@ -256,7 +311,7 @@ async def update_current_organization(
             details={"updated_fields": sorted(updates.keys())},
         )
         await db.flush()
-        return OrganizationResponse.model_validate(org)
+        return _to_org_response(org)
 
 
 async def upload_private_organization_logo(
@@ -289,6 +344,11 @@ async def upload_private_organization_logo(
             data=data,
         )
         org.logo_file_key = metadata.storage_key
+        if len(data) <= 185_000:
+            prefs = dict(org.business_preferences or {})
+            b64 = base64.b64encode(data).decode("ascii")
+            prefs["logo_data_url"] = f"data:{validated.content_type};base64,{b64}"
+            org.business_preferences = prefs
         await record_audit_event(
             db,
             action="organization.logo_uploaded",
@@ -297,7 +357,7 @@ async def upload_private_organization_logo(
             organization_id=org.id,
             actor_user_id=principal.user_id,
         )
-        return OrganizationResponse.model_validate(org)
+        return _to_org_response(org)
 
 
 async def download_private_organization_logo(principal: AuthPrincipal) -> PrivateFileDownload:
@@ -372,7 +432,7 @@ async def complete_onboarding(
             },
         )
         await db.flush()
-        return OrganizationResponse.model_validate(org)
+        return _to_org_response(org)
 
 
 async def list_branches(principal: AuthPrincipal) -> list[BranchResponse]:

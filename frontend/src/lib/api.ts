@@ -93,15 +93,29 @@ export interface AuthMeResponse {
   memberships: MembershipSummary[];
 }
 
+export interface OpeningHoursDay {
+  open: string;
+  close: string;
+  closed: boolean;
+}
+
+export type OpeningHoursMap = Record<string, OpeningHoursDay>;
+
 export interface OrganizationData {
   id: string;
   name: string;
   slug: string;
+  logo_data_url?: string | null;
+  daily_report_enabled?: boolean;
+  daily_report_email?: string | null;
   description: string | null;
   business_category: string;
   address: string | null;
   country: string;
   city: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  opening_hours?: OpeningHoursMap;
   currency: string;
   timezone: string;
   reporting_language: string;
@@ -112,6 +126,94 @@ export interface OrganizationData {
   onboarding_completed_at: string | null;
   status: string;
   created_at: string;
+}
+
+export interface ActiveSessionData {
+  id: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  is_current: boolean;
+}
+
+export interface DailyReportTopProductData {
+  name: string;
+  quantity: number;
+  revenue: string;
+}
+
+export interface DailyReportLowStockItemData {
+  name: string;
+  current_quantity: string;
+  min_stock_level: string;
+  unit: string;
+}
+
+export interface DailyCafeReportData {
+  cafe_name: string;
+  cafe_city?: string | null;
+  cafe_logo_url?: string | null;
+  report_date: string;
+  opening_hours_label: string;
+  currency: string;
+  total_revenue: string;
+  orders_count: number;
+  average_ticket: string;
+  qr_orders_count: number;
+  pos_orders_count: number;
+  cancelled_orders_count: number;
+  top_products: DailyReportTopProductData[];
+  reservations_total: number;
+  reservations_seated: number;
+  reservations_no_show: number;
+  reservations_waitlist: number;
+  people_entries_today: number;
+  peak_occupancy: number;
+  avg_counter_wait_seconds: number;
+  pending_till_reviews: number;
+  low_stock_count: number;
+  critical_stock_count: number;
+  low_stock_items: DailyReportLowStockItemData[];
+  shifts_scheduled: number;
+  staff_on_time: number;
+  staff_late_or_missing: number;
+  new_customers_today: number;
+  loyalty_points_awarded: number;
+  reviews_today: number;
+  average_rating_today?: string | null;
+  open_complaints_count: number;
+  recommendations_fr: string[];
+  recipient_email?: string | null;
+  email_delivery_status?: string | null;
+  html_preview?: string | null;
+}
+
+export interface RfmSegmentSummaryData {
+  segment_key: "champions" | "loyal_regulars" | "new_customers" | "at_risk" | "hibernating";
+  label_fr: string;
+  description_fr: string;
+  customer_count: number;
+  opted_in_count: number;
+  total_revenue: string;
+  recommended_action_fr: string;
+}
+
+export interface SlowMoverPromoSuggestionData {
+  product_id: string;
+  product_name: string;
+  price: string;
+  currency: string;
+  units_sold_30d: number;
+  suggested_discount_pct: number;
+  suggested_headline_fr: string;
+}
+
+export interface RfmInsightsData {
+  total_customers: number;
+  opted_in_total: number;
+  segments: RfmSegmentSummaryData[];
+  slow_mover_suggestions: SlowMoverPromoSuggestionData[];
 }
 
 export interface BranchData {
@@ -294,6 +396,50 @@ export const confirmMfa = (code: string) =>
 export const fetchAuthMe = (signal?: AbortSignal) =>
   apiRequest<AuthMeResponse>("/auth/me", { signal });
 
+export const updateMyProfile = (payload: {
+  full_name?: string;
+  phone_number?: string | null;
+  preferred_ui_locale?: "fr" | "en" | "ar" | "ary";
+  preferred_ai_locale?: "fr" | "en" | "ar" | "ary";
+  timezone?: string;
+}) =>
+  apiRequest<AuthMeResponse["user"]>("/auth/me", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const changeMyPassword = (payload: {
+  current_password: string;
+  new_password: string;
+  confirm_new_password: string;
+  revoke_other_sessions?: boolean;
+}) =>
+  apiRequest<{ status: string; other_sessions_revoked: number }>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchActiveSessions = (signal?: AbortSignal) =>
+  apiRequest<ActiveSessionData[]>("/auth/sessions", { signal });
+
+export const revokeActiveSession = (sessionId: string) =>
+  apiRequest<{ status: string }>(`/auth/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+
+export const deleteMyAccount = (payload: {
+  confirm_password: string;
+  confirmation_phrase: string;
+  mfa_code?: string;
+}) =>
+  apiRequest<{ status: "deleted"; message: string; sessions_revoked: number }>(
+    "/auth/delete-account",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+
 export const switchOrganization = (organization_id: string) =>
   apiRequest<{ active_organization_id: string }>("/auth/switch-organization", {
     method: "POST",
@@ -303,6 +449,7 @@ export const switchOrganization = (organization_id: string) =>
 export const createOrganization = (payload: {
   name: string;
   business_category: string;
+  description?: string;
   country: string;
   city?: string;
   address?: string;
@@ -313,6 +460,8 @@ export const createOrganization = (payload: {
   tax_rate_percent: number;
   table_capacity: number;
   first_branch_name: string;
+  opening_hours?: OpeningHoursMap;
+  logo_data_url?: string | null;
 }) =>
   apiRequest<OrganizationData>("/organizations", {
     method: "POST",
@@ -322,14 +471,46 @@ export const createOrganization = (payload: {
 export const fetchCurrentOrganization = (signal?: AbortSignal) =>
   apiRequest<OrganizationData>("/organizations/current", { signal });
 
+export const updateCurrentOrganization = (payload: {
+  name?: string;
+  description?: string | null;
+  city?: string | null;
+  address?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  opening_hours?: OpeningHoursMap;
+  timezone?: string;
+  reporting_language?: "fr" | "en" | "ar" | "ary";
+  logo_data_url?: string | null;
+  daily_report_enabled?: boolean;
+  daily_report_email?: string | null;
+}) =>
+  apiRequest<OrganizationData>("/organizations/current", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export const completeOnboarding = (payload: {
   equipment: EquipmentQuestionnairePayload;
   desired_modules: Record<string, boolean>;
+  opening_hours?: OpeningHoursMap;
 }) =>
   apiRequest<OrganizationData>("/organizations/current/onboarding", {
     method: "PUT",
     body: JSON.stringify(payload),
   });
+
+export const fetchDailyReportPreview = (reportDate?: string, signal?: AbortSignal) => {
+  const qs = reportDate ? `?report_date=${encodeURIComponent(reportDate)}` : "";
+  return apiRequest<DailyCafeReportData>(`/analytics/daily-report/preview${qs}`, { signal });
+};
+
+export const sendDailyReportEmailNow = (reportDate?: string) => {
+  const qs = reportDate ? `?report_date=${encodeURIComponent(reportDate)}` : "";
+  return apiRequest<DailyCafeReportData>(`/analytics/daily-report/send${qs}`, {
+    method: "POST",
+  });
+};
 
 export const fetchBranches = (signal?: AbortSignal) =>
   apiRequest<BranchData[]>("/branches", { signal });
@@ -458,9 +639,29 @@ export const createEmployee = (payload: {
   phone_number?: string;
   branch_id?: string | null;
   start_date?: string | null;
+  schedule?: Record<string, unknown>;
+  employment_notes?: string;
 }) =>
   apiRequest<EmployeeData>("/employees", {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateEmployee = (
+  employeeId: string,
+  payload: {
+    full_name?: string;
+    job_title?: string;
+    department?: string | null;
+    email?: string | null;
+    phone_number?: string | null;
+    branch_id?: string | null;
+    schedule?: Record<string, unknown>;
+    employment_notes?: string | null;
+  }
+) =>
+  apiRequest<EmployeeData>(`/employees/${employeeId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 
@@ -690,10 +891,14 @@ export interface PublicMenuData {
   cafe: {
     name: string;
     slug: string;
+    logo_url?: string | null;
     description: string | null;
     city: string | null;
     currency: string;
     opening_hours: Record<string, unknown>;
+    is_open_now?: boolean;
+    today_hours_label?: string | null;
+    status_label_fr?: string | null;
     qr_code?: string | null;
     qr_label: string | null;
     order_mode: string | null;
@@ -907,6 +1112,19 @@ export const createQrCode = (payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export const batchGenerateQrCodes = (payload: {
+  branch_id: string;
+  include_takeaway?: boolean;
+  regenerate_existing?: boolean;
+}) =>
+  apiRequest<{ created_count: number; skipped_count: number; qr_codes: QRCodeData[] }>(
+    "/qr-codes/batch-generate",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
 
 export const toggleQrCodeActive = (qrId: string, is_active: boolean) =>
   apiRequest<QRCodeData>(`/qr-codes/${qrId}`, {
@@ -2356,6 +2574,23 @@ export interface MarketingCampaignData {
 export const fetchCustomers = (signal?: AbortSignal) =>
   apiRequest<CustomerData[]>("/customers", { signal });
 
+export const fetchRfmInsights = (signal?: AbortSignal) =>
+  apiRequest<RfmInsightsData>("/customers/rfm-segments", { signal });
+
+export const draftFeedbackReply = (
+  feedbackId: string,
+  locale: "fr" | "en" | "ar" | "ary"
+) =>
+  apiRequest<{
+    feedback_id: string;
+    locale: string;
+    draft_reply: string;
+    requires_human_review: boolean;
+  }>(`/feedback/${feedbackId}/draft-reply`, {
+    method: "POST",
+    body: JSON.stringify({ locale }),
+  });
+
 export const createCustomer = (payload: {
   full_name: string;
   email?: string;
@@ -2941,6 +3176,9 @@ export interface LiveCameraFusionData {
 export interface VisionLiveOperationsData {
   generated_at: string;
   organization_slug: string;
+  cafe_is_open?: boolean;
+  cafe_hours_label?: string;
+  cafe_status_label?: string;
   tables_total: number;
   tables_available: number;
   tables_occupied: number;
@@ -2977,6 +3215,10 @@ export interface DelayAlertDispatchData {
   status: "dispatched";
   alert_message_fr: string;
   whatsapp_url: string | null;
+  resolved_server_name?: string | null;
+  resolved_server_phone?: string | null;
+  whatsapp_api_sent?: boolean;
+  cafe_is_open?: boolean;
 }
 
 export type VisionHdEntityKind =

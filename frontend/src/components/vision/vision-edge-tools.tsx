@@ -2166,10 +2166,29 @@ export function CameraQrConnectModal({
   );
 }
 
+function escapePrintHtml(raw: string): string {
+  return raw
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function sanitizeSafeLogoUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function TableQrPrintModal({
   open,
   onClose,
   cafeName,
+  cafeLogoUrl,
   tableNumber,
   zone,
   menuPath,
@@ -2177,6 +2196,7 @@ export function TableQrPrintModal({
   open: boolean;
   onClose: () => void;
   cafeName: string;
+  cafeLogoUrl?: string | null;
   tableNumber: string;
   zone: string;
   menuPath: string;
@@ -2206,6 +2226,8 @@ export function TableQrPrintModal({
 
   if (!open) return null;
 
+  const safeLogo = sanitizeSafeLogoUrl(cafeLogoUrl);
+
   const handlePrint = () => {
     if (!qrDataUrl) return;
     const win = window.open("", "_blank", "width=520,height=720");
@@ -2213,14 +2235,21 @@ export function TableQrPrintModal({
       window.print();
       return;
     }
+    const safeCafe = escapePrintHtml(cafeName);
+    const safeTable = escapePrintHtml(tableNumber);
+    const safeZone = escapePrintHtml(zone);
+    const logoTag = safeLogo
+      ? `<img src="${safeLogo}" alt="${safeCafe}" class="logo" />`
+      : "";
     win.document.write(`<!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <title>Chevalet QR — Table ${tableNumber}</title>
+  <title>Chevalet QR — Table ${safeTable}</title>
   <style>
     body { margin: 0; font-family: Georgia, serif; background: #faf7f2; color: #1b0c06; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
     .card { width: 340px; border: 2px solid #c2984a; border-radius: 24px; background: #ffffff; padding: 32px 26px; text-align: center; box-shadow: 0 12px 32px rgba(27,12,6,0.08); }
+    .logo { width: 58px; height: 58px; object-fit: cover; border-radius: 14px; border: 1.5px solid #e6d5b8; margin: 0 auto 10px; display: block; }
     .eyebrow { font-family: sans-serif; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #9c7228; margin-bottom: 6px; }
     h1 { font-size: 28px; margin: 0 0 4px; }
     .zone { font-family: sans-serif; font-size: 13px; color: #6e594d; margin: 0 0 20px; }
@@ -2233,10 +2262,11 @@ export function TableQrPrintModal({
 </head>
 <body>
   <div class="card">
-    <div class="eyebrow">${cafeName}</div>
-    <h1>Table ${tableNumber}</h1>
-    <p class="zone">${zone}</p>
-    <div class="qr-wrap"><img src="${qrDataUrl}" alt="QR Table ${tableNumber}" /></div>
+    ${logoTag}
+    <div class="eyebrow">${safeCafe}</div>
+    <h1>Table ${safeTable}</h1>
+    <p class="zone">${safeZone}</p>
+    <div class="qr-wrap"><img src="${qrDataUrl}" alt="QR Table ${safeTable}" /></div>
     <p class="cta">Scannez pour consulter la carte &amp; commander</p>
     <p class="sub">Votre commande est envoyée directement à votre serveur.</p>
   </div>
@@ -2255,13 +2285,23 @@ export function TableQrPrintModal({
     >
       <div className="w-full max-w-md space-y-5 rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
-              Chevalet de table · Commande directe
-            </p>
-            <h3 className="font-editorial text-2xl font-semibold text-foreground">
-              Table {tableNumber} · {zone}
-            </h3>
+          <div className="flex items-center gap-3">
+            {safeLogo ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={safeLogo}
+                alt={cafeName}
+                className="h-10 w-10 rounded-xl border border-brass/40 object-cover"
+              />
+            ) : null}
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
+                Chevalet de table · Commande directe
+              </p>
+              <h3 className="font-editorial text-2xl font-semibold text-foreground">
+                Table {tableNumber} · {zone}
+              </h3>
+            </div>
           </div>
           <button
             type="button"
@@ -2303,6 +2343,186 @@ export function TableQrPrintModal({
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Imprimer le chevalet QR</span>
           </Button>
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label="Fermer"
+        onClick={onClose}
+        className="fixed inset-0 -z-10 cursor-pointer"
+      />
+    </div>
+  );
+}
+
+export interface BatchQrSheetItem {
+  id: string;
+  label: string;
+  subtitle: string;
+  menuPath: string;
+}
+
+export function BatchQrPrintSheetModal({
+  open,
+  onClose,
+  cafeName,
+  cafeLogoUrl,
+  items,
+}: {
+  open: boolean;
+  onClose: () => void;
+  cafeName: string;
+  cafeLogoUrl?: string | null;
+  items: BatchQrSheetItem[];
+}) {
+  const [qrMap, setQrMap] = React.useState<Record<string, string>>({});
+  const safeLogo = sanitizeSafeLogoUrl(cafeLogoUrl);
+
+  React.useEffect(() => {
+    if (!open || items.length === 0 || typeof window === "undefined") return;
+    let active = true;
+    const origin = window.location.origin;
+    Promise.all(
+      items.map(async (item) => {
+        const fullUrl = `${origin}${item.menuPath.startsWith("/") ? item.menuPath : `/${item.menuPath}`}`;
+        const url = await QRCode.toDataURL(fullUrl, {
+          width: 240,
+          margin: 2,
+          color: { dark: "#1B0C06", light: "#FFFFFF" },
+        });
+        return [item.id, url] as const;
+      })
+    )
+      .then((entries) => {
+        if (active) setQrMap(Object.fromEntries(entries));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open, items]);
+
+  if (!open) return null;
+
+  const handlePrintSheet = () => {
+    const win = window.open("", "_blank", "width=920,height=780");
+    if (!win) {
+      window.print();
+      return;
+    }
+    const safeCafe = escapePrintHtml(cafeName);
+    const logoTag = safeLogo
+      ? `<img src="${safeLogo}" alt="${safeCafe}" class="logo" />`
+      : "";
+    const cardsHtml = items
+      .map((item) => {
+        const qr = qrMap[item.id] ?? "";
+        return `<div class="tile">
+          ${logoTag}
+          <div class="eyebrow">${safeCafe}</div>
+          <h2>${escapePrintHtml(item.label)}</h2>
+          <p class="sub">${escapePrintHtml(item.subtitle)}</p>
+          ${qr ? `<div class="qr"><img src="${qr}" alt="QR ${escapePrintHtml(item.label)}" /></div>` : ""}
+          <p class="cta">Scannez pour voir la carte &amp; commander</p>
+        </div>`;
+      })
+      .join("");
+
+    win.document.write(`<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Planche QR A4 — ${safeCafe}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    body { margin: 0; font-family: Georgia, serif; background: #ffffff; color: #1b0c06; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10mm; }
+    .tile { border: 1.5px dashed #c2984a; border-radius: 16px; padding: 14px 12px; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+    .logo { width: 40px; height: 40px; object-fit: cover; border-radius: 10px; border: 1px solid #e6d5b8; margin: 0 auto 6px; display: block; }
+    .eyebrow { font-family: sans-serif; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: #9c7228; }
+    h2 { font-size: 18px; margin: 4px 0 2px; }
+    .sub { font-family: sans-serif; font-size: 11px; color: #6e594d; margin: 0 0 10px; }
+    .qr { display: inline-block; padding: 8px; border-radius: 12px; border: 1.5px solid #e6d5b8; background: #fff; }
+    .qr img { width: 145px; height: 145px; display: block; }
+    .cta { font-family: sans-serif; font-size: 11px; font-weight: 600; margin: 10px 0 0; color: #3a1a0d; }
+  </style>
+</head>
+<body>
+  <div class="grid">${cardsHtml}</div>
+  <script>window.onload = function () { window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Planche A4 QR Codes"
+    >
+      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
+              Impression en lot · Planche A4 prête à découper
+            </p>
+            <h3 className="font-editorial text-2xl font-semibold text-foreground">
+              {items.length} chevalet{items.length > 1 ? "s" : ""} QR signé{items.length > 1 ? "s" : ""} — {cafeName}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="gold" type="button" onClick={handlePrintSheet}>
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Imprimer toute la planche (A4)</span>
+            </Button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fermer"
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((item) => (
+            <div
+              key={item.id}
+              className="flex flex-col items-center rounded-2xl border border-dashed border-brass/50 bg-background p-4 text-center"
+            >
+              {safeLogo ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={safeLogo}
+                  alt={cafeName}
+                  className="mb-1.5 h-9 w-9 rounded-lg border border-brass/40 object-cover"
+                />
+              ) : null}
+              <p className="font-mono text-[10px] uppercase tracking-widest text-primary">
+                {cafeName}
+              </p>
+              <p className="font-editorial text-lg font-semibold text-foreground">{item.label}</p>
+              <p className="mb-2 text-[11px] text-muted-foreground">{item.subtitle}</p>
+              {qrMap[item.id] ? (
+                <div className="rounded-xl border border-brass/40 bg-white p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrMap[item.id]}
+                    alt={`QR ${item.label}`}
+                    className="h-32 w-32"
+                  />
+                </div>
+              ) : (
+                <div className="flex h-32 w-32 items-center justify-center rounded-xl bg-muted/40">
+                  <QrCode className="h-7 w-7 animate-pulse text-muted-foreground" />
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       </div>
       <button

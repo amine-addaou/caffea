@@ -15,13 +15,18 @@ from app.database.session import apply_rls_context, db_session
 from app.models.identity import AuthToken, Session, User
 from app.models.tenant import OrganizationMembership
 from app.schemas.phase2 import (
+    ActiveSessionResponse,
     AuthMeResponse,
+    DeleteAccountRequest,
+    DeleteAccountResponse,
     LoginRequest,
     LoginResponse,
     MembershipSummary,
     MfaSetupResponse,
+    PasswordChangeRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequestResponse,
+    ProfileUpdateRequest,
     RegisterRequest,
     RegisterResponse,
     ResendVerificationResponse,
@@ -899,3 +904,281 @@ async def switch_active_organization(
     if not switched:
         raise ForbiddenError("You do not hold an active membership in this organization.")
     return target_organization_id
+
+
+async def update_my_profile(
+    payload: ProfileUpdateRequest,
+    *,
+    user_id: uuid.UUID,
+    organization_id: uuid.UUID | None,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> UserProfileResponse:
+    """Update authenticated user's personal profile details."""
+    updates = payload.model_dump(exclude_unset=True)
+    async with db_session(user_id=user_id, organization_id=organization_id) as db:
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
+        for field, value in updates.items():
+            if field == "phone_number" and isinstance(value, str):
+                value = value.strip() or None
+            setattr(user, field, value)
+        await record_audit_event(
+            db,
+            action="auth.profile_updated",
+            resource_type="user",
+            resource_id=str(user.id),
+            organization_id=organization_id,
+            actor_user_id=user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            details={"updated_fields": sorted(updates.keys())},
+        )
+        await db.flush()
+        return UserProfileResponse(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            phone_number=user.phone_number,
+            email_verified=user.email_verified_at is not None,
+            preferred_ui_locale=user.preferred_ui_locale,
+            preferred_ai_locale=user.preferred_ai_locale,
+            country=user.country,
+            timezone=user.timezone,
+            mfa_enabled=user.mfa_enabled,
+        )
+
+
+async def change_password(
+    payload: PasswordChangeRequest,
+    *,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    organization_id: uuid.UUID | None,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> dict[str, object]:
+    """Verify current password, update Argon2id hash, and optionally revoke other sessions."""
+    now = datetime.now(UTC)
+    async with db_session(user_id=user_id, organization_id=organization_id) as db:
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
+        if not verify_password(payload.current_password, user.password_hash):
+            await record_audit_event(
+                db,
+                action="auth.password_change_failed",
+                resource_type="user",
+                resource_id=str(user.id),
+                organization_id=organization_id,
+                actor_user_id=user.id,
+                status="failure",
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            raise UnauthorizedError("Le mot de passe actuel est incorrect.")
+
+        user.password_hash = hash_password(payload.new_password)
+        revoked_count = 0
+        if payload.revoke_other_sessions:
+            other_sessions = (
+                await db.execute(
+                    select(Session).where(
+                        Session.user_id == user.id,
+                        Session.id != session_id,
+                        Session.revoked_at.is_(None),
+                    )
+                )
+            ).scalars().all()
+            for sess in other_sessions:
+                sess.revoked_at = now
+                sess.revoked_reason = "password_changed"
+                revoked_count += 1
+
+        await record_audit_event(
+            db,
+            action="auth.password_changed",
+            resource_type="user",
+            resource_id=str(user.id),
+            organization_id=organization_id,
+            actor_user_id=user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            details={"other_sessions_revoked": revoked_count},
+        )
+    return {"status": "password_changed", "other_sessions_revoked": revoked_count}
+
+
+async def list_active_sessions(
+    *,
+    user_id: uuid.UUID,
+    current_session_id: uuid.UUID,
+) -> list[ActiveSessionResponse]:
+    """List non-revoked, non-expired sessions for the authenticated user."""
+    now = datetime.now(UTC)
+    async with db_session(user_id=user_id) as db:
+        rows = (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.user_id == user_id,
+                    Session.revoked_at.is_(None),
+                    Session.expires_at > now,
+                )
+                .order_by(Session.last_seen_at.desc())
+                .limit(20)
+            )
+        ).scalars().all()
+        return [
+            ActiveSessionResponse(
+                id=s.id,
+                ip_address=s.ip_address,
+                user_agent=s.user_agent,
+                created_at=s.created_at,
+                last_seen_at=s.last_seen_at,
+                is_current=(s.id == current_session_id),
+            )
+            for s in rows
+        ]
+
+
+async def revoke_single_session(
+    *,
+    target_session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    organization_id: uuid.UUID | None,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> None:
+    """Revoke one active session belonging strictly to the authenticated user."""
+    now = datetime.now(UTC)
+    async with db_session(user_id=user_id, organization_id=organization_id) as db:
+        sess = (
+            await db.execute(
+                select(Session).where(
+                    Session.id == target_session_id,
+                    Session.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if sess is None:
+            raise AppError(
+                code="session_not_found",
+                title="Session Not Found",
+                detail="Session does not exist for your account.",
+                status_code=404,
+            )
+        sess.revoked_at = now
+        sess.revoked_reason = "user_revoked_device"
+        await record_audit_event(
+            db,
+            action="auth.session_revoked",
+            resource_type="session",
+            resource_id=str(sess.id),
+            organization_id=organization_id,
+            actor_user_id=user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+
+
+async def delete_my_account(
+    payload: DeleteAccountRequest,
+    *,
+    user_id: uuid.UUID,
+    organization_id: uuid.UUID | None,
+    settings: Settings,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> DeleteAccountResponse:
+    """Permanently deactivate & anonymize the authenticated account (Law 09-08 / GDPR safe).
+
+    Preserves immutable accounting/audit trails while revoking all sessions, stripping PII,
+    and releasing the user's email address cleanly.
+    """
+    now = datetime.now(UTC)
+    async with db_session(user_id=user_id, organization_id=organization_id) as db:
+        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
+        if not verify_password(payload.confirm_password, user.password_hash):
+            await record_audit_event(
+                db,
+                action="auth.account_delete_failed",
+                resource_type="user",
+                resource_id=str(user.id),
+                organization_id=organization_id,
+                actor_user_id=user.id,
+                status="failure",
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            raise UnauthorizedError("Mot de passe incorrect — suppression annulée.")
+
+        if user.mfa_enabled:
+            if not payload.mfa_code or not user.mfa_secret_encrypted:
+                raise UnauthorizedError(
+                    "Code de double authentification (MFA) requis pour supprimer le compte."
+                )
+            secret = decrypt_secret(
+                user.mfa_secret_encrypted,
+                master_secret=settings.secret_key.get_secret_value(),
+            )
+            if not verify_totp_code(secret=secret, code=payload.mfa_code):
+                raise UnauthorizedError("Code MFA invalide — suppression annulée.")
+
+        # Revoke all active sessions
+        active_sessions = (
+            await db.execute(
+                select(Session).where(
+                    Session.user_id == user.id,
+                    Session.revoked_at.is_(None),
+                )
+            )
+        ).scalars().all()
+        for sess in active_sessions:
+            sess.revoked_at = now
+            sess.revoked_reason = "account_deleted"
+
+        # Revoke user memberships
+        memberships = (
+            await db.execute(
+                select(OrganizationMembership).where(
+                    OrganizationMembership.user_id == user.id,
+                    OrganizationMembership.status == "active",
+                )
+            )
+        ).scalars().all()
+        for mem in memberships:
+            mem.status = "revoked"
+            mem.revoked_at = now
+            mem.token_version += 1
+
+        # Anonymize user identity cleanly & disable login
+        user.is_active = False
+        user.email = f"deleted+{user.id.hex}@deleted.caffea.local"
+        user.full_name = "Compte supprimé"
+        user.phone_number = None
+        user.mfa_enabled = False
+        user.mfa_secret_encrypted = None
+        user.mfa_recovery_code_hashes = []
+        user.password_hash = hash_password(secrets.token_urlsafe(32))
+
+        await record_audit_event(
+            db,
+            action="auth.account_deleted",
+            resource_type="user",
+            resource_id=str(user.id),
+            organization_id=organization_id,
+            actor_user_id=user.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            details={
+                "sessions_revoked": len(active_sessions),
+                "memberships_revoked": len(memberships),
+            },
+        )
+
+    return DeleteAccountResponse(
+        status="deleted",
+        message=(
+            "Votre compte a été définitivement supprimé et toutes vos sessions ont été "
+            "déconnectées."
+        ),
+        sessions_revoked=len(active_sessions),
+    )

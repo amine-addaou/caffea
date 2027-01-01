@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError
@@ -18,6 +19,7 @@ from app.models.customers import (
     LoyaltyTransaction,
     MarketingCampaign,
 )
+from app.models.operations import Order, OrderItem, Product
 from app.models.tenant import Branch, Organization
 from app.schemas.phase10 import (
     CampaignCreateRequest,
@@ -29,12 +31,17 @@ from app.schemas.phase10 import (
     CustomerFeedbackResponse,
     CustomerResponse,
     CustomerUpdateRequest,
+    FeedbackDraftReplyRequest,
+    FeedbackDraftReplyResponse,
     FeedbackResolveRequest,
     FeedbackSummaryResponse,
     LoyaltyAdjustRequest,
     LoyaltyTransactionResponse,
     PublicFeedbackCreatedResponse,
     PublicFeedbackCreateRequest,
+    RfmInsightsResponse,
+    RfmSegmentSummary,
+    SlowMoverPromoSuggestion,
 )
 from app.services.audit_service import record_audit_event
 
@@ -527,3 +534,243 @@ async def decide_campaign(
             details={"audience": camp.consented_audience_count, "segment": camp.target_segment},
         )
         return CampaignResponse.model_validate(camp)
+
+
+async def get_rfm_insights(principal: AuthPrincipal) -> RfmInsightsResponse:
+    """Compute real RFM customer segments + slow-moving menu promotion suggestions."""
+    assert principal.organization_id is not None
+    now = datetime.now(UTC)
+    cutoff_30d = now - timedelta(days=30)
+    cutoff_60d = now - timedelta(days=60)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        customers = list(
+            (
+                await db.execute(
+                    select(Customer).where(Customer.is_active.is_(True)).limit(500)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        buckets: dict[str, list[Customer]] = {
+            "champions": [],
+            "loyal_regulars": [],
+            "new_customers": [],
+            "at_risk": [],
+            "hibernating": [],
+        }
+        for c in customers:
+            updated = c.updated_at if c.updated_at.tzinfo else c.updated_at.replace(tzinfo=UTC)
+            visits = int(c.visits_count or 0)
+            spent = Decimal(c.total_spent or 0)
+            if (visits >= 8 or spent >= Decimal("600")) and updated >= cutoff_30d:
+                buckets["champions"].append(c)
+            elif visits >= 3 and updated >= cutoff_30d:
+                buckets["loyal_regulars"].append(c)
+            elif visits <= 2 and updated >= cutoff_30d:
+                buckets["new_customers"].append(c)
+            elif updated >= cutoff_60d:
+                buckets["at_risk"].append(c)
+            else:
+                buckets["hibernating"].append(c)
+
+        meta: list[
+            tuple[
+                Literal[
+                    "champions",
+                    "loyal_regulars",
+                    "new_customers",
+                    "at_risk",
+                    "hibernating",
+                ],
+                str,
+                str,
+                str,
+            ]
+        ] = [
+            (
+                "champions",
+                "Champions & VIP",
+                "Clients très réguliers à panier élevé venus ces 30 derniers jours.",
+                "Offrir une avant-première ou un espresso signature offert.",
+            ),
+            (
+                "loyal_regulars",
+                "Habitués Fidèles",
+                "Clients fidèles (3+ visites) qui maintiennent la fréquentation.",
+                "Proposer une offre duo ou bonus points fidélité x2.",
+            ),
+            (
+                "new_customers",
+                "Nouveaux Clients",
+                "Premières visites récentes (1 à 2 passages) à fidéliser.",
+                "Envoyer une remise de bienvenue -10 % sur la prochaine commande.",
+            ),
+            (
+                "at_risk",
+                "À Réactiver (30-60 j)",
+                "Clients déjà venus mais absents depuis plus de 30 jours.",
+                "Lancer une campagne de retour avec code promo -15 %.",
+            ),
+            (
+                "hibernating",
+                "Inactifs (> 60 j)",
+                "Anciens clients sans visite récente.",
+                "Campagne douce « On vous a manqué » réservée aux opt-in.",
+            ),
+        ]
+
+        segments = [
+            RfmSegmentSummary(
+                segment_key=key,
+                label_fr=label,
+                description_fr=desc,
+                customer_count=len(buckets[key]),
+                opted_in_count=sum(1 for c in buckets[key] if c.marketing_opt_in),
+                total_revenue=sum(
+                    (Decimal(c.total_spent or 0) for c in buckets[key]), Decimal("0.00")
+                ).quantize(TWO_DP, rounding=ROUND_HALF_UP),
+                recommended_action_fr=action,
+            )
+            for key, label, desc, action in meta
+        ]
+
+        # Identify slow-moving available menu items over the last 30 days
+        prods = list(
+            (
+                await db.execute(
+                    select(Product)
+                    .where(Product.is_available.is_(True))
+                    .order_by(Product.display_order.asc(), Product.name.asc())
+                    .limit(60)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        sold_rows = (
+            await db.execute(
+                select(OrderItem.product_id, func.coalesce(func.sum(OrderItem.quantity), 0))
+                .join(Order, Order.id == OrderItem.order_id)
+                .where(
+                    Order.created_at >= cutoff_30d,
+                    Order.status != "cancelled",
+                    OrderItem.product_id.is_not(None),
+                )
+                .group_by(OrderItem.product_id)
+            )
+        ).all()
+        sold_by_prod = {row[0]: int(row[1]) for row in sold_rows}
+
+        ranked_slow = sorted(prods, key=lambda p: sold_by_prod.get(p.id, 0))[:4]
+        slow_suggestions = [
+            SlowMoverPromoSuggestion(
+                product_id=p.id,
+                product_name=p.name,
+                price=Decimal(p.price),
+                currency=p.currency,
+                units_sold_30d=sold_by_prod.get(p.id, 0),
+                suggested_discount_pct=15 if sold_by_prod.get(p.id, 0) == 0 else 10,
+                suggested_headline_fr=(
+                    f"Découvrez notre {p.name} à -15 % cette semaine !"
+                    if sold_by_prod.get(p.id, 0) == 0
+                    else f"Offre découverte : -10 % sur {p.name}"
+                ),
+            )
+            for p in ranked_slow
+        ]
+
+        return RfmInsightsResponse(
+            total_customers=len(customers),
+            opted_in_total=sum(1 for c in customers if c.marketing_opt_in),
+            segments=segments,
+            slow_mover_suggestions=slow_suggestions,
+        )
+
+
+async def draft_feedback_reply(
+    feedback_id: uuid.UUID,
+    payload: FeedbackDraftReplyRequest,
+    *,
+    principal: AuthPrincipal,
+) -> FeedbackDraftReplyResponse:
+    """Draft a polite multilingual reply (FR/EN/AR/Darija) for human approval before sending."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        fb = (
+            await db.execute(select(CustomerFeedback).where(CustomerFeedback.id == feedback_id))
+        ).scalar_one_or_none()
+        if fb is None:
+            raise AppError(
+                code="feedback_not_found",
+                title="Feedback Not Found",
+                detail="Customer feedback does not exist in your organization.",
+                status_code=404,
+            )
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+
+        guest = (fb.customer_name or "").strip()
+        is_neg = fb.rating <= 2 or fb.sentiment == "negative"
+        cat = fb.category or "service"
+
+        if payload.locale == "en":
+            greet = f"Hello {guest}," if guest else "Hello,"
+            draft = (
+                f"{greet} thank you for taking the time to share your feedback with {org.name}. "
+                f"We sincerely apologize for the inconvenience regarding {cat.replace('_', ' ')}. "
+                "Our team has already reviewed your note to improve immediately, and we would love "
+                "to welcome you back soon."
+                if is_neg
+                else f"{greet} thank you so much for your {fb.rating}/5 rating at {org.name}! "
+                "Your kind words motivate our entire barista team. See you very soon!"
+            )
+        elif payload.locale == "ar":
+            greet = f"مرحباً {guest}،" if guest else "مرحباً،"
+            draft = (
+                f"{greet} نشكرك على مشاركتك هذه الملاحظة مع {org.name}. "
+                "نعتذر بصدق عن أي إزعاج واجهته، وقد باشر فريقنا فوراً معالجة الأمر لتحسين "
+                "جودة الخدمة. يسعدنا استقبالك مجدداً لتجربة أفضل."
+                if is_neg
+                else f"{greet} شكراً جزيلاً على تقييمك الرائع ({fb.rating}/5) لمقهى {org.name}! "
+                "سعداء جداً برضاك ونتطلع لاستقبالك مجدداً قريباً."
+            )
+        elif payload.locale == "ary":
+            greet = f"سلام {guest}،" if guest else "سلام،"
+            draft = (
+                f"{greet} شكراً بزاف حيت شاركتي معنا الرأي ديالك على {org.name}. "
+                "سمح لينا بزاف على هاد المشكل، الفريق ديالنا خدام دابا باش يصحّح الوضعية، "
+                "ومرحبا بيك عندنا فـ أقرب وقت باش نردّو ليك الاعتبار."
+                if is_neg
+                else f"{greet} شكراً بزاف على التقييم الزوين ديالك ({fb.rating}/5) لـ {org.name}! "
+                "فرحتينا بزاف ومرحبا بيك عندنا ديما."
+            )
+        else:
+            greet = f"Bonjour {guest}," if guest else "Bonjour,"
+            cat_fr = {
+                "wait_time": "le temps d'attente",
+                "cleanliness": "la propreté",
+                "pricing": "nos tarifs",
+                "quality": "la qualité de votre boisson",
+                "service": "la qualité du service",
+            }.get(cat, "votre expérience")
+            draft = (
+                f"{greet} merci de nous avoir fait part de votre retour chez {org.name}. "
+                f"Nous sommes sincèrement désolés pour la gêne rencontrée concernant {cat_fr}. "
+                "Notre équipe a pris en compte votre remarque dès aujourd'hui et serait ravie "
+                "de vous accueillir à nouveau pour vous offrir un moment irréprochable."
+                if is_neg
+                else f"{greet} un grand merci pour votre note de {fb.rating}/5 chez {org.name} ! "
+                "Toute notre équipe est ravie de votre satisfaction. À très bientôt !"
+            )
+
+        return FeedbackDraftReplyResponse(
+            feedback_id=fb.id,
+            locale=payload.locale,
+            draft_reply=draft,
+            requires_human_review=True,
+        )

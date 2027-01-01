@@ -28,7 +28,11 @@ import {
   UtensilsCrossed,
   Wand2,
 } from "lucide-react";
-import { TableQrPrintModal } from "@/components/vision/vision-edge-tools";
+import {
+  BatchQrPrintSheetModal,
+  TableQrPrintModal,
+  type BatchQrSheetItem,
+} from "@/components/vision/vision-edge-tools";
 import {
   CafeFloorplanMap,
   type FloorplanTableNode,
@@ -51,6 +55,7 @@ import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
   ApiClientError,
   alertLateReservation,
+  batchGenerateQrCodes,
   configurePosConnector,
   createCategory,
   createProduct,
@@ -257,6 +262,7 @@ export function OperationsWorkspace() {
     zone: string;
     menuPath: string;
   } | null>(null);
+  const [batchQrPrintOpen, setBatchQrPrintOpen] = React.useState(false);
   const [lastWhatsappUrl, setLastWhatsappUrl] = React.useState<string | null>(null);
   const [nowTickMs, setNowTickMs] = React.useState<number>(() => Date.now());
 
@@ -1031,6 +1037,14 @@ export function OperationsWorkspace() {
                   {menuViewMode === "preview" ? (
                     <Card className="overflow-hidden border-brass/40 bg-gradient-to-b from-card via-card to-muted/20 shadow-lg">
                       <div className="border-b border-brass/30 bg-gradient-to-r from-espresso via-espresso/95 to-espresso/90 px-6 py-6 text-center text-cream">
+                        {org?.logo_data_url ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={org.logo_data_url}
+                            alt={org.name}
+                            className="mx-auto mb-3 h-16 w-16 rounded-2xl border-2 border-brass/60 bg-white/95 object-cover shadow-md"
+                          />
+                        ) : null}
                         <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-brass-soft">
                           La Carte Officielle
                         </p>
@@ -1606,6 +1620,55 @@ export function OperationsWorkspace() {
                           Créer la table + QR auto
                         </Button>
                       </form>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <QrCode className="h-4 w-4 text-brass" aria-hidden="true" />
+                        <span>QR Codes signés en lot &amp; Planche A4</span>
+                      </CardTitle>
+                      <CardDescription>
+                        Générez tous les QR Codes signés de vos tables (+ comptoir à emporter) en
+                        1 clic, puis imprimez toute la planche A4 avec votre logo.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-2.5">
+                      <Button
+                        type="button"
+                        variant="gold"
+                        className="w-full"
+                        disabled={!primaryBranchId}
+                        onClick={() => {
+                          if (!primaryBranchId) return;
+                          void runAction(async () => {
+                            const res = await batchGenerateQrCodes({
+                              branch_id: primaryBranchId,
+                              include_takeaway: true,
+                              regenerate_existing: false,
+                            });
+                            setMsg(
+                              `Lot QR prêt : ${res.created_count} nouveau(x) QR généré(s), ${res.skipped_count} déjà existant(s).`
+                            );
+                          });
+                        }}
+                      >
+                        <Sparkles className="h-4 w-4" aria-hidden="true" />
+                        <span>Générer tous les QR en lot ({tables.length} tables)</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full"
+                        disabled={qrCodes.filter((q) => q.is_active).length === 0 && tables.length === 0}
+                        onClick={() => setBatchQrPrintOpen(true)}
+                      >
+                        <Printer className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          Imprimer planche QR A4 ({qrCodes.filter((q) => q.is_active).length || tables.length})
+                        </span>
+                      </Button>
                     </CardContent>
                   </Card>
 
@@ -2369,9 +2432,41 @@ export function OperationsWorkspace() {
         open={Boolean(tableQrPrint)}
         onClose={() => setTableQrPrint(null)}
         cafeName={org?.name ?? "Votre Café CAFFÉA"}
+        cafeLogoUrl={org?.logo_data_url ?? null}
         tableNumber={tableQrPrint?.tableNumber ?? ""}
         zone={tableQrPrint?.zone ?? ""}
         menuPath={tableQrPrint?.menuPath ?? ""}
+      />
+      <BatchQrPrintSheetModal
+        open={batchQrPrintOpen}
+        onClose={() => setBatchQrPrintOpen(false)}
+        cafeName={org?.name ?? "Votre Café CAFFÉA"}
+        cafeLogoUrl={org?.logo_data_url ?? null}
+        items={(() => {
+          if (!org) return [] as BatchQrSheetItem[];
+          const activeQrs = qrCodes.filter((q) => q.is_active);
+          if (activeQrs.length > 0) {
+            return activeQrs.map((qr) => {
+              const tbl = tables.find((tb) => tb.id === qr.table_id);
+              return {
+                id: qr.id,
+                label: tbl ? `Table ${tbl.table_number}` : qr.label,
+                subtitle: tbl
+                  ? `${tbl.zone} · ${tbl.capacity} places`
+                  : qr.order_mode === "takeaway"
+                    ? "Comptoir · À emporter"
+                    : "Menu Digital",
+                menuPath: `/${locale}/menu/${org.slug}?qr=${encodeURIComponent(qr.public_code)}`,
+              };
+            });
+          }
+          return tables.map((tb) => ({
+            id: tb.id,
+            label: `Table ${tb.table_number}`,
+            subtitle: `${tb.zone} · ${tb.capacity} places`,
+            menuPath: `/${locale}/menu/${org.slug}?table=${encodeURIComponent(tb.table_number)}`,
+          }));
+        })()}
       />
     </div>
   );

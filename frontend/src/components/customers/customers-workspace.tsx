@@ -12,6 +12,9 @@ import {
   Plus,
   Sparkles,
   Star,
+  Target,
+  TrendingUp,
+  Wand2,
   XCircle,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
@@ -36,17 +39,20 @@ import {
   createMarketingCampaign,
   decideMarketingCampaign,
   draftCampaignCopy,
+  draftFeedbackReply,
   fetchAuthMe,
   fetchCustomers,
   fetchFeedbackList,
   fetchFeedbackSummary,
   fetchMarketingCampaigns,
+  fetchRfmInsights,
   resolveFeedbackItem,
   type AuthMeResponse,
   type CustomerData,
   type CustomerFeedbackData,
   type FeedbackSummaryData,
   type MarketingCampaignData,
+  type RfmInsightsData,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +69,12 @@ export function CustomersWorkspace() {
   const [feedback, setFeedback] = React.useState<CustomerFeedbackData[]>([]);
   const [fbSummary, setFbSummary] = React.useState<FeedbackSummaryData | null>(null);
   const [campaigns, setCampaigns] = React.useState<MarketingCampaignData[]>([]);
+  const [rfmInsights, setRfmInsights] = React.useState<RfmInsightsData | null>(null);
+
+  // Per-feedback multilingual AI reply drafts (strictly human-approved before saving)
+  const [replyLocaleById, setReplyLocaleById] = React.useState<Record<string, AppLocale>>({});
+  const [replyDraftById, setReplyDraftById] = React.useState<Record<string, string>>({});
+  const [draftingFbId, setDraftingFbId] = React.useState<string | null>(null);
 
   const [loading, setLoading] = React.useState(true);
   const [banner, setBanner] = React.useState<string | null>(null);
@@ -100,17 +112,21 @@ export function CustomersWorkspace() {
           return;
         }
         const canOps = me.permissions.includes("reports.operational.read");
-        const [custList, fbList, fbSum, campList] = await Promise.all([
+        const [custList, fbList, fbSum, campList, rfmData] = await Promise.all([
           fetchCustomers(controller.signal),
           canOps ? fetchFeedbackList(controller.signal) : Promise.resolve([]),
           canOps ? fetchFeedbackSummary(controller.signal) : Promise.resolve(null),
           canOps ? fetchMarketingCampaigns(controller.signal) : Promise.resolve([]),
+          canOps
+            ? fetchRfmInsights(controller.signal).catch(() => null)
+            : Promise.resolve(null),
         ]);
         if (!active) return;
         setCustomers(custList);
         setFeedback(fbList);
         setFbSummary(fbSum);
         setCampaigns(campList);
+        setRfmInsights(rfmData);
       } catch (err) {
         if (!active) return;
         setError(
@@ -169,18 +185,61 @@ export function CustomersWorkspace() {
     }
   };
 
+  const handleDraftFeedbackReply = async (id: string) => {
+    setError(null);
+    setDraftingFbId(id);
+    const chosenLocale = replyLocaleById[id] ?? uiLocale;
+    try {
+      const res = await draftFeedbackReply(id, chosenLocale);
+      setReplyDraftById((prev) => ({ ...prev, [id]: res.draft_reply }));
+      setBanner(
+        `Brouillon IA généré en ${res.locale.toUpperCase()} — relisez-le puis validez l'enregistrement.`
+      );
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.detail : "Impossible de générer la réponse IA.");
+    } finally {
+      setDraftingFbId(null);
+    }
+  };
+
   const handleResolveFeedback = async (id: string) => {
     setError(null);
+    const customReply = (replyDraftById[id] ?? "").trim();
     try {
       await resolveFeedbackItem(id, {
         status: "resolved",
-        staff_response: "Reviewed and addressed by café management.",
+        staff_response:
+          customReply || "Merci pour votre retour, pris en compte par la direction du café.",
       });
-      setBanner("Feedback marked resolved.");
+      setBanner("Avis client résolu et réponse enregistrée.");
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to resolve feedback.");
+      setError(err instanceof ApiClientError ? err.detail : "Échec de la résolution de l'avis.");
     }
+  };
+
+  const handleLaunchRfmCampaign = (segmentKey: string, labelFr: string) => {
+    setCampSegment(segmentKey);
+    setCampName(`Campagne ${labelFr}`);
+    setTab("campaigns");
+    setBanner(`Segment RFM « ${labelFr} » pré-sélectionné dans le studio Campagne.`);
+  };
+
+  const handleLaunchSlowMoverPromo = (item: {
+    product_name: string;
+    suggested_discount_pct: number;
+    suggested_headline_fr: string;
+  }) => {
+    setCampName(`Relance ${item.product_name}`);
+    setCampProduct(item.product_name);
+    setCampDiscount(String(item.suggested_discount_pct));
+    setCampHeadline(item.suggested_headline_fr);
+    setCampBody(
+      `Profitez de -${item.suggested_discount_pct}% sur notre ${item.product_name} cette semaine — réservé à nos membres fidélité.`
+    );
+    setCampSegment("all_opted_in");
+    setTab("campaigns");
+    setBanner(`Promotion IA pré-remplie pour « ${item.product_name} ». Soumettez-la pour validation.`);
   };
 
   const handleDraftCopy = async () => {
@@ -319,7 +378,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Open Complaints
+                  Réclamations ouvertes
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {fbSummary.open_complaints_count}
@@ -329,7 +388,7 @@ export function CustomersWorkspace() {
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Active Campaigns
+                  Campagnes actives
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {campaigns.filter((c) => c.status === "active").length}
@@ -369,10 +428,127 @@ export function CustomersWorkspace() {
         ) : (
           <>
             {tab === "loyalty" && (
+              <div className="space-y-6">
+                {/* Real RFM Segmentation + Slow-Mover AI Promo Insights */}
+                {rfmInsights ? (
+                  <div className="space-y-4">
+                    <Card className="border-brass/35">
+                      <CardHeader className="pb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <CardTitle className="flex items-center gap-2 text-base">
+                              <Target className="h-4 w-4 text-brass" aria-hidden="true" />
+                              <span>Segmentation RFM IA ({rfmInsights.total_customers} clients)</span>
+                            </CardTitle>
+                            <CardDescription>
+                              Récence, Fréquence et Montant calculés sur vos commandes réelles ·{" "}
+                              {rfmInsights.opted_in_total} client(s) consentant(s) au marketing.
+                            </CardDescription>
+                          </div>
+                          <Badge variant="sage">Conformité Loi 09-08 · Opt-in strict</Badge>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        {rfmInsights.segments.map((seg) => (
+                          <div
+                            key={seg.segment_key}
+                            className="flex flex-col justify-between rounded-2xl border border-border bg-background/80 p-3.5 text-xs space-y-2"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-semibold text-foreground">{seg.label_fr}</span>
+                                <Badge
+                                  variant={
+                                    seg.segment_key === "champions"
+                                      ? "sage"
+                                      : seg.segment_key === "at_risk"
+                                        ? "terracotta"
+                                        : "brass"
+                                  }
+                                >
+                                  {seg.customer_count}
+                                </Badge>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">{seg.description_fr}</p>
+                              <p className="font-mono text-[11px] text-primary">
+                                CA : {seg.total_revenue} MAD · {seg.opted_in_count} opt-in
+                              </p>
+                              <p className="text-[11px] text-foreground/85 pt-1">
+                                {seg.recommended_action_fr}
+                              </p>
+                            </div>
+                            {canDraftCampaign && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                className="w-full"
+                                onClick={() =>
+                                  handleLaunchRfmCampaign(seg.segment_key, seg.label_fr)
+                                }
+                              >
+                                Cibler en campagne
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
+
+                    {rfmInsights.slow_mover_suggestions.length > 0 ? (
+                      <Card className="border-brass/30 bg-card/85">
+                        <CardHeader className="pb-3">
+                          <CardTitle className="flex items-center gap-2 text-base">
+                            <TrendingUp className="h-4 w-4 text-brass" aria-hidden="true" />
+                            <span>Produits lents à booster (30 derniers jours)</span>
+                          </CardTitle>
+                          <CardDescription>
+                            Suggestions promotionnelles automatiques basées sur les faibles rotations
+                            du menu (soumises à votre approbation avant envoi).
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {rfmInsights.slow_mover_suggestions.map((item) => (
+                            <div
+                              key={item.product_id}
+                              className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-background p-3.5 text-xs"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-foreground">
+                                    {item.product_name}
+                                  </span>
+                                  <Badge variant="brass">-{item.suggested_discount_pct}%</Badge>
+                                </div>
+                                <p className="font-mono text-[11px] text-muted-foreground">
+                                  {item.price} {item.currency} · {item.units_sold_30d} vente(s) / 30j
+                                </p>
+                                <p className="text-foreground/85">{item.suggested_headline_fr}</p>
+                              </div>
+                              {canDraftCampaign && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="gold"
+                                  className="w-full"
+                                  onClick={() => handleLaunchSlowMoverPromo(item)}
+                                >
+                                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Créer cette promo IA</span>
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    ) : null}
+                  </div>
+                ) : null}
+
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Customer Loyalty Directory ({customers.length})</CardTitle>
+                    <CardTitle>Répertoire Fidélité ({customers.length})</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2.5">
                     {customers.map((c) => (
@@ -442,66 +618,148 @@ export function CustomersWorkspace() {
                           Explicit marketing opt-in consent recorded
                         </label>
                         <Button type="submit" className="w-full">
-                          Add Customer
+                          Ajouter le client
                         </Button>
                       </form>
                     </CardContent>
                   </Card>
                 )}
               </div>
+              </div>
             )}
 
             {tab === "feedback" && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Guest Feedback & Complaint Triage ({feedback.length})</CardTitle>
+                  <CardTitle>
+                    Agent IA Expérience Client · Avis &amp; Réclamations ({feedback.length})
+                  </CardTitle>
+                  <CardDescription>
+                    Analyse automatique du sentiment et de la catégorie. Rédigez une réponse IA
+                    empathique en FR, EN, AR ou Darija — jamais envoyée sans votre validation.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {feedback.map((fb) => (
-                    <div
-                      key={fb.id}
-                      className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-border p-3.5 text-sm"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1 font-mono font-semibold text-brass">
-                            <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                            {fb.rating}/5
-                          </span>
-                          <Badge
-                            variant={
-                              fb.sentiment === "positive"
-                                ? "sage"
-                                : fb.sentiment === "negative"
-                                  ? "terracotta"
-                                  : "outline"
-                            }
-                          >
-                            {fb.sentiment}
-                          </Badge>
-                          <Badge variant="outline">{fb.category}</Badge>
-                          <Badge variant={fb.status === "resolved" ? "sage" : "brass"}>
-                            {fb.status}
-                          </Badge>
+                  {feedback.length === 0 ? (
+                    <p className="py-6 text-center text-sm text-muted-foreground">
+                      Aucun avis client enregistré pour le moment. Les clients peuvent noter leur
+                      commande directement depuis la carte QR.
+                    </p>
+                  ) : null}
+                  {feedback.map((fb) => {
+                    const draftLocale = replyLocaleById[fb.id] ?? uiLocale;
+                    const draftText = replyDraftById[fb.id] ?? "";
+                    return (
+                      <div
+                        key={fb.id}
+                        className="space-y-3 rounded-xl border border-border p-4 text-sm"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 font-mono font-semibold text-brass">
+                                <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                                {fb.rating}/5
+                              </span>
+                              <Badge
+                                variant={
+                                  fb.sentiment === "positive"
+                                    ? "sage"
+                                    : fb.sentiment === "negative"
+                                      ? "terracotta"
+                                      : "outline"
+                                }
+                              >
+                                {fb.sentiment === "positive"
+                                  ? "Positif"
+                                  : fb.sentiment === "negative"
+                                    ? "Plainte / Négatif"
+                                    : "Neutre"}
+                              </Badge>
+                              <Badge variant="outline">{fb.category}</Badge>
+                              <Badge variant={fb.status === "resolved" ? "sage" : "brass"}>
+                                {fb.status === "resolved" ? "Résolu" : "À traiter"}
+                              </Badge>
+                              {fb.customer_name ? (
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  · {fb.customer_name}
+                                </span>
+                              ) : null}
+                              {fb.order_number ? (
+                                <span className="font-mono text-[11px] text-muted-foreground">
+                                  ({fb.order_number})
+                                </span>
+                              ) : null}
+                            </div>
+                            {fb.comment && <p className="text-foreground">{fb.comment}</p>}
+                            {fb.staff_response && (
+                              <p className="rounded-lg border border-sage/35 bg-sage/8 px-3 py-1.5 text-xs text-foreground">
+                                <strong>Réponse validée :</strong> {fb.staff_response}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                        {fb.comment && <p>{fb.comment}</p>}
-                        {fb.staff_response && (
-                          <p className="text-xs text-muted-foreground">
-                            Response: {fb.staff_response}
-                          </p>
+
+                        {fb.status !== "resolved" && (
+                          <div className="space-y-2 rounded-xl border border-border/80 bg-muted/25 p-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                aria-label="Langue de la réponse IA"
+                                value={draftLocale}
+                                onChange={(e) =>
+                                  setReplyLocaleById((prev) => ({
+                                    ...prev,
+                                    [fb.id]: e.target.value as AppLocale,
+                                  }))
+                                }
+                                className="h-9 rounded-xl border border-input bg-background px-2.5 text-xs"
+                              >
+                                <option value="fr">Français</option>
+                                <option value="en">English</option>
+                                <option value="ar">العربية</option>
+                                <option value="ary">الدارجة المغربية</option>
+                              </select>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="secondary"
+                                disabled={draftingFbId === fb.id}
+                                onClick={() => void handleDraftFeedbackReply(fb.id)}
+                              >
+                                <Wand2 className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
+                                <span>
+                                  {draftingFbId === fb.id
+                                    ? "Rédaction IA..."
+                                    : "Rédiger réponse IA"}
+                                </span>
+                              </Button>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="gold"
+                                onClick={() => void handleResolveFeedback(fb.id)}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Valider et résoudre</span>
+                              </Button>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={draftText}
+                              onChange={(e) =>
+                                setReplyDraftById((prev) => ({
+                                  ...prev,
+                                  [fb.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Cliquez sur « Rédiger réponse IA » ou saisissez votre réponse personnalisée avant de valider..."
+                              className="w-full rounded-xl border border-input bg-background p-2.5 text-xs outline-none focus:border-brass"
+                            />
+                          </div>
                         )}
                       </div>
-                      {fb.status !== "resolved" && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void handleResolveFeedback(fb.id)}
-                        >
-                          Resolve
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </CardContent>
               </Card>
             )}
@@ -601,9 +859,13 @@ export function CustomersWorkspace() {
                             onChange={(e) => setCampSegment(e.target.value)}
                             className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
                           >
-                            <option value="all_opted_in">All Opted-In</option>
-                            <option value="vip_gold">Gold & VIP</option>
-                            <option value="new_customers">New Customers</option>
+                            <option value="all_opted_in">Tous les opt-in</option>
+                            <option value="champions">RFM · Champions</option>
+                            <option value="loyal_regulars">RFM · Fidèles réguliers</option>
+                            <option value="new_customers">RFM · Nouveaux clients</option>
+                            <option value="at_risk">RFM · À relancer (À risque)</option>
+                            <option value="hibernating">RFM · Inactifs</option>
+                            <option value="vip_gold">Gold &amp; VIP</option>
                           </select>
                         </div>
                         <div className="grid grid-cols-2 gap-2">

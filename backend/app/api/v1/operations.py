@@ -36,6 +36,8 @@ from app.schemas.phase4 import (
     PublicOrderTrackingResponse,
     PublicReservationConfirmedResponse,
     PublicReservationCreateRequest,
+    QRCodeBatchCreateRequest,
+    QRCodeBatchCreateResponse,
     QRCodeCreateRequest,
     QRCodeResponse,
     QRCodeUpdateRequest,
@@ -161,6 +163,18 @@ async def create_qr_code(
     principal: AuthPrincipal = Depends(require_permission("menus.manage")),
 ) -> QRCodeResponse:
     return await operations_service.create_qr_code(payload, principal=principal)
+
+
+@router.post(
+    "/qr-codes/batch-generate",
+    response_model=QRCodeBatchCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def batch_generate_qr_codes(
+    payload: QRCodeBatchCreateRequest,
+    principal: AuthPrincipal = Depends(require_permission("menus.manage")),
+) -> QRCodeBatchCreateResponse:
+    return await operations_service.batch_generate_qr_codes(payload, principal=principal)
 
 
 @router.patch("/qr-codes/{qr_id}", response_model=QRCodeResponse)

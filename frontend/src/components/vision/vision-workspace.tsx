@@ -867,6 +867,12 @@ export function VisionWorkspace() {
                           })}`
                         : ""}
                     </Badge>
+                    {liveOps?.cafe_status_label ? (
+                      <Badge variant={liveOps.cafe_is_open === false ? "brass" : "sage"}>
+                        {liveOps.cafe_status_label}
+                        {liveOps.cafe_hours_label ? ` · ${liveOps.cafe_hours_label}` : ""}
+                      </Badge>
+                    ) : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Synthèse en temps réel synchronisée automatiquement avec vos tables, commandes,

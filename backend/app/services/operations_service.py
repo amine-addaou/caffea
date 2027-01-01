@@ -61,6 +61,8 @@ from app.schemas.phase4 import (
     PublicOrderTrackingResponse,
     PublicReservationConfirmedResponse,
     PublicReservationCreateRequest,
+    QRCodeBatchCreateRequest,
+    QRCodeBatchCreateResponse,
     QRCodeCreateRequest,
     QRCodeResponse,
     QRCodeUpdateRequest,
@@ -76,6 +78,7 @@ from app.schemas.phase4 import (
 from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
 from app.services.automation_service import create_notification_row, emit_business_event
+from app.services.cafe_hours import get_cafe_hours_status, normalize_opening_hours
 
 TWO_DP = Decimal("0.01")
 
@@ -792,6 +795,117 @@ async def update_qr_code(
         return QRCodeResponse.model_validate(qr)
 
 
+async def batch_generate_qr_codes(
+    payload: QRCodeBatchCreateRequest, *, principal: AuthPrincipal
+) -> QRCodeBatchCreateResponse:
+    """Generate signed opaque QR ordering codes in bulk for all active tables + takeaway."""
+    assert principal.organization_id is not None
+    _ensure_branch_scope(principal, payload.branch_id)
+
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        branch = (
+            await db.execute(select(Branch).where(Branch.id == payload.branch_id))
+        ).scalar_one_or_none()
+        if branch is None:
+            raise AppError(
+                code="branch_not_found",
+                title="Branch Not Found",
+                detail="Branch does not exist in your organization.",
+                status_code=404,
+            )
+        tables = list(
+            (
+                await db.execute(
+                    select(CafeTable)
+                    .where(CafeTable.branch_id == payload.branch_id, CafeTable.is_active.is_(True))
+                    .order_by(CafeTable.table_number.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        existing_qrs = list(
+            (
+                await db.execute(
+                    select(QRCode).where(
+                        QRCode.branch_id == payload.branch_id,
+                        QRCode.is_active.is_(True),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        active_by_table = {q.table_id: q for q in existing_qrs if q.table_id is not None}
+        has_takeaway = any(q.table_id is None and q.order_mode == "takeaway" for q in existing_qrs)
+
+        created_rows: list[QRCode] = []
+        skipped = 0
+
+        for tbl in tables:
+            existing = active_by_table.get(tbl.id)
+            if existing is not None:
+                if payload.regenerate_existing:
+                    existing.is_active = False
+                else:
+                    skipped += 1
+                    continue
+            code = generate_opaque_token(12)
+            row = QRCode(
+                organization_id=principal.organization_id,
+                branch_id=payload.branch_id,
+                table_id=tbl.id,
+                label=f"Table {tbl.table_number} ({tbl.zone})",
+                order_mode="dine_in",
+                public_code=code,
+                token_hash=hash_token(code),
+            )
+            db.add(row)
+            created_rows.append(row)
+
+        if payload.include_takeaway and (not has_takeaway or payload.regenerate_existing):
+            code = generate_opaque_token(12)
+            tk_row = QRCode(
+                organization_id=principal.organization_id,
+                branch_id=payload.branch_id,
+                table_id=None,
+                label=f"Comptoir & À emporter ({branch.name})",
+                order_mode="takeaway",
+                public_code=code,
+                token_hash=hash_token(code),
+            )
+            db.add(tk_row)
+            created_rows.append(tk_row)
+
+        await db.flush()
+        all_active = list(
+            (
+                await db.execute(
+                    select(QRCode)
+                    .where(QRCode.branch_id == payload.branch_id, QRCode.is_active.is_(True))
+                    .order_by(QRCode.created_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        await record_audit_event(
+            db,
+            action="qr_codes.batch_generated",
+            resource_type="branch",
+            resource_id=str(payload.branch_id),
+            organization_id=principal.organization_id,
+            branch_id=payload.branch_id,
+            actor_user_id=principal.user_id,
+            details={"created_count": len(created_rows), "skipped_count": skipped},
+        )
+        return QRCodeBatchCreateResponse(
+            created_count=len(created_rows),
+            skipped_count=skipped,
+            qr_codes=[QRCodeResponse.model_validate(q) for q in all_active],
+        )
+
+
 # ---------------------------------------------------------------------------
 # Staff Orders & Reservations
 # ---------------------------------------------------------------------------
@@ -1308,14 +1422,25 @@ async def get_public_menu(
             b_key = str(filter_branch_id)
             products = [p for p in products if p.branch_availability.get(b_key, True)]
 
+        prefs: dict[str, Any] = (
+            org.business_preferences if isinstance(org.business_preferences, dict) else {}
+        )
+        raw_logo = prefs.get("logo_data_url")
+        logo_url = raw_logo if isinstance(raw_logo, str) and raw_logo.strip() else None
+        hours_st = get_cafe_hours_status(org.opening_hours, org.timezone)
+
         return PublicMenuResponse(
             cafe=PublicCafeInfo(
                 name=org.name,
                 slug=org.slug,
+                logo_url=logo_url,
                 description=org.description,
                 city=org.city,
                 currency=org.currency,
-                opening_hours=org.opening_hours,
+                opening_hours=cast(dict[str, object], normalize_opening_hours(org.opening_hours)),
+                is_open_now=hours_st.is_open,
+                today_hours_label=hours_st.today_label_fr,
+                status_label_fr=hours_st.status_label_fr,
                 qr_code=resolved_qr_code,
                 qr_label=qr_label,
                 order_mode=order_mode or "dine_in",
@@ -1355,21 +1480,28 @@ async def lookup_public_loyalty(
         await apply_rls_context(db, organization_id=org.id)
         cust = await _find_customer_by_identifier(db, payload.identifier)
         if cust is None:
+            msg_none = (
+                "Aucun compte fidélité trouvé avec cet identifiant. "
+                "Cochez « Rejoindre la fidélité » pour cumuler des points dès cette commande !"
+            )
             return PublicLoyaltyLookupResponse(
                 found=False,
-                benefit_label_fr=(
-                    "Aucun compte fidélité trouvé avec cet identifiant. "
-                    "Cochez « Rejoindre la fidélité » pour cumuler des points dès cette commande !"
-                ),
+                perk_label=msg_none,
+                benefit_label_fr=msg_none,
             )
         disc_pct = _loyalty_discount_pct(cust.loyalty_tier)
+        masked = _mask_customer_name(cust.full_name)
+        perk = _loyalty_benefit_label(cust.loyalty_tier, disc_pct)
         return PublicLoyaltyLookupResponse(
             found=True,
-            masked_name=_mask_customer_name(cust.full_name),
+            customer_display_name=masked,
+            masked_name=masked,
             loyalty_tier=cust.loyalty_tier,
             loyalty_points=cust.loyalty_points,
+            visits_count=cust.visits_count,
             discount_percent=disc_pct,
-            benefit_label_fr=_loyalty_benefit_label(cust.loyalty_tier, disc_pct),
+            perk_label=perk,
+            benefit_label_fr=perk,
         )
 
 

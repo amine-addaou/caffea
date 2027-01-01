@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from app.api.dependencies import (
@@ -14,14 +16,19 @@ from app.api.dependencies import (
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.schemas.phase2 import (
+    ActiveSessionResponse,
     AuthMeResponse,
+    DeleteAccountRequest,
+    DeleteAccountResponse,
     LoginRequest,
     LoginResponse,
     MfaConfirmRequest,
     MfaSetupResponse,
+    PasswordChangeRequest,
     PasswordResetConfirmRequest,
     PasswordResetRequestPayload,
     PasswordResetRequestResponse,
+    ProfileUpdateRequest,
     RegisterRequest,
     RegisterResponse,
     ResendVerificationRequest,
@@ -29,6 +36,7 @@ from app.schemas.phase2 import (
     StepUpRequest,
     StepUpResponse,
     SwitchOrganizationRequest,
+    UserProfileResponse,
     VerifyEmailRequest,
 )
 from app.services import auth_service
@@ -329,3 +337,76 @@ async def switch_organization(
         user_agent=principal.user_agent,
     )
     return {"active_organization_id": str(org_id)}
+
+
+@router.patch("/me", response_model=UserProfileResponse)
+async def update_my_profile(
+    payload: ProfileUpdateRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+) -> UserProfileResponse:
+    return await auth_service.update_my_profile(
+        payload,
+        user_id=principal.user_id,
+        organization_id=principal.organization_id,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+
+
+@router.post("/change-password", status_code=status.HTTP_200_OK)
+async def change_password(
+    payload: PasswordChangeRequest,
+    principal: AuthPrincipal = Depends(get_current_principal),
+) -> dict[str, object]:
+    return await auth_service.change_password(
+        payload,
+        user_id=principal.user_id,
+        session_id=principal.session_id,
+        organization_id=principal.organization_id,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+
+
+@router.get("/sessions", response_model=list[ActiveSessionResponse])
+async def list_active_sessions(
+    principal: AuthPrincipal = Depends(get_current_principal),
+) -> list[ActiveSessionResponse]:
+    return await auth_service.list_active_sessions(
+        user_id=principal.user_id,
+        current_session_id=principal.session_id,
+    )
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_200_OK)
+async def revoke_session(
+    session_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(get_current_principal),
+) -> dict[str, str]:
+    await auth_service.revoke_single_session(
+        target_session_id=session_id,
+        user_id=principal.user_id,
+        organization_id=principal.organization_id,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+    return {"status": "revoked"}
+
+
+@router.post("/delete-account", response_model=DeleteAccountResponse)
+async def delete_account(
+    payload: DeleteAccountRequest,
+    response: Response,
+    principal: AuthPrincipal = Depends(get_current_principal),
+    settings: Settings = Depends(get_settings),
+) -> DeleteAccountResponse:
+    result = await auth_service.delete_my_account(
+        payload,
+        user_id=principal.user_id,
+        organization_id=principal.organization_id,
+        settings=settings,
+        ip_address=principal.ip_address,
+        user_agent=principal.user_agent,
+    )
+    _clear_auth_cookies(response, settings=settings)
+    return result

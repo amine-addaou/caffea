@@ -99,6 +99,7 @@ from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
 from app.services.automation_service import create_notification_row
 from app.services.billing_service import enforce_camera_entitlement
+from app.services.cafe_hours import DAY_KEYS, get_cafe_hours_status
 
 EVENT_TO_MODULE_MAP: dict[str, str] = {
     "people_count": "people_counting",
@@ -1392,21 +1393,57 @@ VALID_VISION_MODULES: frozenset[str] = frozenset(
 )
 
 
+def _parse_hhmm_simple(raw: object) -> tuple[int, int] | None:
+    if not isinstance(raw, str):
+        return None
+    parts = raw.strip().split(":")
+    if len(parts) < 2:
+        return None
+    try:
+        h, m = int(parts[0]), int(parts[1])
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            return h, m
+    except ValueError:
+        return None
+    return None
+
+
+def _employee_on_duty_now(emp: EmployeeProfile, local_now: datetime) -> bool:
+    """Check whether an employee's saved schedule JSON covers the current local day & hour."""
+    sched = emp.schedule if isinstance(emp.schedule, dict) else {}
+    work_days = sched.get("work_days")
+    if isinstance(work_days, list) and work_days:
+        today_key = DAY_KEYS[local_now.weekday()]
+        if today_key not in [str(d).lower() for d in work_days]:
+            return False
+    start_hm = _parse_hhmm_simple(sched.get("work_start"))
+    end_hm = _parse_hhmm_simple(sched.get("work_end"))
+    if start_hm is None or end_hm is None:
+        return True
+    cur = (local_now.hour, local_now.minute)
+    if start_hm <= end_hm:
+        return start_hm <= cur <= end_hm
+    return cur >= start_hm or cur <= end_hm
+
+
 def _match_zone_server_and_replacement(
     zone: str,
     shifts: list[WorkforceShift],
     employees_by_id: dict[uuid.UUID, EmployeeProfile],
     now: datetime,
+    all_active_employees: list[EmployeeProfile] | None = None,
 ) -> tuple[str | None, str | None, str | None]:
-    """Match a cafe zone to its active assigned server and backup/replacement shift."""
-    if not shifts:
-        return None, None, None
-
+    """Match a cafe zone to its active assigned server (shifts + employee schedule) & backup."""
     zone_norm = zone.strip().lower()
     now_t = now.time()
 
-    def _matches_zone(s: WorkforceShift) -> bool:
-        haystack = f"{s.role_label} {s.notes or ''}".lower()
+    def _matches_zone_shift(s: WorkforceShift) -> bool:
+        emp = employees_by_id.get(s.employee_profile_id)
+        emp_zone = ""
+        if emp is not None and isinstance(emp.schedule, dict):
+            emp_zone = str(emp.schedule.get("assigned_zone") or "")
+        dept = emp.department if emp else ""
+        haystack = f"{s.role_label} {s.notes or ''} {emp_zone} {dept}".lower()
         return bool(zone_norm) and zone_norm in haystack
 
     def _is_active_now(s: WorkforceShift) -> bool:
@@ -1414,24 +1451,65 @@ def _match_zone_server_and_replacement(
             return s.start_time <= now_t <= s.end_time
         return now_t >= s.start_time or now_t <= s.end_time
 
-    zone_shifts = [s for s in shifts if _matches_zone(s)]
-    pool = zone_shifts if zone_shifts else shifts
+    if shifts:
+        zone_shifts = [s for s in shifts if _matches_zone_shift(s)]
+        pool = zone_shifts if zone_shifts else shifts
 
-    active_pool = [s for s in pool if _is_active_now(s)]
-    primary_shift = active_pool[0] if active_pool else pool[0]
-    primary_emp = employees_by_id.get(primary_shift.employee_profile_id)
-    primary_name = primary_emp.full_name if primary_emp else "Serveur"
-    primary_phone = primary_emp.phone_number if primary_emp else None
+        active_pool = [s for s in pool if _is_active_now(s)]
+        primary_shift = active_pool[0] if active_pool else pool[0]
+        primary_emp = employees_by_id.get(primary_shift.employee_profile_id)
+        primary_name = primary_emp.full_name if primary_emp else "Serveur"
+        primary_phone = primary_emp.phone_number if primary_emp else None
 
-    replacement_name: str | None = None
-    for candidate in pool + shifts:
-        if candidate.employee_profile_id != primary_shift.employee_profile_id:
-            rep_emp = employees_by_id.get(candidate.employee_profile_id)
-            if rep_emp is not None:
-                replacement_name = rep_emp.full_name
-                break
+        replacement_name: str | None = None
+        for candidate in pool + shifts:
+            if candidate.employee_profile_id != primary_shift.employee_profile_id:
+                rep_emp = employees_by_id.get(candidate.employee_profile_id)
+                if rep_emp is not None:
+                    replacement_name = rep_emp.full_name
+                    break
 
-    return primary_name, primary_phone, replacement_name
+        if primary_phone or not all_active_employees:
+            return primary_name, primary_phone, replacement_name
+
+    # Direct matching against EmployeeProfile schedule & zone assignments (even without shift)
+    candidates = [
+        e
+        for e in (all_active_employees or list(employees_by_id.values()))
+        if e.employment_status == "active"
+        and (
+            not isinstance(e.schedule, dict)
+            or e.schedule.get("whatsapp_alerts_enabled", True) is not False
+        )
+    ]
+    if not candidates:
+        return None, None, None
+
+    def _emp_zone_match(e: EmployeeProfile) -> bool:
+        sched = e.schedule if isinstance(e.schedule, dict) else {}
+        assigned = str(sched.get("assigned_zone") or "").strip().lower()
+        dept = (e.department or "").strip().lower()
+        title = (e.job_title or "").strip().lower()
+        counter_match = zone_norm == "comptoir" and any(
+            k in title for k in ("barista", "caisse", "comptoir")
+        )
+        return bool(zone_norm) and (
+            zone_norm in assigned
+            or (bool(assigned) and assigned in zone_norm)
+            or zone_norm in dept
+            or counter_match
+        )
+
+    zone_emps = [e for e in candidates if _emp_zone_match(e)]
+    on_duty_zone = [e for e in zone_emps if _employee_on_duty_now(e, now)]
+    on_duty_any = [e for e in candidates if _employee_on_duty_now(e, now)]
+    ordered = on_duty_zone or zone_emps or on_duty_any or candidates
+
+    # Prefer someone with a WhatsApp phone number
+    with_phone = [e for e in ordered if e.phone_number and e.phone_number.strip()]
+    primary = with_phone[0] if with_phone else ordered[0]
+    backup = next((e for e in ordered if e.id != primary.id), None)
+    return primary.full_name, primary.phone_number, (backup.full_name if backup else None)
 
 
 def _estimate_category_consumption(
@@ -1768,10 +1846,21 @@ async def get_vision_live_operations(
                 .all()
             )
 
-        emp_ids = {s.employee_profile_id for s in shifts}
-        employees_by_id: dict[uuid.UUID, EmployeeProfile] = {}
+        all_active_employees = list(
+            (
+                await db.execute(
+                    select(EmployeeProfile).where(EmployeeProfile.employment_status == "active")
+                )
+            )
+            .scalars()
+            .all()
+        )
+        employees_by_id: dict[uuid.UUID, EmployeeProfile] = {
+            e.id: e for e in all_active_employees
+        }
+        emp_ids = {s.employee_profile_id for s in shifts} - set(employees_by_id.keys())
         if emp_ids:
-            emp_rows = list(
+            extra_emps = list(
                 (
                     await db.execute(
                         select(EmployeeProfile).where(EmployeeProfile.id.in_(emp_ids))
@@ -1780,7 +1869,15 @@ async def get_vision_live_operations(
                 .scalars()
                 .all()
             )
-            employees_by_id = {e.id: e for e in emp_rows}
+            for e in extra_emps:
+                employees_by_id[e.id] = e
+
+        hours_st = get_cafe_hours_status(
+            org.opening_hours if org else None,
+            org.timezone if org else "Africa/Casablanca",
+            now,
+        )
+        local_now = hours_st.local_now
 
         qr_by_table: dict[uuid.UUID, QRCode] = {
             q.table_id: q for q in qr_codes if q.table_id is not None
@@ -1839,7 +1936,7 @@ async def get_vision_live_operations(
                 tables_occupied += 1
 
             srv_name, srv_phone, rep_name = _match_zone_server_and_replacement(
-                t.zone, shifts, employees_by_id, now
+                t.zone, shifts, employees_by_id, local_now, all_active_employees
             )
 
             dual_status = "libre"
@@ -1916,7 +2013,7 @@ async def get_vision_live_operations(
             tbl = table_by_id.get(o.table_id) if o.table_id else None
             zone_label = tbl.zone if tbl else "Comptoir"
             srv_name, srv_phone, _ = _match_zone_server_and_replacement(
-                zone_label, shifts, employees_by_id, now
+                zone_label, shifts, employees_by_id, local_now, all_active_employees
             )
             counter_orders_live.append(
                 LiveCounterOrderItem(
@@ -2147,6 +2244,9 @@ async def get_vision_live_operations(
         return VisionLiveOperationsResponse(
             generated_at=now,
             organization_slug=org_slug,
+            cafe_is_open=hours_st.is_open,
+            cafe_hours_label=hours_st.today_label_fr,
+            cafe_status_label=hours_st.status_label_fr,
             tables_total=len(tables),
             tables_available=tables_available,
             tables_occupied=tables_occupied,
@@ -2451,24 +2551,107 @@ async def dispatch_delay_alert(
     *,
     principal: AuthPrincipal,
 ) -> DelayAlertDispatchResponse:
-    """Notify owner in-app and generate a ready-to-send WhatsApp alert link for the waiter."""
+    """Resolve on-duty zone server by schedule, alert owner in-app & dispatch via WhatsApp."""
     assert principal.organization_id is not None
-    table_part = f"Table {payload.table_number}" if payload.table_number else "Comptoir"
-    order_part = f" (Commande {payload.order_number})" if payload.order_number else ""
-    server_part = f" — Serveur : {payload.server_name}" if payload.server_name else ""
-    note_part = f" Note : {payload.custom_note.strip()}" if payload.custom_note else ""
+    settings = get_settings()
+    now = datetime.now(UTC)
 
-    alert_msg = (
-        f"Alerte service CAFFÉA : {table_part}{order_part} en attente depuis "
-        f"{payload.wait_minutes} min{server_part}. Merci de prioriser la livraison.{note_part}"
-    )
-
-    wa_digits = _format_whatsapp_phone(payload.server_phone)
-    whatsapp_url = (
-        f"https://wa.me/{wa_digits}?text={quote(alert_msg)}" if wa_digits else None
-    )
+    resolved_name = payload.server_name
+    resolved_phone = payload.server_phone
+    cafe_is_open = True
+    whatsapp_api_sent = False
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        hours_st = get_cafe_hours_status(
+            org.opening_hours if org else None,
+            org.timezone if org else "Africa/Casablanca",
+            now,
+        )
+        cafe_is_open = hours_st.is_open
+
+        # Auto-resolve on-duty server & WhatsApp phone by table zone + schedule when omitted
+        if not resolved_phone:
+            zone_hint = "Comptoir"
+            if payload.table_number:
+                tbl = (
+                    await db.execute(
+                        select(CafeTable)
+                        .where(CafeTable.table_number.ilike(payload.table_number.strip()))
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                zone_hint = tbl.zone if tbl is not None else payload.table_number.strip()
+            today_shifts = list(
+                (
+                    await db.execute(
+                        select(WorkforceShift).where(
+                            WorkforceShift.shift_date == hours_st.local_now.date()
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            active_emps = list(
+                (
+                    await db.execute(
+                        select(EmployeeProfile).where(EmployeeProfile.employment_status == "active")
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            emp_map = {e.id: e for e in active_emps}
+            auto_name, auto_phone, _ = _match_zone_server_and_replacement(
+                zone_hint, today_shifts, emp_map, hours_st.local_now, active_emps
+            )
+            if not resolved_name and auto_name:
+                resolved_name = auto_name
+            if auto_phone:
+                resolved_phone = auto_phone
+
+        table_part = f"Table {payload.table_number}" if payload.table_number else "Comptoir"
+        order_part = f" (Commande {payload.order_number})" if payload.order_number else ""
+        server_part = f" — Serveur : {resolved_name}" if resolved_name else ""
+        note_part = f" Note : {payload.custom_note.strip()}" if payload.custom_note else ""
+
+        alert_msg = (
+            f"Alerte service CAFFÉA : {table_part}{order_part} en attente depuis "
+            f"{payload.wait_minutes} min{server_part}. Merci de prioriser la livraison.{note_part}"
+        )
+
+        wa_digits = _format_whatsapp_phone(resolved_phone)
+        whatsapp_url = (
+            f"https://wa.me/{wa_digits}?text={quote(alert_msg)}" if wa_digits else None
+        )
+
+        # If Meta WhatsApp Cloud API is configured, attempt direct API delivery to server phone
+        if wa_digits and settings.whatsapp_phone_number_id and settings.whatsapp_access_token:
+            token_val = settings.whatsapp_access_token.get_secret_value().strip()
+            if token_val:
+                try:
+                    async with httpx.AsyncClient(timeout=6.0) as client:
+                        wa_resp = await client.post(
+                            f"https://graph.facebook.com/{settings.whatsapp_graph_version}/"
+                            f"{settings.whatsapp_phone_number_id}/messages",
+                            headers={"Authorization": f"Bearer {token_val}"},
+                            json={
+                                "messaging_product": "whatsapp",
+                                "recipient_type": "individual",
+                                "to": wa_digits,
+                                "type": "text",
+                                "text": {"body": alert_msg},
+                            },
+                        )
+                    whatsapp_api_sent = wa_resp.is_success
+                except httpx.HTTPError:
+                    whatsapp_api_sent = False
+
         await create_notification_row(
             db,
             organization_id=principal.organization_id,
@@ -2493,8 +2676,10 @@ async def dispatch_delay_alert(
                 "table_number": payload.table_number,
                 "order_number": payload.order_number,
                 "wait_minutes": payload.wait_minutes,
-                "server_name": payload.server_name,
+                "server_name": resolved_name,
                 "whatsapp_ready": bool(whatsapp_url),
+                "whatsapp_api_sent": whatsapp_api_sent,
+                "cafe_is_open": cafe_is_open,
             },
         )
 
@@ -2502,6 +2687,10 @@ async def dispatch_delay_alert(
         status="dispatched",
         alert_message_fr=alert_msg,
         whatsapp_url=whatsapp_url,
+        resolved_server_name=resolved_name,
+        resolved_server_phone=resolved_phone,
+        whatsapp_api_sent=whatsapp_api_sent,
+        cafe_is_open=cafe_is_open,
     )
 
 

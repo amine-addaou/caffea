@@ -181,3 +181,41 @@ class CampaignResponse(BaseModel):
     approved_at: datetime | None
     launched_at: datetime | None
     created_at: datetime
+
+
+class RfmSegmentSummary(BaseModel):
+    segment_key: Literal["champions", "loyal_regulars", "new_customers", "at_risk", "hibernating"]
+    label_fr: str
+    description_fr: str
+    customer_count: int
+    opted_in_count: int
+    total_revenue: Decimal
+    recommended_action_fr: str
+
+
+class SlowMoverPromoSuggestion(BaseModel):
+    product_id: uuid.UUID
+    product_name: str
+    price: Decimal
+    currency: str
+    units_sold_30d: int
+    suggested_discount_pct: int
+    suggested_headline_fr: str
+
+
+class RfmInsightsResponse(BaseModel):
+    total_customers: int
+    opted_in_total: int
+    segments: list[RfmSegmentSummary]
+    slow_mover_suggestions: list[SlowMoverPromoSuggestion]
+
+
+class FeedbackDraftReplyRequest(BaseModel):
+    locale: LocaleCode = "fr"
+
+
+class FeedbackDraftReplyResponse(BaseModel):
+    feedback_id: uuid.UUID
+    locale: LocaleCode
+    draft_reply: str
+    requires_human_review: bool = True

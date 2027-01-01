@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, ImagePlus, ShieldCheck, Sparkles } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
 import { BrandLogo } from "@/components/ui/brand-logo";
@@ -64,6 +64,9 @@ export function OnboardingWizard() {
   const [tableCapacity, setTableCapacity] = React.useState("16");
   const [branchName, setBranchName] = React.useState("Branche Principale");
   const [address, setAddress] = React.useState("");
+  const [cafeLogoUrl, setCafeLogoUrl] = React.useState<string | null>(null);
+  const [openTime, setOpenTime] = React.useState("07:00");
+  const [closeTime, setCloseTime] = React.useState("23:00");
   const [equipment, setEquipment] =
     React.useState<EquipmentQuestionnairePayload>(DEFAULT_EQUIPMENT);
   const [modules, setModules] = React.useState<Record<string, boolean>>({
@@ -100,9 +103,38 @@ export function OnboardingWizard() {
     setModules((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const handleLogoUpload = (file: File | undefined) => {
+    if (!file || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) return;
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const maxDim = 280;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(64, Math.round(img.width * scale));
+      canvas.height = Math.max(64, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setCafeLogoUrl(canvas.toDataURL("image/webp", 0.85));
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  };
+
   const handleFinish = async () => {
     setError(null);
     setLoading(true);
+    const defaultHours = {
+      mon: { open: openTime, close: closeTime, closed: false },
+      tue: { open: openTime, close: closeTime, closed: false },
+      wed: { open: openTime, close: closeTime, closed: false },
+      thu: { open: openTime, close: closeTime, closed: false },
+      fri: { open: openTime, close: closeTime, closed: false },
+      sat: { open: openTime, close: closeTime, closed: false },
+      sun: { open: openTime, close: closeTime, closed: false },
+    };
     try {
       await createOrganization({
         name: cafeName.trim() || "Mon Café",
@@ -116,9 +148,12 @@ export function OnboardingWizard() {
         tax_rate_percent: Number(taxRate) || 0,
         table_capacity: Number(tableCapacity) || 0,
         first_branch_name: branchName.trim() || "Branche Principale",
+        opening_hours: defaultHours,
+        logo_data_url: cafeLogoUrl,
       });
       await completeOnboarding({
         equipment,
+        opening_hours: defaultHours,
         desired_modules: {
           ...modules,
           smart_vision: equipment.cameras !== "none" && Boolean(modules.smart_vision),
@@ -209,42 +244,87 @@ export function OnboardingWizard() {
           </CardHeader>
           <CardContent className="space-y-6">
             {step === 1 ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Input
-                  label={t("cafeName")}
-                  required
-                  value={cafeName}
-                  onChange={(e) => setCafeName(e.target.value)}
-                  placeholder="Atelier Espresso — Anfa"
-                />
-                <Input
-                  label={t("category")}
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                />
-                <Input
-                  label={t("city")}
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                />
-                <Input
-                  label={t("currency")}
-                  maxLength={3}
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                />
-                <Input
-                  label={t("taxRate")}
-                  type="number"
-                  value={taxRate}
-                  onChange={(e) => setTaxRate(e.target.value)}
-                />
-                <Input
-                  label={t("tableCapacity")}
-                  type="number"
-                  value={tableCapacity}
-                  onChange={(e) => setTableCapacity(e.target.value)}
-                />
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-brass/35 bg-muted/30 p-4">
+                  {cafeLogoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={cafeLogoUrl}
+                      alt="Logo du café"
+                      className="h-14 w-14 rounded-xl border border-border object-cover"
+                    />
+                  ) : (
+                    <span className="inline-flex h-14 w-14 items-center justify-center rounded-xl border border-dashed border-brass/60 text-muted-foreground">
+                      <ImagePlus className="h-5 w-5" />
+                    </span>
+                  )}
+                  <div className="flex-1 min-w-[180px]">
+                    <p className="text-xs font-semibold text-foreground">Logo du café (optionnel)</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      S&apos;affichera sur votre carte client QR et vos bilans quotidiens.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-brass px-4 py-2 text-xs font-semibold text-obsidian hover:bg-brass-soft">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>{cafeLogoUrl ? "Changer" : "Choisir un logo"}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => handleLogoUpload(e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Input
+                    label={t("cafeName")}
+                    required
+                    value={cafeName}
+                    onChange={(e) => setCafeName(e.target.value)}
+                    placeholder="Atelier Espresso — Anfa"
+                  />
+                  <Input
+                    label={t("category")}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  />
+                  <Input
+                    label={t("city")}
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                  <Input
+                    label={t("currency")}
+                    maxLength={3}
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                  />
+                  <Input
+                    label="Heure d'ouverture habituelle"
+                    type="time"
+                    value={openTime}
+                    onChange={(e) => setOpenTime(e.target.value)}
+                  />
+                  <Input
+                    label="Heure de fermeture habituelle"
+                    type="time"
+                    value={closeTime}
+                    onChange={(e) => setCloseTime(e.target.value)}
+                  />
+                  <Input
+                    label={t("taxRate")}
+                    type="number"
+                    value={taxRate}
+                    onChange={(e) => setTaxRate(e.target.value)}
+                  />
+                  <Input
+                    label={t("tableCapacity")}
+                    type="number"
+                    value={tableCapacity}
+                    onChange={(e) => setTableCapacity(e.target.value)}
+                  />
+                </div>
               </div>
             ) : null}
 

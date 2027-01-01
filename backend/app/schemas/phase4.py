@@ -174,6 +174,12 @@ class QRCodeUpdateRequest(BaseModel):
     is_active: bool | None = None
 
 
+class QRCodeBatchCreateRequest(BaseModel):
+    branch_id: uuid.UUID
+    include_takeaway: bool = True
+    regenerate_existing: bool = False
+
+
 class QRCodeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -187,6 +193,12 @@ class QRCodeResponse(BaseModel):
     is_active: bool
     scan_count: int
     created_at: datetime
+
+
+class QRCodeBatchCreateResponse(BaseModel):
+    created_count: int
+    skipped_count: int
+    qr_codes: list[QRCodeResponse]
 
 
 class OrderItemInput(BaseModel):
@@ -303,10 +315,14 @@ class PublicOrderTrackingResponse(BaseModel):
 class PublicCafeInfo(BaseModel):
     name: str
     slug: str
+    logo_url: str | None = None
     description: str | None
     city: str | None
     currency: str
     opening_hours: dict[str, object]
+    is_open_now: bool = True
+    today_hours_label: str | None = None
+    status_label_fr: str | None = None
     qr_code: str | None = None
     qr_label: str | None = None
     order_mode: str | None = None
@@ -316,16 +332,19 @@ class PublicCafeInfo(BaseModel):
 
 
 class PublicLoyaltyLookupRequest(BaseModel):
-    identifier: str = Field(min_length=4, max_length=160)
+    identifier: str = Field(min_length=3, max_length=160)
 
 
 class PublicLoyaltyLookupResponse(BaseModel):
     found: bool
+    customer_display_name: str | None = None
     masked_name: str | None = None
     loyalty_tier: str | None = None
     loyalty_points: int = 0
+    visits_count: int = 0
     discount_percent: int = 0
-    benefit_label_fr: str
+    perk_label: str | None = None
+    benefit_label_fr: str = ""
 
 
 class PublicMenuResponse(BaseModel):
