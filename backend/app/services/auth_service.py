@@ -1144,7 +1144,7 @@ async def delete_my_account(
             sess.revoked_at = now
             sess.revoked_reason = "account_deleted"
 
-        # Revoke user memberships
+        # Revoke user memberships cleanly under each org's RLS scope
         memberships = (
             await db.execute(
                 select(OrganizationMembership).where(
@@ -1154,9 +1154,13 @@ async def delete_my_account(
             )
         ).scalars().all()
         for mem in memberships:
+            await apply_rls_context(db, user_id=user.id, organization_id=mem.organization_id)
             mem.status = "revoked"
             mem.revoked_at = now
             mem.token_version += 1
+            await db.flush()
+        if organization_id is not None:
+            await apply_rls_context(db, user_id=user.id, organization_id=organization_id)
 
         # Anonymize user identity cleanly & disable login
         user.is_active = False

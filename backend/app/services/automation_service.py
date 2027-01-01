@@ -1861,7 +1861,7 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
                     ).strip()
                     if recipient:
                         try:
-                            rep, delivery = await send_daily_report_for_org(
+                            await send_daily_report_for_org(
                                 db,
                                 org_row,
                                 recipient_email=recipient,
@@ -1869,22 +1869,6 @@ async def run_scheduled_automation_tick() -> dict[str, Any]:
                                 settings=settings,
                                 report_date=local_now.date(),
                                 trigger_source="closing_time_cron",
-                            )
-                            await create_notification_row(
-                                db,
-                                organization_id=org_id,
-                                recipient_user_id=owner_user_id,
-                                branch_id=None,
-                                category="analytics",
-                                severity="info",
-                                channel="in_app",
-                                title=f"Bilan journalier prêt ({rep.report_date})",
-                                body=(
-                                    f"CA : {rep.total_revenue} {rep.currency} · "
-                                    f"{rep.orders_count} commandes · E-mail : {delivery}."
-                                ),
-                                is_confidential=False,
-                                resource_route="/profile",
                             )
                             summary["daily_reports_emailed"] += 1
                         except Exception:
