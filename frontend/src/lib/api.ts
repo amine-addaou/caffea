@@ -887,6 +887,19 @@ export interface ReservationLateAlertData {
   whatsapp_url: string | null;
 }
 
+export interface PublicOfferSummaryData {
+  id: string;
+  name: string;
+  headline: string;
+  message_body: string;
+  promo_code: string | null;
+  discount_percent: string | null;
+  target_segment: string;
+  starts_at: string | null;
+  ends_at: string | null;
+  conditions_note: string | null;
+}
+
 export interface PublicMenuData {
   cafe: {
     name: string;
@@ -908,6 +921,7 @@ export interface PublicMenuData {
   };
   categories: CategoryData[];
   products: ProductData[];
+  active_offers?: PublicOfferSummaryData[];
 }
 
 export interface PublicLoyaltyLookupData {
@@ -1198,6 +1212,9 @@ export const createTable = (payload: {
   table_number: string;
   capacity: number;
   zone: string;
+  pos_x?: number;
+  pos_y?: number;
+  notes?: string | null;
 }) =>
   apiRequest<TableData>("/tables", {
     method: "POST",
@@ -1211,6 +1228,8 @@ export const updateTable = (
     capacity?: number;
     zone?: string;
     status?: TableStatus;
+    pos_x?: number;
+    pos_y?: number;
     notes?: string | null;
     is_active?: boolean;
   }
@@ -2135,6 +2154,17 @@ export const acknowledgeShiftHandover = (handoverId: string) =>
 export const fetchEquipmentAssets = (signal?: AbortSignal) =>
   apiRequest<EquipmentAssetData[]>("/equipment", { signal });
 
+export interface EquipmentAlertData {
+  status: string;
+  equipment_id: string;
+  equipment_name: string;
+  alert_message_fr: string;
+  recommended_steps_fr: string[];
+  whatsapp_url: string | null;
+  provider_name: string | null;
+  provider_phone: string | null;
+}
+
 export const createEquipmentAsset = (payload: {
   branch_id: string;
   asset_code: string;
@@ -2142,14 +2172,49 @@ export const createEquipmentAsset = (payload: {
   equipment_type: string;
   brand?: string;
   model?: string;
+  location_in_branch?: string;
   maintenance_interval_days?: number | null;
   next_maintenance_due?: string | null;
   warranty_expires_on?: string | null;
   service_provider_name?: string;
+  service_provider_phone?: string;
+  notes?: string;
 }) =>
   apiRequest<EquipmentAssetData>("/equipment", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+
+export const updateEquipmentAsset = (
+  equipmentId: string,
+  payload: {
+    name?: string;
+    equipment_type?: string;
+    brand?: string | null;
+    model?: string | null;
+    location_in_branch?: string | null;
+    maintenance_interval_days?: number | null;
+    next_maintenance_due?: string | null;
+    warranty_expires_on?: string | null;
+    service_provider_name?: string | null;
+    service_provider_phone?: string | null;
+    status?: "operational" | "maintenance_due" | "under_repair" | "retired";
+    notes?: string | null;
+  }
+) =>
+  apiRequest<EquipmentAssetData>(`/equipment/${equipmentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const deleteEquipmentAsset = (equipmentId: string) =>
+  apiRequest<DeleteResourceData>(`/equipment/${equipmentId}`, {
+    method: "DELETE",
+  });
+
+export const dispatchEquipmentAlert = (equipmentId: string) =>
+  apiRequest<EquipmentAlertData>(`/equipment/${equipmentId}/alert`, {
+    method: "POST",
   });
 
 export const fetchEquipmentReminders = (signal?: AbortSignal) =>
@@ -2722,6 +2787,9 @@ export interface MarketingCampaignData {
   discount_percent: string | null;
   status: string;
   consented_audience_count: number;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  conditions_note?: string | null;
   approved_at: string | null;
   launched_at: string | null;
   created_at: string;
@@ -2830,10 +2898,41 @@ export const createMarketingCampaign = (payload: {
   message_body: string;
   promo_code?: string;
   discount_percent?: string;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  conditions_note?: string | null;
+  auto_activate?: boolean;
 }) =>
   apiRequest<MarketingCampaignData>("/marketing/campaigns", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+
+export const updateMarketingCampaign = (
+  campaignId: string,
+  payload: {
+    name?: string;
+    campaign_type?: string;
+    target_segment?: string;
+    locale?: "fr" | "en" | "ar" | "ary";
+    headline?: string;
+    message_body?: string;
+    promo_code?: string | null;
+    discount_percent?: string | null;
+    status?: "draft" | "pending_approval" | "active" | "paused" | "rejected";
+    starts_at?: string | null;
+    ends_at?: string | null;
+    conditions_note?: string | null;
+  }
+) =>
+  apiRequest<MarketingCampaignData>(`/marketing/campaigns/${campaignId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const deleteMarketingCampaign = (campaignId: string) =>
+  apiRequest<DeleteResourceData>(`/marketing/campaigns/${campaignId}`, {
+    method: "DELETE",
   });
 
 export const decideMarketingCampaign = (

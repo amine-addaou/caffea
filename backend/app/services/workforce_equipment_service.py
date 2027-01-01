@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import quote
 
 from sqlalchemy import select
 
@@ -25,6 +26,7 @@ from app.schemas.phase6 import (
     AttendanceClockInRequest,
     AttendanceClockOutRequest,
     AttendanceResponse,
+    EquipmentAlertResponse,
     EquipmentCreateRequest,
     EquipmentReminderItem,
     EquipmentRemindersResponse,
@@ -48,6 +50,7 @@ from app.security.file_storage import (
     write_private_object,
 )
 from app.services.audit_service import record_audit_event
+from app.services.automation_service import create_notification_row
 
 TWO_DP = Decimal("0.01")
 MAINTENANCE_DUE_SOON_DAYS = 14
@@ -960,4 +963,175 @@ async def get_equipment_reminders(principal: AuthPrincipal) -> EquipmentReminder
             open_incidents_count=open_inc_total,
             recurring_pattern_count=recurring_count,
             reminders=reminders,
+        )
+
+
+async def delete_equipment(
+    equipment_id: uuid.UUID, *, principal: AuthPrincipal
+) -> dict[str, str]:
+    """Delete an equipment asset, or mark it retired if maintenance history exists."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        asset = (
+            await db.execute(select(EquipmentAsset).where(EquipmentAsset.id == equipment_id))
+        ).scalar_one_or_none()
+        if asset is None:
+            raise AppError(
+                code="equipment_not_found",
+                title="Equipment Not Found",
+                detail="Cet équipement n'existe pas dans votre établissement.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, asset.branch_id)
+        name = asset.name
+        has_logs = (
+            await db.execute(
+                select(MaintenanceRecord.id)
+                .where(MaintenanceRecord.equipment_id == equipment_id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if has_logs is not None:
+            asset.status = "retired"
+            status_val = "archived"
+            msg = f"Équipement « {name} » retiré du service (historique maintenance conservé)."
+        else:
+            await db.delete(asset)
+            status_val = "deleted"
+            msg = f"Équipement « {name} » supprimé."
+        await record_audit_event(
+            db,
+            action=f"equipment.{status_val}",
+            resource_type="equipment_asset",
+            resource_id=str(equipment_id),
+            organization_id=principal.organization_id,
+            branch_id=asset.branch_id,
+            actor_user_id=principal.user_id,
+            details={"name": name, "asset_code": asset.asset_code},
+        )
+        await db.flush()
+        return {
+            "status": status_val,
+            "resource_type": "equipment_asset",
+            "resource_id": str(equipment_id),
+            "message": msg,
+        }
+
+
+def _equipment_checklist(equipment_type: str) -> list[str]:
+    if equipment_type == "espresso_machine":
+        return [
+            "Vérifier la pression chaudière (9 bars) et les joints de groupes",
+            "Contrôler la cartouche filtrante / adoucisseur d'eau anti-calcaire",
+            "Effectuer un backflush complet et vérifier les buses vapeur",
+        ]
+    if equipment_type == "grinder":
+        return [
+            "Nettoyer les meules et vérifier l'usure / calibration de mouture",
+            "Contrôler le refroidissement moteur et le débit de dose",
+        ]
+    if equipment_type in ("refrigerator", "freezer"):
+        return [
+            "Vérifier la sonde de température (chaîne du froid) et les joints de porte",
+            "Dépoussiérer le condenseur arrière pour éviter toute surchauffe",
+        ]
+    return [
+        "Effectuer un contrôle préventif complet et relever les codes erreur",
+        "Consigner l'intervention et la facture dans le carnet matériel",
+    ]
+
+
+async def dispatch_equipment_alert(
+    equipment_id: uuid.UUID, *, principal: AuthPrincipal
+) -> EquipmentAlertResponse:
+    """Create a structured technical alert + WhatsApp technician message for an equipment asset."""
+    assert principal.organization_id is not None
+    today = datetime.now(UTC).date()
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        asset = (
+            await db.execute(select(EquipmentAsset).where(EquipmentAsset.id == equipment_id))
+        ).scalar_one_or_none()
+        if asset is None:
+            raise AppError(
+                code="equipment_not_found",
+                title="Equipment Not Found",
+                detail="Cet équipement n'existe pas dans votre établissement.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, asset.branch_id)
+        recent = list(
+            (
+                await db.execute(
+                    select(MaintenanceRecord)
+                    .where(MaintenanceRecord.equipment_id == equipment_id)
+                    .order_by(MaintenanceRecord.created_at.desc())
+                    .limit(5)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        open_inc = [
+            r for r in recent if r.record_type == "incident" and r.status in ("open", "in_progress")
+        ]
+        due_note = ""
+        if asset.next_maintenance_due is not None:
+            delta = (asset.next_maintenance_due - today).days
+            if delta < 0:
+                due_note = f" Entretien préventif en retard de {abs(delta)} jour(s)."
+            elif delta <= 14:
+                due_note = f" Entretien préventif prévu dans {delta} jour(s)."
+        inc_note = (
+            f" Incident ouvert : « {open_inc[0].title} » ({open_inc[0].severity})."
+            if open_inc
+            else ""
+        )
+        brand_part = f" ({asset.brand})" if asset.brand else ""
+        provider_part = (
+            f" — Prestataire : {asset.service_provider_name}"
+            if asset.service_provider_name
+            else ""
+        )
+        msg = (
+            f"Alerte matériel CAFFÉA : {asset.name}{brand_part} [{asset.asset_code}]"
+            f"{due_note}{inc_note}{provider_part}. Merci de planifier une intervention."
+        )
+        digits = "".join(ch for ch in (asset.service_provider_phone or "") if ch.isdigit())
+        if digits.startswith("0") and len(digits) == 10:
+            digits = f"212{digits[1:]}"
+        wa_url = f"https://wa.me/{digits}?text={quote(msg)}" if digits else None
+
+        await create_notification_row(
+            db,
+            organization_id=principal.organization_id,
+            recipient_user_id=principal.user_id,
+            branch_id=asset.branch_id,
+            category="equipment",
+            severity="warning" if (open_inc or due_note) else "info",
+            channel="in_app",
+            title=f"Suivi matériel — {asset.name}",
+            body=msg,
+            is_confidential=False,
+            resource_route="/equipment",
+        )
+        await record_audit_event(
+            db,
+            action="equipment.alert_dispatched",
+            resource_type="equipment_asset",
+            resource_id=str(asset.id),
+            organization_id=principal.organization_id,
+            branch_id=asset.branch_id,
+            actor_user_id=principal.user_id,
+            details={"asset_code": asset.asset_code, "whatsapp_ready": bool(wa_url)},
+        )
+        await db.flush()
+        return EquipmentAlertResponse(
+            status="dispatched",
+            equipment_id=asset.id,
+            equipment_name=asset.name,
+            alert_message_fr=msg,
+            recommended_steps_fr=_equipment_checklist(asset.equipment_type),
+            whatsapp_url=wa_url,
+            provider_name=asset.service_provider_name,
+            provider_phone=asset.service_provider_phone,
         )

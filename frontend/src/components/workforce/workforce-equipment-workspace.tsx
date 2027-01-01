@@ -10,10 +10,14 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Edit3,
   ExternalLink,
   MessageCircle,
   Plus,
+  Sparkles,
+  Trash2,
   Wrench,
+  X,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +42,8 @@ import {
   createShiftHandover,
   createWorkforceShift,
   createWorkforceTask,
+  deleteEquipmentAsset,
+  dispatchEquipmentAlert,
   dispatchVisionDelayAlert,
   fetchAttendanceRecords,
   fetchAuthMe,
@@ -51,12 +57,14 @@ import {
   fetchWorkforceShifts,
   fetchWorkforceTasks,
   getMaintenanceAttachmentUrl,
+  updateEquipmentAsset,
   updateMaintenanceRecordStatus,
   updateWorkforceTaskStatus,
   type AttendanceRecordData,
   type AuthMeResponse,
   type BranchData,
   type EmployeeData,
+  type EquipmentAlertData,
   type EquipmentAssetData,
   type EquipmentRemindersData,
   type MaintenanceRecordData,
@@ -68,6 +76,41 @@ import {
 import { cn } from "@/lib/utils";
 
 type TabKey = "shifts" | "tasks" | "equipment" | "reminders";
+
+const EQUIPMENT_TYPE_LABELS: Record<string, string> = {
+  espresso_machine: "Machine Espresso",
+  grinder: "Moulin à café",
+  refrigerator: "Réfrigérateur / Vitrine",
+  freezer: "Congélateur",
+  pos_terminal: "Caisse / Terminal POS",
+  receipt_printer: "Imprimante tickets",
+  camera: "Caméra de salle",
+  network: "Routeur / Wi-Fi",
+  other: "Autre matériel",
+};
+
+const EQUIPMENT_STATUS_LABELS: Record<string, string> = {
+  operational: "Opérationnel",
+  maintenance_due: "Entretien prévu",
+  under_repair: "En réparation",
+  out_of_service: "Hors service",
+  retired: "Retiré",
+};
+
+const RECORD_TYPE_LABELS: Record<string, string> = {
+  preventive: "Préventif",
+  incident: "Incident",
+  repair: "Réparation",
+  inspection: "Inspection",
+  calibration: "Calibration",
+};
+
+const SEVERITY_LABELS: Record<string, string> = {
+  low: "Faible",
+  medium: "Moyenne",
+  high: "Élevée",
+  critical: "Critique",
+};
 
 export function WorkforceEquipmentWorkspace({
   initialTab = "shifts",
@@ -119,13 +162,19 @@ export function WorkforceEquipmentWorkspace({
   const [hoSummary, setHoSummary] = React.useState("");
   const [hoEquipNote, setHoEquipNote] = React.useState("");
 
+  const [editingEqId, setEditingEqId] = React.useState<string | null>(null);
   const [eqCode, setEqCode] = React.useState("");
   const [eqName, setEqName] = React.useState("");
   const [eqType, setEqType] = React.useState("espresso_machine");
   const [eqBrand, setEqBrand] = React.useState("");
+  const [eqLocation, setEqLocation] = React.useState("");
   const [eqInterval, setEqInterval] = React.useState("30");
   const [eqWarranty, setEqWarranty] = React.useState("");
   const [eqProvider, setEqProvider] = React.useState("");
+  const [eqProviderPhone, setEqProviderPhone] = React.useState("");
+  const [eqAlertResult, setEqAlertResult] = React.useState<EquipmentAlertData | null>(null);
+  const [alertingEqId, setAlertingEqId] = React.useState<string | null>(null);
+  const [confirmDeleteEqId, setConfirmDeleteEqId] = React.useState<string | null>(null);
 
   const [mType, setMType] = React.useState<
     "preventive" | "incident" | "repair" | "inspection" | "calibration"
@@ -394,28 +443,129 @@ export function WorkforceEquipmentWorkspace({
     }
   };
 
+  const resetEquipmentForm = () => {
+    setEditingEqId(null);
+    setEqCode("");
+    setEqName("");
+    setEqType("espresso_machine");
+    setEqBrand("");
+    setEqLocation("");
+    setEqInterval("30");
+    setEqWarranty("");
+    setEqProvider("");
+    setEqProviderPhone("");
+  };
+
+  const startEditEquipment = (eq: EquipmentAssetData) => {
+    setEditingEqId(eq.id);
+    setEqCode(eq.asset_code);
+    setEqName(eq.name);
+    setEqType(eq.equipment_type);
+    setEqBrand(eq.brand ?? "");
+    setEqLocation(eq.location_in_branch ?? "");
+    setEqInterval(eq.maintenance_interval_days ? String(eq.maintenance_interval_days) : "30");
+    setEqWarranty(eq.warranty_expires_on ?? "");
+    setEqProvider(eq.service_provider_name ?? "");
+    setEqProviderPhone(eq.service_provider_phone ?? "");
+  };
+
   const handleCreateEquipment = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setBanner(null);
     try {
-      const created = await createEquipmentAsset({
-        branch_id: branchId,
-        asset_code: eqCode.trim(),
-        name: eqName.trim(),
-        equipment_type: eqType,
-        brand: eqBrand.trim() || undefined,
-        maintenance_interval_days: eqInterval ? Number(eqInterval) : null,
-        warranty_expires_on: eqWarranty || null,
-        service_provider_name: eqProvider.trim() || undefined,
-      });
-      setEqCode("");
-      setEqName("");
-      setEqBrand("");
-      setSelectedEquipmentId(created.id);
-      setBanner(`Equipment ${created.name} registered with preventive schedule.`);
+      if (editingEqId) {
+        const updated = await updateEquipmentAsset(editingEqId, {
+          name: eqName.trim(),
+          brand: eqBrand.trim() || null,
+          location_in_branch: eqLocation.trim() || null,
+          maintenance_interval_days: eqInterval ? Number(eqInterval) : null,
+          warranty_expires_on: eqWarranty || null,
+          service_provider_name: eqProvider.trim() || null,
+          service_provider_phone: eqProviderPhone.trim() || null,
+        });
+        setEquipment((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+        setBanner(`Équipement « ${updated.name} » mis à jour.`);
+        resetEquipmentForm();
+      } else {
+        const created = await createEquipmentAsset({
+          branch_id: branchId,
+          asset_code: eqCode.trim().toUpperCase(),
+          name: eqName.trim(),
+          equipment_type: eqType,
+          brand: eqBrand.trim() || undefined,
+          location_in_branch: eqLocation.trim() || undefined,
+          maintenance_interval_days: eqInterval ? Number(eqInterval) : null,
+          warranty_expires_on: eqWarranty || null,
+          service_provider_name: eqProvider.trim() || undefined,
+          service_provider_phone: eqProviderPhone.trim() || undefined,
+        });
+        setSelectedEquipmentId(created.id);
+        setBanner(`Équipement « ${created.name} » enregistré avec suivi préventif.`);
+        resetEquipmentForm();
+      }
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to register equipment.");
+      setError(
+        err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer l'équipement."
+      );
+    }
+  };
+
+  const handleEquipmentStatusChange = async (
+    eqId: string,
+    nextStatus: "operational" | "maintenance_due" | "under_repair" | "retired"
+  ) => {
+    setError(null);
+    setBanner(null);
+    try {
+      const updated = await updateEquipmentAsset(eqId, { status: nextStatus });
+      setEquipment((prev) => prev.map((it) => (it.id === eqId ? updated : it)));
+      setBanner(
+        `Statut de « ${updated.name} » mis à jour (${EQUIPMENT_STATUS_LABELS[nextStatus] ?? nextStatus}).`
+      );
+      refresh();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.detail : "Mise à jour du statut impossible.");
+    }
+  };
+
+  const handleDeleteEquipment = async (eq: EquipmentAssetData) => {
+    setError(null);
+    setBanner(null);
+    setConfirmDeleteEqId(null);
+    try {
+      const res = await deleteEquipmentAsset(eq.id);
+      setBanner(res.message);
+      if (editingEqId === eq.id) resetEquipmentForm();
+      if (selectedEquipmentId === eq.id) {
+        const nextEq = equipment.find((x) => x.id !== eq.id);
+        setSelectedEquipmentId(nextEq?.id ?? "");
+      }
+      refresh();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.detail : "Suppression impossible.");
+    }
+  };
+
+  const handleDispatchEquipmentAlert = async (eqId: string) => {
+    setError(null);
+    setBanner(null);
+    setAlertWhatsappUrl(null);
+    setAlertingEqId(eqId);
+    try {
+      const res = await dispatchEquipmentAlert(eqId);
+      setEqAlertResult(res);
+      setAlertWhatsappUrl(res.whatsapp_url);
+      setBanner(res.alert_message_fr);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.detail
+          : "Impossible de lancer le diagnostic équipement."
+      );
+    } finally {
+      setAlertingEqId(null);
     }
   };
 
@@ -478,7 +628,7 @@ export function WorkforceEquipmentWorkspace({
               href="/dashboard"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              Dashboard
+              Tableau de bord
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -517,19 +667,21 @@ export function WorkforceEquipmentWorkspace({
 
         {/* Preventive maintenance & incident summary strip */}
         {reminders && (
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Overdue Maintenance
+                  Maintenances en retard
                 </p>
-                <p className="font-serif text-3xl font-semibold">{reminders.overdue_count}</p>
+                <p className="font-serif text-3xl font-semibold text-terracotta">
+                  {reminders.overdue_count}
+                </p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Due Within 14d
+                  Échéances sous 14 j
                 </p>
                 <p className="font-serif text-3xl font-semibold">{reminders.due_soon_count}</p>
               </CardContent>
@@ -537,7 +689,7 @@ export function WorkforceEquipmentWorkspace({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Open Incidents
+                  Incidents ouverts
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {reminders.open_incidents_count}
@@ -547,7 +699,7 @@ export function WorkforceEquipmentWorkspace({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Recurring Patterns (90d)
+                  Pannes récurrentes (90 j)
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {reminders.recurring_pattern_count}
@@ -602,11 +754,11 @@ export function WorkforceEquipmentWorkspace({
                     <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
                       <div className="flex items-center gap-2 font-semibold text-foreground">
                         <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
-                        <span>Présence Équipe · Synchronisation Caméra IA en direct</span>
+                        <span>Présence Équipe · Suivi en direct</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="sage">
-                          Employés au poste (IA) :{" "}
+                          Employés au poste :{" "}
                           {visionLive.live_camera_fusion.staff_at_counter_now}
                         </Badge>
                         <Badge variant="outline">
@@ -1040,50 +1192,83 @@ export function WorkforceEquipmentWorkspace({
               </div>
             )}
 
-            {/* TAB 3: EQUIPMENT REGISTRY & MAINTENANCE HISTORY */}
-            {tab === "equipment" && (
-              <div className="grid gap-6 lg:grid-cols-3">
-                <Card>
+            {/* TAB 3: EQUIPMENT REGISTRY, DIAGNOSTICS & MAINTENANCE HISTORY */}
+            {tab === "equipment" && (() => {
+              const selectedEq = equipment.find((x) => x.id === selectedEquipmentId) ?? null;
+              return (
+              <div className="grid gap-6 lg:grid-cols-12">
+                <Card className="lg:col-span-5">
                   <CardHeader>
-                    <CardTitle>Equipment Assets ({equipment.length})</CardTitle>
+                    <CardTitle className="flex items-center justify-between gap-2 text-base">
+                      <span>Parc matériel ({equipment.length})</span>
+                      {editingEqId ? (
+                        <Button
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                          onClick={resetEquipmentForm}
+                        >
+                          Annuler
+                        </Button>
+                      ) : null}
+                    </CardTitle>
+                    <CardDescription>
+                      Sélectionnez une machine pour lancer un diagnostic, contacter le technicien
+                      SAV ou consulter son historique.
+                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-2">
+                      {equipment.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                          Aucun équipement enregistré. Ajoutez votre machine espresso, moulin,
+                          réfrigérateur ou caisse ci-dessous.
+                        </p>
+                      ) : null}
                       {equipment.map((eq) => (
                         <button
                           key={eq.id}
                           type="button"
-                          onClick={() => setSelectedEquipmentId(eq.id)}
+                          onClick={() => {
+                            setSelectedEquipmentId(eq.id);
+                            if (eqAlertResult?.equipment_id !== eq.id) setEqAlertResult(null);
+                          }}
                           className={cn(
                             "w-full cursor-pointer rounded-xl border p-3 text-start transition-colors",
                             selectedEquipmentId === eq.id
-                              ? "border-primary bg-primary/5"
+                              ? "border-primary bg-primary/8 ring-1 ring-primary/30"
                               : "border-border hover:bg-muted/50"
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium">{eq.name}</span>
+                            <span className="font-semibold text-sm text-foreground">{eq.name}</span>
                             <Badge
                               variant={
                                 eq.status === "operational"
                                   ? "sage"
-                                  : eq.status === "under_repair"
+                                  : eq.status === "under_repair" || eq.status === "out_of_service"
                                     ? "terracotta"
                                     : "brass"
                               }
                             >
-                              {eq.status}
+                              {EQUIPMENT_STATUS_LABELS[eq.status] ?? eq.status}
                             </Badge>
                           </div>
-                          <p className="mt-1 font-mono text-xs text-muted-foreground">
-                            {eq.asset_code} · {eq.equipment_type}
-                            {eq.next_maintenance_due ? ` · Next: ${eq.next_maintenance_due}` : ""}
+                          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                            {eq.asset_code} ·{" "}
+                            {EQUIPMENT_TYPE_LABELS[eq.equipment_type] ?? eq.equipment_type}
+                            {eq.location_in_branch ? ` · ${eq.location_in_branch}` : ""}
                           </p>
-                          {eq.is_maintenance_due && (
-                            <Badge variant="brass" className="mt-1.5">
-                              {t("maintenanceDue")}
-                            </Badge>
-                          )}
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {eq.next_maintenance_due ? (
+                              <span className="text-[11px] text-muted-foreground">
+                                Prochain entretien : <strong>{eq.next_maintenance_due}</strong>
+                              </span>
+                            ) : null}
+                            {eq.is_maintenance_due ? (
+                              <Badge variant="terracotta">Entretien requis</Badge>
+                            ) : null}
+                          </div>
                         </button>
                       ))}
                     </div>
@@ -1091,218 +1276,404 @@ export function WorkforceEquipmentWorkspace({
                     {canManageEquipment && (
                       <form
                         onSubmit={handleCreateEquipment}
-                        className="space-y-2 border-t border-border pt-4"
+                        className="space-y-2.5 border-t border-border pt-4"
                       >
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Register Equipment
+                        <p className="text-xs font-semibold uppercase tracking-wider text-brass">
+                          {editingEqId ? "Modifier l'équipement" : "Ajouter un équipement"}
                         </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            placeholder="Code (ex. ESP-01)"
+                            disabled={Boolean(editingEqId)}
+                            value={eqCode}
+                            onChange={(e) => setEqCode(e.target.value.toUpperCase())}
+                            required
+                          />
+                          <select
+                            aria-label="Type de matériel"
+                            disabled={Boolean(editingEqId)}
+                            value={eqType}
+                            onChange={(e) => setEqType(e.target.value)}
+                            className="h-11 w-full rounded-xl border border-input bg-background px-2.5 text-xs"
+                          >
+                            {Object.entries(EQUIPMENT_TYPE_LABELS).map(([k, lbl]) => (
+                              <option key={k} value={k}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <Input
-                          placeholder="Asset Code (e.g. ESP-LM-01)"
-                          value={eqCode}
-                          onChange={(e) => setEqCode(e.target.value)}
-                          required
-                        />
-                        <Input
-                          placeholder="Name (e.g. La Marzocco Linea PB)"
+                          placeholder="Nom (ex. La Marzocco Linea PB 2 groupes)"
                           value={eqName}
                           onChange={(e) => setEqName(e.target.value)}
                           required
                         />
-                        <select
-                          aria-label="Equipment type"
-                          value={eqType}
-                          onChange={(e) => setEqType(e.target.value)}
-                          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                        >
-                          <option value="espresso_machine">Espresso Machine</option>
-                          <option value="grinder">Grinder</option>
-                          <option value="refrigerator">Refrigerator</option>
-                          <option value="freezer">Freezer</option>
-                          <option value="pos_terminal">POS Terminal</option>
-                          <option value="receipt_printer">Receipt Printer</option>
-                          <option value="camera">Camera</option>
-                          <option value="network">Network</option>
-                          <option value="other">Other</option>
-                        </select>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Brand"
+                            placeholder="Marque"
                             value={eqBrand}
                             onChange={(e) => setEqBrand(e.target.value)}
                           />
                           <Input
-                            placeholder="Interval (days)"
+                            placeholder="Emplacement (Comptoir...)"
+                            value={eqLocation}
+                            onChange={(e) => setEqLocation(e.target.value)}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            label="Entretien tous les (jours)"
+                            type="number"
+                            min={1}
                             value={eqInterval}
                             onChange={(e) => setEqInterval(e.target.value)}
                           />
+                          <Input
+                            label="Fin de garantie"
+                            type="date"
+                            value={eqWarranty}
+                            onChange={(e) => setEqWarranty(e.target.value)}
+                          />
                         </div>
-                        <Input
-                          type="date"
-                          aria-label="Warranty expiration"
-                          value={eqWarranty}
-                          onChange={(e) => setEqWarranty(e.target.value)}
-                        />
-                        <Input
-                          placeholder="Service Provider"
-                          value={eqProvider}
-                          onChange={(e) => setEqProvider(e.target.value)}
-                        />
-                        <Button type="submit" size="sm" className="w-full">
-                          Register Asset
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            placeholder="Technicien / SAV"
+                            value={eqProvider}
+                            onChange={(e) => setEqProvider(e.target.value)}
+                          />
+                          <Input
+                            placeholder="WhatsApp SAV (+212 6...)"
+                            value={eqProviderPhone}
+                            onChange={(e) => setEqProviderPhone(e.target.value)}
+                          />
+                        </div>
+                        <Button type="submit" variant="gold" size="sm" className="w-full">
+                          {editingEqId ? "Enregistrer les modifications" : "Enregistrer l'équipement"}
                         </Button>
                       </form>
                     )}
                   </CardContent>
                 </Card>
 
-                <Card className="lg:col-span-2">
-                  <CardHeader>
-                    <CardTitle>Maintenance & Incident History ({maintenanceLogs.length})</CardTitle>
-                    <CardDescription>
-                      Completing a preventive entry automatically advances the asset&apos;s next
-                      preventive due date.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="space-y-2.5">
-                      {maintenanceLogs.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"
-                        >
-                          <div>
+                <div className="lg:col-span-7 space-y-5">
+                  {/* Selected Machine Control & Proactive Diagnostic Card */}
+                  {selectedEq ? (
+                    <Card className="border-brass/40 bg-gradient-to-br from-card via-card to-brass/5">
+                      <CardHeader className="pb-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="outline">{rec.record_type}</Badge>
-                              <Badge
-                                variant={
-                                  rec.severity === "high" || rec.severity === "critical"
-                                    ? "terracotta"
-                                    : "brass"
-                                }
-                              >
-                                {rec.severity}
+                              <CardTitle className="text-lg">{selectedEq.name}</CardTitle>
+                              <Badge variant="outline" className="font-mono">
+                                {selectedEq.asset_code}
                               </Badge>
-                              <span className="font-medium">{rec.title}</span>
                             </div>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Status: {rec.status} · Cost: {rec.cost_amount} {rec.currency}
-                            </p>
+                            <CardDescription>
+                              {EQUIPMENT_TYPE_LABELS[selectedEq.equipment_type] ??
+                                selectedEq.equipment_type}
+                              {selectedEq.brand ? ` · ${selectedEq.brand}` : ""}
+                              {selectedEq.location_in_branch
+                                ? ` · ${selectedEq.location_in_branch}`
+                                : ""}
+                              {selectedEq.service_provider_name
+                                ? ` · SAV : ${selectedEq.service_provider_name}`
+                                : ""}
+                              {selectedEq.service_provider_phone
+                                ? ` (${selectedEq.service_provider_phone})`
+                                : ""}
+                            </CardDescription>
                           </div>
-                          <div className="flex items-center gap-2">
-                            {rec.attachment_file_id && (
-                              <a
-                                href={getMaintenanceAttachmentUrl(rec.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className={buttonVariants({ variant: "ghost", size: "sm" })}
+                          {canManageEquipment && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                aria-label="Changer le statut de l'équipement"
+                                value={selectedEq.status}
+                                onChange={(e) =>
+                                  void handleEquipmentStatusChange(
+                                    selectedEq.id,
+                                    e.target.value as
+                                      | "operational"
+                                      | "maintenance_due"
+                                      | "under_repair"
+                                      | "retired"
+                                  )
+                                }
+                                className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs"
                               >
-                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                                File
-                              </a>
-                            )}
-                            {canManageEquipment &&
-                              !["resolved", "closed"].includes(rec.status) && (
+                                <option value="operational">Opérationnel</option>
+                                <option value="maintenance_due">Entretien prévu</option>
+                                <option value="under_repair">En réparation</option>
+                                <option value="retired">Retiré</option>
+                              </select>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="secondary"
+                                onClick={() => startEditEquipment(selectedEq)}
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                <span>Modifier</span>
+                              </Button>
+                              {confirmDeleteEqId === selectedEq.id ? (
+                                <div className="inline-flex items-center gap-1 rounded-lg border border-terracotta/50 bg-terracotta/10 px-1.5 py-0.5">
+                                  <Button
+                                    size="sm"
+                                    type="button"
+                                    variant="destructive"
+                                    onClick={() => void handleDeleteEquipment(selectedEq)}
+                                  >
+                                    Confirmer
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={() => setConfirmDeleteEqId(null)}
+                                  >
+                                    Non
+                                  </Button>
+                                </div>
+                              ) : (
                                 <Button
                                   size="sm"
-                                  variant="secondary"
-                                  onClick={() => handleResolveMaintenance(rec.id)}
+                                  type="button"
+                                  variant="ghost"
+                                  aria-label={`Supprimer ${selectedEq.name}`}
+                                  onClick={() => setConfirmDeleteEqId(selectedEq.id)}
                                 >
-                                  Resolve
+                                  <Trash2 className="h-3.5 w-3.5 text-terracotta" />
                                 </Button>
                               )}
-                          </div>
+                            </div>
+                          )}
                         </div>
-                      ))}
-                    </div>
-
-                    {selectedEquipmentId && canManageEquipment && (
-                      <form
-                        onSubmit={handleAddMaintenance}
-                        className="grid gap-2 border-t border-border pt-4 sm:grid-cols-4"
-                      >
-                        <select
-                          aria-label="Record type"
-                          value={mType}
-                          onChange={(e) =>
-                            setMType(
-                              e.target.value as
-                                | "preventive"
-                                | "incident"
-                                | "repair"
-                                | "inspection"
-                                | "calibration"
-                            )
-                          }
-                          className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
-                        >
-                          <option value="preventive">Preventive</option>
-                          <option value="incident">Incident</option>
-                          <option value="repair">Repair</option>
-                          <option value="inspection">Inspection</option>
-                          <option value="calibration">Calibration</option>
-                        </select>
-                        <select
-                          aria-label="Severity"
-                          value={mSeverity}
-                          onChange={(e) =>
-                            setMSeverity(
-                              e.target.value as "low" | "medium" | "high" | "critical"
-                            )
-                          }
-                          className="h-10 rounded-xl border border-input bg-background px-2 text-sm"
-                        >
-                          <option value="low">Low</option>
-                          <option value="medium">Medium</option>
-                          <option value="high">High</option>
-                          <option value="critical">Critical</option>
-                        </select>
-                        <Input
-                          placeholder="Title / Action"
-                          value={mTitle}
-                          onChange={(e) => setMTitle(e.target.value)}
-                          required
-                        />
-                        <div className="flex gap-2">
-                          <Input
-                            placeholder="Cost"
-                            value={mCost}
-                            onChange={(e) => setMCost(e.target.value)}
-                          />
-                          <Button type="submit" size="sm">
-                            Log
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/80 p-3 text-xs">
+                          <div className="space-y-0.5">
+                            <p className="font-semibold text-foreground">
+                              Diagnostic &amp; Alerte Technicien SAV
+                            </p>
+                            <p className="text-muted-foreground">
+                              Analyse l&apos;historique des pannes (90 j), les échéances et génère
+                              un message technique prêt à envoyer sur WhatsApp.
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="gold"
+                            disabled={alertingEqId === selectedEq.id}
+                            onClick={() => void handleDispatchEquipmentAlert(selectedEq.id)}
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {alertingEqId === selectedEq.id
+                                ? "Analyse..."
+                                : "Lancer diagnostic & alerte"}
+                            </span>
                           </Button>
                         </div>
-                      </form>
-                    )}
-                  </CardContent>
-                </Card>
+
+                        {eqAlertResult && eqAlertResult.equipment_id === selectedEq.id ? (
+                          <div className="rounded-xl border border-brass/50 bg-brass/8 p-3.5 text-xs space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">
+                                {eqAlertResult.alert_message_fr}
+                              </span>
+                              <Badge variant="brass">Alerte enregistrée</Badge>
+                            </div>
+                            <ul className="space-y-1 text-muted-foreground">
+                              {eqAlertResult.recommended_steps_fr.map((act, i) => (
+                                <li key={i} className="flex items-start gap-1.5">
+                                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brass" />
+                                  <span className="text-foreground/90">{act}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            {eqAlertResult.whatsapp_url ? (
+                              <a
+                                href={eqAlertResult.whatsapp_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={buttonVariants({ variant: "primary", size: "sm" })}
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>
+                                  Contacter{" "}
+                                  {eqAlertResult.provider_name ||
+                                    selectedEq.service_provider_name ||
+                                    "le technicien"}{" "}
+                                  sur WhatsApp
+                                </span>
+                              </a>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  ) : null}
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        Journal de maintenance &amp; incidents ({maintenanceLogs.length})
+                      </CardTitle>
+                      <CardDescription>
+                        Enregistrer un entretien préventif décale automatiquement la prochaine date
+                        d&apos;échéance de l&apos;équipement.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="space-y-2.5">
+                        {maintenanceLogs.length === 0 ? (
+                          <p className="py-4 text-center text-xs text-muted-foreground">
+                            Aucune intervention enregistrée sur cet équipement.
+                          </p>
+                        ) : null}
+                        {maintenanceLogs.map((rec) => (
+                          <div
+                            key={rec.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"
+                          >
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant="outline">
+                                  {RECORD_TYPE_LABELS[rec.record_type] ?? rec.record_type}
+                                </Badge>
+                                <Badge
+                                  variant={
+                                    rec.severity === "high" || rec.severity === "critical"
+                                      ? "terracotta"
+                                      : "brass"
+                                  }
+                                >
+                                  {SEVERITY_LABELS[rec.severity] ?? rec.severity}
+                                </Badge>
+                                <span className="font-medium">{rec.title}</span>
+                              </div>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Statut : {rec.status} · Coût : {rec.cost_amount} {rec.currency}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {rec.attachment_file_id && (
+                                <a
+                                  href={getMaintenanceAttachmentUrl(rec.id)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Pièce jointe
+                                </a>
+                              )}
+                              {canManageEquipment &&
+                                !["resolved", "closed"].includes(rec.status) && (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => handleResolveMaintenance(rec.id)}
+                                  >
+                                    Résoudre
+                                  </Button>
+                                )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {selectedEquipmentId && canManageEquipment && (
+                        <form
+                          onSubmit={handleAddMaintenance}
+                          className="grid gap-2 border-t border-border pt-4 sm:grid-cols-4"
+                        >
+                          <select
+                            aria-label="Type d'intervention"
+                            value={mType}
+                            onChange={(e) =>
+                              setMType(
+                                e.target.value as
+                                  | "preventive"
+                                  | "incident"
+                                  | "repair"
+                                  | "inspection"
+                                  | "calibration"
+                              )
+                            }
+                            className="h-10 rounded-xl border border-input bg-background px-2 text-xs"
+                          >
+                            <option value="preventive">Préventif</option>
+                            <option value="incident">Incident</option>
+                            <option value="repair">Réparation</option>
+                            <option value="inspection">Inspection</option>
+                            <option value="calibration">Calibration</option>
+                          </select>
+                          <select
+                            aria-label="Gravité"
+                            value={mSeverity}
+                            onChange={(e) =>
+                              setMSeverity(
+                                e.target.value as "low" | "medium" | "high" | "critical"
+                              )
+                            }
+                            className="h-10 rounded-xl border border-input bg-background px-2 text-xs"
+                          >
+                            <option value="low">Faible</option>
+                            <option value="medium">Moyenne</option>
+                            <option value="high">Élevée</option>
+                            <option value="critical">Critique</option>
+                          </select>
+                          <Input
+                            placeholder="Intervention (ex. Détartrage chaudière)"
+                            value={mTitle}
+                            onChange={(e) => setMTitle(e.target.value)}
+                            required
+                          />
+                          <div className="flex gap-2">
+                            <Input
+                              placeholder="Coût MAD"
+                              value={mCost}
+                              onChange={(e) => setMCost(e.target.value)}
+                            />
+                            <Button type="submit" variant="primary" size="sm">
+                              Ajouter
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* TAB 4: PREVENTIVE REMINDERS & RECURRING PATTERNS */}
             {tab === "reminders" && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Preventive Reminders & Incident Patterns</CardTitle>
+                  <CardTitle>Rappels préventifs &amp; Alertes matériel</CardTitle>
                   <CardDescription>
-                    Evidence-based maintenance reminders — recurring patterns recommend human
-                    technician inspection without claiming unverified hardware faults.
+                    Échéances d&apos;entretien, incidents ouverts et pannes répétées sur 90 jours.
+                    Lancez un diagnostic ou prévenez votre technicien SAV en 1 clic.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {!reminders || reminders.reminders.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      All registered equipment is up to date with zero overdue maintenance or
-                      open incidents.
+                      Tout votre matériel est à jour : zéro retard d&apos;entretien et aucun
+                      incident ouvert.
                     </p>
                   ) : (
                     reminders.reminders.map((rem, idx) => (
                       <div
                         key={`${rem.equipment_id}-${rem.reminder_type}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3.5 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5 text-sm"
                       >
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Badge
                               variant={
                                 rem.severity === "critical"
@@ -1321,11 +1692,27 @@ export function WorkforceEquipmentWorkspace({
                           </div>
                           <p className="mt-1 text-xs text-muted-foreground">{rem.detail}</p>
                         </div>
-                        {rem.due_date && (
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {rem.due_date}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {rem.due_date && (
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {rem.due_date}
+                            </span>
+                          )}
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="secondary"
+                            disabled={alertingEqId === rem.equipment_id}
+                            onClick={() => {
+                              setSelectedEquipmentId(rem.equipment_id);
+                              setTab("equipment");
+                              void handleDispatchEquipmentAlert(rem.equipment_id);
+                            }}
+                          >
+                            <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Diagnostic &amp; Alerte</span>
+                          </Button>
+                        </div>
                       </div>
                     ))
                   )}
@@ -1335,6 +1722,53 @@ export function WorkforceEquipmentWorkspace({
           </>
         )}
       </main>
+
+      {/* Fixed Bottom-Right Toast */}
+      {banner || error ? (
+        <div
+          role={error ? "alert" : "status"}
+          className={cn(
+            "fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md",
+            error
+              ? "border-terracotta/60 bg-background/95 text-terracotta"
+              : "border-sage/60 bg-background/95 text-foreground"
+          )}
+        >
+          <div className="flex items-start gap-3 text-xs">
+            {error ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-terracotta" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
+            )}
+            <div className="flex-1 space-y-2">
+              <p className="font-medium leading-relaxed">{error ?? banner}</p>
+              {alertWhatsappUrl && !error ? (
+                <a
+                  href={alertWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({ variant: "primary", size: "sm" })}
+                >
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Ouvrir WhatsApp</span>
+                </a>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              aria-label="Fermer"
+              onClick={() => {
+                setBanner(null);
+                setError(null);
+                setAlertWhatsappUrl(null);
+              }}
+              className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

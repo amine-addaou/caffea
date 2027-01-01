@@ -348,10 +348,24 @@ class PublicLoyaltyLookupResponse(BaseModel):
     benefit_label_fr: str = ""
 
 
+class PublicOfferSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+    headline: str
+    message_body: str
+    promo_code: str | None = None
+    discount_percent: Decimal | None = None
+    target_segment: str = "all_opted_in"
+    starts_at: str | None = None
+    ends_at: str | None = None
+    conditions_note: str | None = None
+
+
 class PublicMenuResponse(BaseModel):
     cafe: PublicCafeInfo
     categories: list[CategoryResponse]
     products: list[ProductResponse]
+    active_offers: list[PublicOfferSummary] = Field(default_factory=list)
 
 
 class ReservationCreateRequest(BaseModel):

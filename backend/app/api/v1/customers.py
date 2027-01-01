@@ -13,6 +13,7 @@ from app.schemas.phase10 import (
     CampaignDraftCopyRequest,
     CampaignDraftCopyResponse,
     CampaignResponse,
+    CampaignUpdateRequest,
     CustomerCreateRequest,
     CustomerFeedbackResponse,
     CustomerResponse,
@@ -183,3 +184,20 @@ async def decide_campaign(
     principal: AuthPrincipal = Depends(require_permission("org.settings.manage")),
 ) -> CampaignResponse:
     return await svc.decide_campaign(campaign_id, payload, principal=principal)
+
+
+@router.patch("/marketing/campaigns/{campaign_id}", response_model=CampaignResponse)
+async def update_campaign(
+    campaign_id: uuid.UUID,
+    payload: CampaignUpdateRequest,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> CampaignResponse:
+    return await svc.update_campaign(campaign_id, payload, principal=principal)
+
+
+@router.delete("/marketing/campaigns/{campaign_id}")
+async def delete_campaign(
+    campaign_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> dict[str, str]:
+    return await svc.delete_campaign(campaign_id, principal=principal)

@@ -1574,23 +1574,24 @@ def _compute_ai_calibration_status(
             calibration_status="learning_needed",
             last_reconciled_at=last_rec,
             recommendation_fr=(
-                "En attente des premières détections caméras et commandes POS/QR du jour "
-                "pour calibrer automatiquement la précision."
+                "Suivi prêt — la synchronisation automatique démarrera dès les premières "
+                "commandes et détections du jour."
             ),
         )
 
-    if pos_orders_today == 0:
+    if camera_detections_today < 3 or pos_orders_today < 3:
         return VisionAiCalibrationStatus(
             camera_detections_today=camera_detections_today,
-            pos_orders_today=0,
-            camera_vs_pos_accuracy_pct=85,
+            pos_orders_today=pos_orders_today,
+            camera_vs_pos_accuracy_pct=100,
             drift_pct=0.0,
             calibration_factor=cal_factor,
             calibration_status="learning_needed",
             last_reconciled_at=last_rec,
             recommendation_fr=(
-                f"{camera_detections_today} passages caméra détectés aujourd'hui. "
-                "Connectez ou synchronisez votre POS pour valider la précision IA en continu."
+                f"Suivi actif ({pos_orders_today} commande(s), {camera_detections_today} "
+                "passage(s) caméra). L'alignement automatique s'active dès 3 détections et "
+                "3 commandes."
             ),
         )
 
@@ -1600,18 +1601,18 @@ def _compute_ai_calibration_status(
     accuracy = max(0, min(100, round(100.0 - min(100.0, abs_drift))))
 
     status_val: Literal["calibrated", "drift_detected", "learning_needed"]
-    if abs_drift >= 15.0:
+    if abs_drift >= 20.0:
         status_val = "drift_detected"
         rec_fr = (
-            f"Écart de {drift_pct:+.1f} % détecté entre l'IA Caméra ({adjusted_cam}) et le POS "
-            f"({pos_orders_today} commandes). Cliquez sur « Réajuster l'IA Caméra » pour "
-            "aligner automatiquement le facteur de calibration."
+            f"Écart de {drift_pct:+.1f} % observé entre les passages salle ({adjusted_cam}) et "
+            f"les tickets caisse ({pos_orders_today}). Cliquez sur « Synchroniser & recalibrer » "
+            "pour aligner automatiquement le facteur."
         )
     else:
         status_val = "calibrated"
         rec_fr = (
-            f"IA Caméra alignée à {accuracy} % avec votre POS et vos stocks "
-            f"(facteur x{cal_factor:g}). Aucun ajustement requis."
+            f"Suivi salle aligné à {accuracy} % avec votre caisse et votre stock "
+            f"(facteur x{cal_factor:g})."
         )
 
     return VisionAiCalibrationStatus(
@@ -2615,14 +2616,23 @@ async def dispatch_delay_alert(
             if auto_phone:
                 resolved_phone = auto_phone
 
-        table_part = f"Table {payload.table_number}" if payload.table_number else "Comptoir"
+        table_part = (
+            f"Table {payload.table_number}"
+            if payload.table_number
+            else "Comptoir / Carte QR"
+        )
         order_part = f" (Commande {payload.order_number})" if payload.order_number else ""
-        server_part = f" — Serveur : {resolved_name}" if resolved_name else ""
+        server_part = f" — Assignée à {resolved_name}" if resolved_name else ""
         note_part = f" Note : {payload.custom_note.strip()}" if payload.custom_note else ""
+        wait_part = (
+            f" en attente depuis {payload.wait_minutes} min"
+            if payload.wait_minutes > 0
+            else " prête à traiter en priorité"
+        )
 
         alert_msg = (
-            f"Alerte service CAFFÉA : {table_part}{order_part} en attente depuis "
-            f"{payload.wait_minutes} min{server_part}. Merci de prioriser la livraison.{note_part}"
+            f"Alerte service CAFFÉA : {table_part}{order_part}{wait_part}"
+            f"{server_part}. Merci de prendre en charge rapidement.{note_part}"
         )
 
         wa_digits = _format_whatsapp_phone(resolved_phone)

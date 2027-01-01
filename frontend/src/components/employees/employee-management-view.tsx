@@ -126,6 +126,28 @@ function readScheduleField(emp: EmployeeData): {
   };
 }
 
+function isEmployeeOnDutyNow(sched: {
+  workStart: string;
+  workEnd: string;
+  workDays: string[];
+}): boolean {
+  const now = new Date();
+  const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  const todayKey = dayKeys[now.getDay()] ?? "mon";
+  if (!sched.workDays.includes(todayKey)) return false;
+  const toMin = (hhmm: string) => {
+    const parts = hhmm.split(":").map(Number);
+    const h = parts[0] ?? 0;
+    const m = parts[1] ?? 0;
+    return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+  };
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const start = toMin(sched.workStart);
+  const end = toMin(sched.workEnd);
+  if (end >= start) return cur >= start && cur <= end;
+  return cur >= start || cur <= end;
+}
+
 export function EmployeeManagementView() {
   const t = useTranslations("employees");
   const tBrand = useTranslations("brand");
@@ -464,13 +486,27 @@ export function EmployeeManagementView() {
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-30 border-b border-border bg-card/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <Link
               href="/dashboard"
               className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
             >
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
               <span>{tBrand("name")}</span>
+            </Link>
+            <Link
+              href="/workforce"
+              className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Shifts &amp; Pointages</span>
+            </Link>
+            <Link
+              href="/operations?tab=tablesQr"
+              className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+            >
+              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Zones &amp; Tables</span>
             </Link>
           </div>
           <div className="flex items-center gap-2.5">
@@ -501,7 +537,7 @@ export function EmployeeManagementView() {
             </Card>
             <Card className="p-4">
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                Alertes WhatsApp IA prêtes
+                Alertes WhatsApp prêtes
               </p>
               <p className="mt-1 font-mono text-2xl font-bold text-sage">
                 {whatsappReadyCount}
@@ -663,6 +699,7 @@ export function EmployeeManagementView() {
                   const isSuspended = emp.employment_status === "suspended";
                   const sched = readScheduleField(emp);
                   const hasWhatsapp = Boolean(emp.phone_number?.trim()) && sched.whatsappEnabled;
+                  const onDutyNow = !isRemoved && !isSuspended && isEmployeeOnDutyNow(sched);
                   return (
                     <Card key={emp.id} className={cn(isRemoved && "opacity-70")}>
                       <CardHeader className="pb-3">
@@ -679,17 +716,15 @@ export function EmployeeManagementView() {
                             </CardDescription>
                           </div>
                           <div className="flex flex-wrap gap-1.5 justify-end">
-                            <Badge
-                              variant={
-                                isRemoved
-                                  ? "terracotta"
-                                  : isSuspended
-                                    ? "brass"
-                                    : "sage"
-                              }
-                            >
-                              {isRemoved ? "Retiré" : isSuspended ? "Suspendu" : "Actif"}
-                            </Badge>
+                            {!isRemoved && !isSuspended ? (
+                              <Badge variant={onDutyNow ? "sage" : "outline"}>
+                                {onDutyNow ? "En service" : "Hors horaire"}
+                              </Badge>
+                            ) : (
+                              <Badge variant={isRemoved ? "terracotta" : "brass"}>
+                                {isRemoved ? "Retiré" : "Suspendu"}
+                              </Badge>
+                            )}
                             <Badge variant={emp.has_login_account ? "brass" : "default"}>
                               {emp.has_login_account
                                 ? emp.role_name ?? t("hasLoginBadge")
@@ -721,7 +756,7 @@ export function EmployeeManagementView() {
                             {hasWhatsapp ? (
                               <Badge variant="sage" className="ms-auto">
                                 <BellRing className="h-2.5 w-2.5" />
-                                Alertes WhatsApp IA
+                                Alertes WhatsApp
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="ms-auto">
@@ -1001,7 +1036,7 @@ export function EmployeeManagementView() {
                 {/* Work Hours & Days */}
                 <div className="space-y-2.5 rounded-2xl border border-border bg-muted/25 p-3.5">
                   <p className="text-xs font-semibold text-foreground">
-                    Horaire de travail habituel (utilisé pour le routage des alertes IA)
+                    Horaire de travail habituel (utilisé pour le routage automatique des alertes)
                   </p>
                   <div className="grid grid-cols-2 gap-3">
                     <Input
@@ -1066,8 +1101,7 @@ export function EmployeeManagementView() {
                   />
                   <span>
                     <strong className="text-foreground">
-                      Recevoir automatiquement les alertes retard commandes &amp; caméras IA sur
-                      WhatsApp
+                      Recevoir automatiquement les alertes de commandes &amp; de salle sur WhatsApp
                     </strong>{" "}
                     pendant ses horaires et sur sa zone d&apos;affectation.
                   </span>

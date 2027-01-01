@@ -11,6 +11,7 @@ from app.schemas.phase6 import (
     AttendanceClockInRequest,
     AttendanceClockOutRequest,
     AttendanceResponse,
+    EquipmentAlertResponse,
     EquipmentCreateRequest,
     EquipmentRemindersResponse,
     EquipmentResponse,
@@ -197,6 +198,22 @@ async def update_equipment(
     principal: AuthPrincipal = Depends(require_permission("equipment.manage")),
 ) -> EquipmentResponse:
     return await svc.update_equipment(equipment_id, payload, principal=principal)
+
+
+@router.delete("/equipment/{equipment_id}")
+async def delete_equipment(
+    equipment_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("equipment.manage")),
+) -> dict[str, str]:
+    return await svc.delete_equipment(equipment_id, principal=principal)
+
+
+@router.post("/equipment/{equipment_id}/alert", response_model=EquipmentAlertResponse)
+async def dispatch_equipment_alert(
+    equipment_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("equipment.manage")),
+) -> EquipmentAlertResponse:
+    return await svc.dispatch_equipment_alert(equipment_id, principal=principal)
 
 
 @router.get(

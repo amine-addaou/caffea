@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
 
@@ -422,12 +423,12 @@ async def create_public_reservation(
     return await operations_service.create_public_reservation(org_slug, payload)
 
 
-# --- Universal POS Connector (Webhook + CSV/Z-Caisse + Live Sync) ---
+# --- Universal POS Connector (Webhook + CSV/Excel Z-Caisse + Live Sync) ---
 
 
 @router.get("/operations/pos-connector", response_model=PosConnectorStatusResponse)
 async def get_pos_connector_status(
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("orders.update")),
 ) -> PosConnectorStatusResponse:
     return await operations_service.get_pos_connector_status(principal)
 
@@ -435,7 +436,7 @@ async def get_pos_connector_status(
 @router.post("/operations/pos-connector/configure", response_model=PosConnectorStatusResponse)
 async def configure_pos_connector(
     payload: PosConnectorConfigureRequest,
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("orders.update")),
 ) -> PosConnectorStatusResponse:
     return await operations_service.configure_pos_connector(payload, principal=principal)
 
@@ -447,7 +448,7 @@ async def configure_pos_connector(
 )
 async def ingest_pos_ticket_authenticated(
     payload: PosTicketIngestRequest,
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("orders.update")),
 ) -> PosTicketIngestResponse:
     return await operations_service.ingest_pos_ticket_authenticated(payload, principal=principal)
 
@@ -458,17 +459,19 @@ async def ingest_pos_ticket_authenticated(
 )
 async def import_pos_orders_csv(
     file: UploadFile = File(...),
-    principal: AuthPrincipal = Depends(require_permission("orders.manage")),
+    principal: AuthPrincipal = Depends(require_permission("orders.update")),
 ) -> PosCsvImportResponse:
     data = await file.read()
-    if len(data) > 2 * 1024 * 1024:
+    if len(data) > 5 * 1024 * 1024:
         raise AppError(
             code="file_too_large",
-            title="POS CSV File Too Large",
-            detail="POS CSV export must not exceed 2 MB.",
+            title="POS Export File Too Large",
+            detail="Le fichier d'export caisse (CSV/Excel) ne doit pas dépasser 5 Mo.",
             status_code=413,
         )
-    return await operations_service.import_pos_orders_csv(data, principal=principal)
+    return await operations_service.import_pos_orders_csv(
+        data, filename=file.filename, principal=principal
+    )
 
 
 @router.post(
@@ -478,11 +481,12 @@ async def import_pos_orders_csv(
 )
 async def ingest_pos_webhook_ticket(
     org_slug: str,
-    payload: PosTicketIngestRequest,
+    raw_payload: dict[str, Any],
+    secret: str | None = Query(default=None),
     x_pos_webhook_secret: str | None = Header(default=None, alias="X-POS-Webhook-Secret"),
 ) -> PosTicketIngestResponse:
-    return await operations_service.ingest_pos_webhook_ticket(
+    return await operations_service.ingest_pos_webhook_raw(
         org_slug,
-        payload,
-        raw_webhook_secret=x_pos_webhook_secret,
+        raw_payload,
+        raw_webhook_secret=x_pos_webhook_secret or secret,
     )

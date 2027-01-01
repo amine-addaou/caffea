@@ -20,7 +20,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_context, db_session, tenant_scoped_session
-from app.models.customers import Customer, LoyaltyTransaction
+from app.models.customers import Customer, LoyaltyTransaction, MarketingCampaign
 from app.models.inventory import InventoryItem, StockMovement
 from app.models.operations import (
     CafeTable,
@@ -57,6 +57,7 @@ from app.schemas.phase4 import (
     PublicLoyaltyLookupRequest,
     PublicLoyaltyLookupResponse,
     PublicMenuResponse,
+    PublicOfferSummary,
     PublicOrderCreatedResponse,
     PublicOrderCreateRequest,
     PublicOrderTrackingResponse,
@@ -1222,7 +1223,7 @@ async def update_order_status(
                 status_code=404,
             )
         _ensure_branch_scope(principal, order.branch_id)
-        if order.source == "pos_import":
+        if order.source == "pos_import" and order.status == "completed":
             raise AppError(
                 code="imported_pos_sale_read_only",
                 title="Imported POS Sale",
@@ -1663,6 +1664,48 @@ async def get_public_menu(
         logo_url = raw_logo if isinstance(raw_logo, str) and raw_logo.strip() else None
         hours_st = get_cafe_hours_status(org.opening_hours, org.timezone)
 
+        # Load active, non-expired owner offers to display cleanly on the QR Menu
+        raw_offer_meta = prefs.get("offer_meta")
+        offer_meta: dict[str, Any] = raw_offer_meta if isinstance(raw_offer_meta, dict) else {}
+        today_iso = hours_st.local_now.date().isoformat()
+        camp_rows = list(
+            (
+                await db.execute(
+                    select(MarketingCampaign)
+                    .where(MarketingCampaign.status == "active")
+                    .order_by(MarketingCampaign.created_at.desc())
+                    .limit(12)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        active_offers: list[PublicOfferSummary] = []
+        for c_row in camp_rows:
+            meta_entry = offer_meta.get(str(c_row.id))
+            m_dict: dict[str, Any] = meta_entry if isinstance(meta_entry, dict) else {}
+            s_at = str(m_dict.get("starts_at") or "").strip() or None
+            e_at = str(m_dict.get("ends_at") or "").strip() or None
+            cond = str(m_dict.get("conditions_note") or "").strip() or None
+            if e_at and e_at[:10] < today_iso:
+                continue
+            if s_at and s_at[:10] > today_iso:
+                continue
+            active_offers.append(
+                PublicOfferSummary(
+                    id=c_row.id,
+                    name=c_row.name,
+                    headline=c_row.headline,
+                    message_body=c_row.message_body,
+                    promo_code=c_row.promo_code,
+                    discount_percent=c_row.discount_percent,
+                    target_segment=c_row.target_segment,
+                    starts_at=s_at,
+                    ends_at=e_at,
+                    conditions_note=cond,
+                )
+            )
+
         return PublicMenuResponse(
             cafe=PublicCafeInfo(
                 name=org.name,
@@ -1684,6 +1727,7 @@ async def get_public_menu(
             ),
             categories=[CategoryResponse.model_validate(c) for c in categories],
             products=[ProductResponse.model_validate(p) for p in products],
+            active_offers=active_offers,
         )
 
 
@@ -2389,6 +2433,25 @@ async def _persist_pos_ticket(
         else f"POS-{now.strftime('%H%M')}-{secrets.token_hex(2).upper()}"
     )
 
+    # Idempotency guard: if this external POS receipt was already synced, return it cleanly
+    existing_ord = (
+        await db.execute(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.order_number == order_num)
+        )
+    ).scalar_one_or_none()
+    if existing_ord is not None:
+        return PosTicketIngestResponse(
+            order_id=existing_ord.id,
+            order_number=existing_ord.order_number,
+            status=existing_ord.status,
+            items_count=len(existing_ord.items),
+            stock_items_updated=0,
+            total_amount=existing_ord.total_amount,
+            currency=existing_ord.currency,
+        )
+
     order = Order(
         organization_id=org.id,
         branch_id=branch_id,
@@ -2461,6 +2524,23 @@ async def _persist_pos_ticket(
     org.business_preferences = prefs
     await db.flush()
 
+    await emit_business_event(
+        db,
+        organization_id=org.id,
+        branch_id=branch_id,
+        actor_user_id=actor_user_id,
+        trigger_type="new_order",
+        idempotency_key=f"pos_sync:{order.id}",
+        trigger_payload={
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "amount": str(order.total_amount),
+            "source": "pos",
+            "table_number": payload.table_number,
+            "severity": "info",
+        },
+    )
+
     return PosTicketIngestResponse(
         order_id=order.id,
         order_number=order.order_number,
@@ -2526,14 +2606,165 @@ async def ingest_pos_ticket_authenticated(
         )
 
 
-async def ingest_pos_webhook_ticket(
+def _normalize_external_pos_payload(
+    raw: dict[str, Any], *, default_currency: str
+) -> PosTicketIngestRequest:
+    """Normalize real-world POS webhooks (Loyverse, Square, Odoo, Zelty, Lightspeed, SumUp)."""
+    # 1. Loyverse receipt webhook: {"receipts": [{receipt_number, line_items, ...}]}
+    if isinstance(raw.get("receipts"), list) and raw["receipts"]:
+        rec = raw["receipts"][0] if isinstance(raw["receipts"][0], dict) else {}
+        ext_id = str(rec.get("receipt_number") or rec.get("id") or "").strip() or None
+        raw_lines_val = rec.get("line_items")
+        raw_lines: list[Any] = raw_lines_val if isinstance(raw_lines_val, list) else []
+        items: list[PosTicketLineItem] = []
+        for ln in raw_lines:
+            if not isinstance(ln, dict):
+                continue
+            name = str(ln.get("item_name") or ln.get("name") or "").strip()
+            if not name:
+                continue
+            qty = max(1, int(float(ln.get("quantity") or 1)))
+            price = Decimal(str(ln.get("price") or ln.get("total_money") or "0"))
+            items.append(
+                PosTicketLineItem(
+                    name=name[:160],
+                    quantity=qty,
+                    unit_price=max(Decimal("0"), price),
+                )
+            )
+        if items:
+            return PosTicketIngestRequest(
+                external_order_id=ext_id,
+                table_number=str(rec.get("dining_option") or "").strip() or None,
+                status="completed",
+                currency=default_currency,
+                items=items,
+            )
+
+    # 2. Square webhook: {"data": {"object": {"order_created"|"order": {...}}}}
+    data_obj = raw.get("data")
+    if isinstance(data_obj, dict) and isinstance(data_obj.get("object"), dict):
+        obj = data_obj["object"]
+        sq_order = obj.get("order") or obj.get("order_created") or obj
+        if isinstance(sq_order, dict):
+            ext_id = str(sq_order.get("order_id") or sq_order.get("id") or "").strip() or None
+            sq_lines_val = sq_order.get("line_items")
+            sq_lines: list[Any] = sq_lines_val if isinstance(sq_lines_val, list) else []
+            items = []
+            for ln in sq_lines:
+                if not isinstance(ln, dict):
+                    continue
+                name = str(ln.get("name") or "Article POS").strip()
+                qty = max(1, int(float(ln.get("quantity") or 1)))
+                money = ln.get("base_price_money") or ln.get("total_money") or {}
+                amt_cents = money.get("amount", 0) if isinstance(money, dict) else 0
+                price = Decimal(str(amt_cents)) / Decimal("100")
+                items.append(
+                    PosTicketLineItem(
+                        name=name[:160], quantity=qty, unit_price=max(Decimal("0"), price)
+                    )
+                )
+            if items:
+                return PosTicketIngestRequest(
+                    external_order_id=ext_id,
+                    status="completed",
+                    currency=default_currency,
+                    items=items,
+                )
+
+    # 3. Generic / Odoo POS / Zelty / Lightspeed / SumUp / CAFFÉA native JSON
+    raw_items = (
+        raw.get("items")
+        or raw.get("line_items")
+        or raw.get("lines")
+        or raw.get("order_lines")
+        or []
+    )
+    norm_items: list[PosTicketLineItem] = []
+    if isinstance(raw_items, list):
+        for ln in raw_items:
+            if not isinstance(ln, dict):
+                continue
+            name = str(
+                ln.get("name")
+                or ln.get("item_name")
+                or ln.get("product_name")
+                or ln.get("designation")
+                or ln.get("label")
+                or ""
+            ).strip()
+            if not name:
+                continue
+            try:
+                qty = max(1, int(float(ln.get("quantity") or ln.get("qty") or ln.get("qte") or 1)))
+            except (ValueError, TypeError):
+                qty = 1
+            raw_p = (
+                ln.get("unit_price")
+                if ln.get("unit_price") is not None
+                else (
+                    ln.get("price_unit")
+                    if ln.get("price_unit") is not None
+                    else (ln.get("price") if ln.get("price") is not None else ln.get("amount"))
+                )
+            )
+            try:
+                unit_p = max(Decimal("0.00"), Decimal(str(raw_p if raw_p is not None else "0")))
+            except InvalidOperation:
+                unit_p = Decimal("0.00")
+            norm_items.append(PosTicketLineItem(name=name[:160], quantity=qty, unit_price=unit_p))
+
+    if not norm_items:
+        raise AppError(
+            code="pos_items_missing",
+            title="POS Items Missing",
+            detail=(
+                "Le webhook POS doit contenir au moins un article dans "
+                "items / line_items / lines."
+            ),
+            status_code=422,
+        )
+
+    ext_order = str(
+        raw.get("external_order_id")
+        or raw.get("order_number")
+        or raw.get("receipt_number")
+        or raw.get("ticket")
+        or raw.get("id")
+        or ""
+    ).strip() or None
+    tbl = str(raw.get("table_number") or raw.get("table") or "").strip() or None
+    cust = str(raw.get("customer_name") or raw.get("customer") or "").strip() or None
+    raw_status = str(raw.get("status") or "completed").strip().lower()
+    valid_st: dict[str, Any] = {
+        "pending": "pending",
+        "preparing": "preparing",
+        "ready": "ready",
+        "served": "served",
+        "completed": "completed",
+        "paid": "completed",
+        "closed": "completed",
+    }
+    return PosTicketIngestRequest(
+        external_order_id=ext_order,
+        table_number=tbl,
+        customer_name=cust,
+        status=valid_st.get(raw_status, "completed"),
+        currency=str(raw.get("currency") or default_currency).upper()[:3],
+        items=norm_items,
+    )
+
+
+async def ingest_pos_webhook_raw(
     org_slug: str,
-    payload: PosTicketIngestRequest,
+    raw_payload: dict[str, Any],
     *,
     raw_webhook_secret: str | None,
 ) -> PosTicketIngestResponse:
     if not raw_webhook_secret or not raw_webhook_secret.strip():
-        raise UnauthorizedError("Missing X-POS-Webhook-Secret header.")
+        raise UnauthorizedError(
+            "Clé secrète POS manquante (header X-POS-Webhook-Secret ou ?secret=)."
+        )
 
     async with db_session() as db:
         await db.execute(
@@ -2562,55 +2793,107 @@ async def ingest_pos_webhook_ticket(
         await apply_rls_context(db, organization_id=org.id)
         branch_id = await _resolve_pos_branch_id(db, org)
         auto_deduct = bool(cfg.get("auto_deduct_stock", True))
+        normalized = _normalize_external_pos_payload(raw_payload, default_currency=org.currency)
         return await _persist_pos_ticket(
             db,
             org=org,
             branch_id=branch_id,
-            payload=payload,
+            payload=normalized,
             auto_deduct_stock=auto_deduct,
             actor_user_id=None,
         )
 
 
 async def import_pos_orders_csv(
-    csv_bytes: bytes, *, principal: AuthPrincipal
+    csv_bytes: bytes, *, principal: AuthPrincipal, filename: str | None = None
 ) -> PosCsvImportResponse:
-    """Import POS/Z-Caisse CSV (order_number,table_number,item_name,quantity,unit_price)."""
+    """Import POS/Z-Caisse CSV (,/;/tab) or Excel (.xlsx) with smart column mapping."""
     assert principal.organization_id is not None
-    try:
-        decoded = csv_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
+    ext = (filename or "").rsplit(".", 1)[-1].lower() if filename and "." in filename else ""
+    decoded = ""
+    if len(csv_bytes) >= 4 and csv_bytes[:4] == b"PK\x03\x04" and ext in {"xlsx", "ods"}:
+        from app.services.menu_ai_import_service import _extract_xlsx_text
+
+        pipe_lines = _extract_xlsx_text(csv_bytes)
+        decoded = "\n".join(ln.replace(" | ", ";") for ln in pipe_lines.splitlines())
+    else:
+        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+            try:
+                decoded = csv_bytes.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+    if not decoded.strip():
         raise AppError(
             code="invalid_csv_encoding",
-            title="Invalid CSV Encoding",
-            detail="Please upload a UTF-8 CSV file exported from your POS software.",
+            title="Fichier caisse vide",
+            detail="Importez un export CSV (séparateur virgule ou point-virgule) ou Excel (.xlsx).",
             status_code=400,
-        ) from exc
+        )
 
-    reader = csv.DictReader(io.StringIO(decoded))
+    first_line = decoded.splitlines()[0] if decoded.splitlines() else ""
+    delim = ";" if first_line.count(";") > first_line.count(",") else (
+        "\t" if first_line.count("\t") > first_line.count(",") else ","
+    )
+    reader = csv.DictReader(io.StringIO(decoded), delimiter=delim)
     grouped: dict[str, tuple[str | None, list[PosTicketLineItem]]] = {}
     skipped = 0
     for idx, raw_row in enumerate(reader, start=1):
         row: dict[str, str] = {
             (k or "").strip().lower(): str(v or "").strip() for k, v in raw_row.items()
         }
-        item_name = row.get("item_name") or row.get("produit") or row.get("name") or ""
+        item_name = (
+            row.get("item_name")
+            or row.get("produit")
+            or row.get("article")
+            or row.get("designation")
+            or row.get("désignation")
+            or row.get("libelle")
+            or row.get("libellé")
+            or row.get("name")
+            or ""
+        )
         if not item_name:
             skipped += 1
             continue
-        order_ref = row.get("order_number") or row.get("ticket") or f"CSV-{idx}"
-        tbl_num = row.get("table_number") or row.get("table") or None
+        order_ref = (
+            row.get("order_number")
+            or row.get("ticket")
+            or row.get("n°")
+            or row.get("num_ticket")
+            or row.get("receipt")
+            or f"Z-{idx:04d}"
+        )
+        tbl_num = row.get("table_number") or row.get("table") or row.get("zone") or None
         try:
-            qty = max(1, int(float(row.get("quantity") or row.get("qty") or "1")))
-            price_str = (row.get("unit_price") or row.get("prix") or "25.00").replace(",", ".")
-            unit_price = max(Decimal("0.00"), Decimal(price_str))
+            qty_raw = (
+                row.get("quantity")
+                or row.get("qty")
+                or row.get("qte")
+                or row.get("qté")
+                or row.get("quantite")
+                or row.get("quantité")
+                or "1"
+            )
+            qty = max(1, int(float(qty_raw.replace(",", "."))))
+            price_raw = (
+                row.get("unit_price")
+                or row.get("prix_unitaire")
+                or row.get("prix")
+                or row.get("price")
+                or row.get("montant")
+                or row.get("total")
+                or "0"
+            )
+            price_clean = re.sub(r"[^0-9.,-]", "", price_raw).replace(",", ".") or "0"
+            unit_price = max(Decimal("0.00"), Decimal(price_clean))
         except (ValueError, InvalidOperation):
             skipped += 1
             continue
         if order_ref not in grouped:
             grouped[order_ref] = (tbl_num, [])
         grouped[order_ref][1].append(
-            PosTicketLineItem(name=item_name, quantity=qty, unit_price=unit_price)
+            PosTicketLineItem(name=item_name[:160], quantity=qty, unit_price=unit_price)
         )
 
     orders_imported = 0

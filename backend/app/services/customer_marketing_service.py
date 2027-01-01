@@ -6,7 +6,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import func, select, text
 
@@ -27,6 +27,7 @@ from app.schemas.phase10 import (
     CampaignDraftCopyRequest,
     CampaignDraftCopyResponse,
     CampaignResponse,
+    CampaignUpdateRequest,
     CustomerCreateRequest,
     CustomerFeedbackResponse,
     CustomerResponse,
@@ -488,8 +489,31 @@ async def generate_campaign_copy_draft(
     )
 
 
+def _hydrate_campaign(
+    camp: MarketingCampaign, offer_meta: dict[str, Any]
+) -> CampaignResponse:
+    base = CampaignResponse.model_validate(camp)
+    entry = offer_meta.get(str(camp.id))
+    if isinstance(entry, dict):
+        s_at = str(entry.get("starts_at") or "").strip() or None
+        e_at = str(entry.get("ends_at") or "").strip() or None
+        cond = str(entry.get("conditions_note") or "").strip() or None
+        base.starts_at = s_at
+        base.ends_at = e_at
+        base.conditions_note = cond
+    return base
+
+
 async def list_campaigns(principal: AuthPrincipal) -> list[CampaignResponse]:
+    assert principal.organization_id is not None
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        raw_meta = (org.business_preferences or {}).get("offer_meta") if org else {}
+        offer_meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
         rows = (
             (
                 await db.execute(
@@ -499,14 +523,18 @@ async def list_campaigns(principal: AuthPrincipal) -> list[CampaignResponse]:
             .scalars()
             .all()
         )
-        return [CampaignResponse.model_validate(r) for r in rows]
+        return [_hydrate_campaign(r, offer_meta) for r in rows]
 
 
 async def create_campaign(
     payload: CampaignCreateRequest, *, principal: AuthPrincipal
 ) -> CampaignResponse:
-    """Create a pending-approval campaign counting strictly marketing_opt_in=True customers."""
+    """Create a promotion or loyalty offer (owners can auto-activate; staff await approval)."""
     assert principal.organization_id is not None
+    now = datetime.now(UTC)
+    can_auto_approve = payload.auto_activate and (
+        "org.settings.manage" in principal.permissions
+    )
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         cust_stmt = select(Customer).where(
             Customer.is_active.is_(True),
@@ -527,15 +555,168 @@ async def create_campaign(
             locale=payload.locale,
             headline=payload.headline.strip(),
             message_body=payload.message_body.strip(),
-            promo_code=payload.promo_code.upper() if payload.promo_code else None,
+            promo_code=payload.promo_code.strip().upper() if payload.promo_code else None,
             discount_percent=payload.discount_percent,
-            status="pending_approval",
+            status="active" if can_auto_approve else "pending_approval",
             consented_audience_count=audience_count,
             created_by_user_id=principal.user_id,
+            approved_by_user_id=principal.user_id if can_auto_approve else None,
+            approved_at=now if can_auto_approve else None,
+            launched_at=now if can_auto_approve else None,
         )
         db.add(camp)
         await db.flush()
-        return CampaignResponse.model_validate(camp)
+
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+        prefs: dict[str, Any] = dict(org.business_preferences or {})
+        raw_meta = prefs.get("offer_meta")
+        offer_meta: dict[str, Any] = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+        if payload.starts_at or payload.ends_at or payload.conditions_note:
+            offer_meta[str(camp.id)] = {
+                "starts_at": (payload.starts_at or "").strip() or None,
+                "ends_at": (payload.ends_at or "").strip() or None,
+                "conditions_note": (payload.conditions_note or "").strip() or None,
+            }
+            prefs["offer_meta"] = offer_meta
+            org.business_preferences = prefs
+            await db.flush()
+
+        return _hydrate_campaign(camp, offer_meta)
+
+
+async def update_campaign(
+    campaign_id: uuid.UUID,
+    payload: CampaignUpdateRequest,
+    *,
+    principal: AuthPrincipal,
+) -> CampaignResponse:
+    """Update an existing offer/campaign, its duration, discount or active/paused status."""
+    assert principal.organization_id is not None
+    updates = payload.model_dump(exclude_unset=True)
+    now = datetime.now(UTC)
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camp = (
+            await db.execute(
+                select(MarketingCampaign).where(MarketingCampaign.id == campaign_id)
+            )
+        ).scalar_one_or_none()
+        if camp is None:
+            raise AppError(
+                code="campaign_not_found",
+                title="Offer Not Found",
+                detail="Cette offre n'existe pas dans votre établissement.",
+                status_code=404,
+            )
+        meta_keys = ("starts_at", "ends_at", "conditions_note")
+        meta_changed = any(k in updates for k in meta_keys)
+        for field in (
+            "name",
+            "campaign_type",
+            "target_segment",
+            "locale",
+            "headline",
+            "message_body",
+            "promo_code",
+            "discount_percent",
+            "status",
+        ):
+            if field in updates:
+                val = updates[field]
+                if field == "promo_code" and isinstance(val, str):
+                    val = val.strip().upper() or None
+                elif isinstance(val, str) and field in ("name", "headline", "message_body"):
+                    val = val.strip()
+                if field == "status" and val == "active":
+                    if "org.settings.manage" not in principal.permissions:
+                        raise AppError(
+                            code="owner_approval_required",
+                            title="Approval Required",
+                            detail="Seul le propriétaire peut activer une offre.",
+                            status_code=403,
+                        )
+                    camp.approved_by_user_id = principal.user_id
+                    camp.approved_at = camp.approved_at or now
+                    camp.launched_at = camp.launched_at or now
+                setattr(camp, field, val)
+
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one()
+        prefs: dict[str, Any] = dict(org.business_preferences or {})
+        raw_meta = prefs.get("offer_meta")
+        offer_meta: dict[str, Any] = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+        if meta_changed:
+            prev_entry = offer_meta.get(str(camp.id))
+            entry: dict[str, Any] = dict(prev_entry) if isinstance(prev_entry, dict) else {}
+            for mk in meta_keys:
+                if mk in updates:
+                    v = updates[mk]
+                    entry[mk] = str(v).strip() or None if v is not None else None
+            offer_meta[str(camp.id)] = entry
+            prefs["offer_meta"] = offer_meta
+            org.business_preferences = prefs
+
+        await db.flush()
+        return _hydrate_campaign(camp, offer_meta)
+
+
+async def delete_campaign(
+    campaign_id: uuid.UUID, *, principal: AuthPrincipal
+) -> dict[str, str]:
+    """Delete an offer/promotion cleanly and remove it from the public QR menu."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        camp = (
+            await db.execute(
+                select(MarketingCampaign).where(MarketingCampaign.id == campaign_id)
+            )
+        ).scalar_one_or_none()
+        if camp is None:
+            raise AppError(
+                code="campaign_not_found",
+                title="Offer Not Found",
+                detail="Cette offre n'existe pas dans votre établissement.",
+                status_code=404,
+            )
+        camp_name = camp.name
+        await db.delete(camp)
+
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        if org is not None:
+            prefs: dict[str, Any] = dict(org.business_preferences or {})
+            raw_meta = prefs.get("offer_meta")
+            if isinstance(raw_meta, dict) and str(campaign_id) in raw_meta:
+                next_meta = dict(raw_meta)
+                next_meta.pop(str(campaign_id), None)
+                prefs["offer_meta"] = next_meta
+                org.business_preferences = prefs
+
+        await record_audit_event(
+            db,
+            action="marketing.campaign_deleted",
+            resource_type="marketing_campaign",
+            resource_id=str(campaign_id),
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={"name": camp_name},
+        )
+        await db.flush()
+        return {
+            "status": "deleted",
+            "resource_type": "marketing_campaign",
+            "resource_id": str(campaign_id),
+            "message": f"Offre « {camp_name} » supprimée.",
+        }
 
 
 async def decide_campaign(
@@ -577,6 +758,13 @@ async def decide_campaign(
         else:
             camp.status = "rejected"
         await db.flush()
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == principal.organization_id)
+            )
+        ).scalar_one_or_none()
+        raw_meta = (org.business_preferences or {}).get("offer_meta") if org else {}
+        offer_meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
         await record_audit_event(
             db,
             action=f"marketing.campaign_{camp.status}",
@@ -586,7 +774,7 @@ async def decide_campaign(
             actor_user_id=principal.user_id,
             details={"audience": camp.consented_audience_count, "segment": camp.target_segment},
         )
-        return CampaignResponse.model_validate(camp)
+        return _hydrate_campaign(camp, offer_meta)
 
 
 async def get_rfm_insights(principal: AuthPrincipal) -> RfmInsightsResponse:

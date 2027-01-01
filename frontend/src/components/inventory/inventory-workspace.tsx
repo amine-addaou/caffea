@@ -654,27 +654,14 @@ export function InventoryWorkspace() {
             {/* TAB 1: STOCK & ALERTS */}
             {tab === "stock" && (
               <div className="space-y-6">
-                {visionOps?.ai_calibration ? (
-                  <Card
-                    className={
-                      visionOps.ai_calibration.calibration_status === "drift_detected"
-                        ? "border-terracotta/55 bg-terracotta/8"
-                        : "border-sage/45 bg-sage/8"
-                    }
-                  >
+                {visionOps?.ai_calibration &&
+                visionOps.ai_calibration.calibration_status === "drift_detected" ? (
+                  <Card className="border-brass/45 bg-card/90">
                     <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5 text-xs">
                       <div className="space-y-1.5 max-w-2xl">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            variant={
-                              visionOps.ai_calibration.calibration_status === "drift_detected"
-                                ? "terracotta"
-                                : "sage"
-                            }
-                          >
-                            {t("syncBadge")} :{" "}
-                            {visionOps.ai_calibration.camera_vs_pos_accuracy_pct} %{" "}
-                            {t("coherence")}
+                          <Badge variant="brass">
+                            {t("syncBadge")} · {visionOps.ai_calibration.camera_vs_pos_accuracy_pct} %
                           </Badge>
                           <Badge variant="outline">
                             {t("ordersToday")} : {visionOps.orders_served_today} ·{" "}
@@ -689,11 +676,7 @@ export function InventoryWorkspace() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
-                          variant={
-                            visionOps.ai_calibration.calibration_status === "drift_detected"
-                              ? "primary"
-                              : "secondary"
-                          }
+                          variant="gold"
                           type="button"
                           disabled={reconcilingAi}
                           onClick={() => {
@@ -728,16 +711,37 @@ export function InventoryWorkspace() {
                           <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>{t("posConnector")}</span>
                         </Link>
-                        <Link
-                          href="/vision"
-                          className={buttonVariants({ variant: "secondary", size: "sm" })}
-                        >
-                          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{t("camerasAi")}</span>
-                        </Link>
                       </div>
                     </CardContent>
                   </Card>
+                ) : visionOps ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card/70 px-4 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-sage" aria-hidden="true" />
+                      <span className="font-medium text-foreground">
+                        Synchro Stock &amp; Caisse active
+                      </span>
+                      <span className="text-muted-foreground">
+                        · {visionOps.orders_served_today} commande(s) traitée(s) aujourd&apos;hui
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href="/operations?tab=pos"
+                        className={buttonVariants({ variant: "ghost", size: "sm" })}
+                      >
+                        <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t("posConnector")}</span>
+                      </Link>
+                      <Link
+                        href="/vision"
+                        className={buttonVariants({ variant: "ghost", size: "sm" })}
+                      >
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t("camerasAi")}</span>
+                      </Link>
+                    </div>
+                  </div>
                 ) : null}
 
               <div className="grid gap-6 lg:grid-cols-3">

@@ -156,6 +156,25 @@ class CampaignCreateRequest(BaseModel):
     message_body: str = Field(min_length=5, max_length=2000)
     promo_code: str | None = Field(default=None, max_length=40)
     discount_percent: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    starts_at: str | None = Field(default=None, max_length=32)
+    ends_at: str | None = Field(default=None, max_length=32)
+    conditions_note: str | None = Field(default=None, max_length=300)
+    auto_activate: bool = False
+
+
+class CampaignUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=3, max_length=160)
+    campaign_type: CampaignType | None = None
+    target_segment: TargetSegment | None = None
+    locale: LocaleCode | None = None
+    headline: str | None = Field(default=None, min_length=3, max_length=180)
+    message_body: str | None = Field(default=None, min_length=5, max_length=2000)
+    promo_code: str | None = Field(default=None, max_length=40)
+    discount_percent: Decimal | None = Field(default=None, ge=Decimal("0"), le=Decimal("100"))
+    status: Literal["draft", "pending_approval", "active", "paused", "rejected"] | None = None
+    starts_at: str | None = Field(default=None, max_length=32)
+    ends_at: str | None = Field(default=None, max_length=32)
+    conditions_note: str | None = Field(default=None, max_length=300)
 
 
 class CampaignDecisionRequest(BaseModel):
@@ -178,6 +197,9 @@ class CampaignResponse(BaseModel):
     discount_percent: Decimal | None
     status: str
     consented_audience_count: int
+    starts_at: str | None = None
+    ends_at: str | None = None
+    conditions_note: str | None = None
     approved_at: datetime | None
     launched_at: datetime | None
     created_at: datetime

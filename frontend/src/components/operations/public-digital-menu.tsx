@@ -83,6 +83,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
   const [customerNotes, setCustomerNotes] = React.useState("");
 
   // Loyalty lookup & enrollment
+  const [loyaltyBoxOpen, setLoyaltyBoxOpen] = React.useState(false);
   const [loyaltyIdentifier, setLoyaltyIdentifier] = React.useState("");
   const [loyaltyLoading, setLoyaltyLoading] = React.useState(false);
   const [loyaltyResult, setLoyaltyResult] = React.useState<PublicLoyaltyLookupData | null>(null);
@@ -400,16 +401,136 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               </div>
 
               {menu.cafe.loyalty_enabled ? (
-                <div className="rounded-2xl border border-brass/35 bg-white/8 px-4 py-3 text-xs backdrop-blur-sm">
-                  <div className="flex items-center gap-1.5 font-semibold text-brass-soft">
-                    <Award className="h-4 w-4" />
-                    <span>Programme Fidélité Actif</span>
+                <div className="rounded-2xl border border-brass/35 bg-white/8 px-4 py-3 text-xs backdrop-blur-sm space-y-2 max-w-xs">
+                  <div className="flex items-center justify-between gap-2 font-semibold text-brass-soft">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Award className="h-4 w-4" />
+                      <span>Programme Fidélité</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLoyaltyBoxOpen((v) => !v)}
+                      className="rounded-full border border-brass/45 bg-brass/20 px-2.5 py-0.5 text-[10px] font-semibold text-cream hover:bg-brass/35 cursor-pointer"
+                    >
+                      {loyaltyResult?.found
+                        ? `${loyaltyResult.loyalty_points} pts`
+                        : "Vérifier mes avantages"}
+                    </button>
                   </div>
-                  <p className="mt-0.5 text-[11px] text-cream/80">
-                    Silver -5% · Gold -10% · VIP -15% + points cumulés automatiquement.
+                  <p className="text-[11px] leading-relaxed text-cream/80">
+                    <strong>1 pt / 10 MAD</strong> · Silver (150 pts) : <strong>-5%</strong> · Gold
+                    (400 pts) : <strong>-10%</strong> · VIP (800 pts) : <strong>-15%</strong>.
                   </p>
                 </div>
               ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Instant Pre-Order Loyalty Checker Drawer */}
+        {menu?.cafe.loyalty_enabled && loyaltyBoxOpen ? (
+          <Card className="border-brass/45 bg-brass/8 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                <Award className="h-4 w-4 text-brass" />
+                <span>Vérifiez votre statut fidélité &amp; votre remise immédiate</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setLoyaltyBoxOpen(false)}
+                className="rounded-lg p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                placeholder="Votre numéro de téléphone (06...) ou e-mail"
+                value={loyaltyIdentifier}
+                onChange={(e) => {
+                  setLoyaltyIdentifier(e.target.value);
+                  if (loyaltyResult) setLoyaltyResult(null);
+                }}
+                className="flex-1 min-w-[200px]"
+              />
+              <Button
+                type="button"
+                variant="gold"
+                size="sm"
+                disabled={loyaltyLoading || loyaltyIdentifier.trim().length < 3}
+                onClick={() => void handleCheckLoyalty()}
+              >
+                {loyaltyLoading ? "Vérification..." : "Voir mon avantage"}
+              </Button>
+            </div>
+            {loyaltyResult ? (
+              loyaltyResult.found ? (
+                <div className="rounded-xl border border-sage/50 bg-sage/12 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-sage">
+                    Bonjour {loyaltyResult.customer_display_name} · Statut{" "}
+                    {(loyaltyResult.loyalty_tier ?? "bronze").toUpperCase()}
+                  </p>
+                  <p className="text-foreground">
+                    Avantage actif sur cette commande :{" "}
+                    <strong>{loyaltyResult.perk_label}</strong> · Solde :{" "}
+                    <strong>{loyaltyResult.loyalty_points} pts</strong> (
+                    {loyaltyResult.visits_count} visite(s)).
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Pas encore membre ? Cochez « Rejoindre le programme fidélité » lors de la
+                  validation de votre panier pour commencer à cumuler vos points dès aujourd&apos;hui
+                  (1 pt / 10 MAD).
+                </p>
+              )
+            ) : null}
+          </Card>
+        ) : null}
+
+        {/* Active Owner Offers & Promotions Strip */}
+        {menu && menu.active_offers && menu.active_offers.length > 0 ? (
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brass">
+              <Gift className="h-4 w-4" aria-hidden="true" />
+              <span>Offres du moment</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {menu.active_offers.map((offer) => (
+                <div
+                  key={offer.id}
+                  className="rounded-2xl border border-brass/40 bg-gradient-to-br from-card to-brass/10 p-4 space-y-1.5 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-sm text-foreground">{offer.headline}</span>
+                    <div className="flex items-center gap-1.5">
+                      {offer.discount_percent ? (
+                        <Badge variant="brass">-{offer.discount_percent}%</Badge>
+                      ) : (
+                        <Badge variant="brass">Offre</Badge>
+                      )}
+                      {offer.promo_code ? (
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                          {offer.promo_code}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{offer.message_body}</p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                    {offer.conditions_note ? <span>{offer.conditions_note}</span> : null}
+                    {offer.ends_at ? (
+                      <span className="font-mono text-brass">
+                        · Valable jusqu&apos;au{" "}
+                        {new Date(offer.ends_at).toLocaleDateString("fr-FR", {
+                          day: "2-digit",
+                          month: "short",
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
         ) : null}

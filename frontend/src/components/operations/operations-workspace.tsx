@@ -75,6 +75,7 @@ import {
   fetchBranches,
   fetchCategories,
   fetchCurrentOrganization,
+  fetchEmployees,
   fetchOrders,
   fetchPosConnectorStatus,
   fetchProducts,
@@ -101,6 +102,7 @@ import {
   type CameraDeviceData,
   type CategoryData,
   type CsvImportReport,
+  type EmployeeData,
   type OrderData,
   type OrganizationData,
   type PosConnectorStatusData,
@@ -116,16 +118,110 @@ import { cn } from "@/lib/utils";
 
 type OpsTab = "catalogue" | "orders" | "tablesQr" | "reservations" | "pos";
 
-const POS_PROVIDERS: ReadonlyArray<{ key: PosProviderKey; label: string; hint: string }> = [
-  { key: "loyverse", label: "Loyverse POS", hint: "Webhook natif & export CSV" },
-  { key: "square", label: "Square POS", hint: "Webhook temps réel" },
-  { key: "sumup", label: "SumUp Caisse", hint: "Webhook / Zapier / CSV" },
-  { key: "lightspeed", label: "Lightspeed", hint: "Webhook REST" },
-  { key: "zelty", label: "Zelty / Tiller", hint: "Webhook temps réel" },
-  { key: "odoo_pos", label: "Odoo POS", hint: "Webhook JSON / CSV" },
-  { key: "caisse_maroc", label: "Caisse Maroc (Ciel/EBP/Sage)", hint: "Import Z-Caisse CSV 1-clic" },
-  { key: "generic_webhook", label: "Autre logiciel POS", hint: "Webhook JSON universel" },
+const POS_PROVIDERS: ReadonlyArray<{
+  key: PosProviderKey;
+  label: string;
+  hint: string;
+  mode: "webhook" | "file" | "both";
+  steps: readonly [string, string, string];
+}> = [
+  {
+    key: "loyverse",
+    label: "Loyverse POS",
+    hint: "Webhook natif & export CSV/Excel",
+    mode: "both",
+    steps: [
+      "Cliquez sur « Activer la connexion » ci-dessous puis copiez l'URL complète (clé intégrée).",
+      "Dans Loyverse Back Office → Intégrations → Webhooks, créez un webhook « receipts.update » et collez l'URL.",
+      "Envoyez un ticket test à droite : chaque vente Loyverse mettra à jour Commandes, Stock et Bilan automatiquement.",
+    ],
+  },
+  {
+    key: "square",
+    label: "Square POS",
+    hint: "Webhook temps réel",
+    mode: "webhook",
+    steps: [
+      "Activez la connexion ci-dessous et copiez l'URL Webhook complète.",
+      "Dans Square Developer / Apps → Webhooks, abonnez-vous à « order.created » et « order.updated » avec cette URL.",
+      "Validez avec le bouton « Envoyer un ticket test » pour confirmer la liaison Commandes & Stock.",
+    ],
+  },
+  {
+    key: "sumup",
+    label: "SumUp Caisse",
+    hint: "Webhook / Zapier / Excel",
+    mode: "both",
+    steps: [
+      "Activez la connexion ci-dessous pour générer votre adresse de réception sécurisée.",
+      "Connectez SumUp via Zapier/Make (action HTTP POST vers l'URL complète) ou importez votre export Z-Caisse Excel/CSV à droite.",
+      "Vérifiez la réception immédiate dans l'onglet Commandes et dans le module Stock.",
+    ],
+  },
+  {
+    key: "lightspeed",
+    label: "Lightspeed",
+    hint: "Webhook REST temps réel",
+    mode: "webhook",
+    steps: [
+      "Activez le connecteur ci-dessous et copiez l'URL Webhook + la clé X-POS-Webhook-Secret.",
+      "Dans Lightspeed Back Office → Intégrations / Webhooks, collez l'URL pour les tickets clôturés.",
+      "Testez en 1 clic à droite pour confirmer la déduction automatique du stock.",
+    ],
+  },
+  {
+    key: "zelty",
+    label: "Zelty / Tiller",
+    hint: "Webhook restauration temps réel",
+    mode: "webhook",
+    steps: [
+      "Activez la connexion ci-dessous et copiez l'URL complète (clé intégrée).",
+      "Dans Zelty → Paramètres → API & Webhooks, ajoutez un webhook sur la création/clôture de commande.",
+      "Les tables, articles et montants remontent instantanément dans CAFFÉA.",
+    ],
+  },
+  {
+    key: "odoo_pos",
+    label: "Odoo POS",
+    hint: "Action serveur JSON ou Excel",
+    mode: "both",
+    steps: [
+      "Activez la connexion ci-dessous pour obtenir votre URL Webhook sécurisée.",
+      "Dans Odoo (Automatisation sur pos.order) envoyez un POST JSON vers l'URL complète, ou exportez vos ventes en .xlsx / .csv.",
+      "Testez un ticket à droite : les quantités en stock sont synchronisées instantanément.",
+    ],
+  },
+  {
+    key: "caisse_maroc",
+    label: "Caisse Maroc (Ciel/EBP/Sage)",
+    hint: "Import Z-Caisse Excel/CSV 1-clic",
+    mode: "file",
+    steps: [
+      "Aucune configuration technique requise sur votre PC de caisse.",
+      "En fin de service (ou à midi), exportez le journal des ventes / Z-Caisse en Excel (.xlsx) ou CSV depuis votre logiciel.",
+      "Glissez le fichier dans « Importer un export Z-Caisse » à droite : CAFFÉA reconnaît automatiquement colonnes, quantités et prix.",
+    ],
+  },
+  {
+    key: "generic_webhook",
+    label: "Autre logiciel POS",
+    hint: "Webhook JSON ou fichier .xlsx/.csv",
+    mode: "both",
+    steps: [
+      "Activez le connecteur et copiez l'URL complète (format JSON standard accepté).",
+      "Envoyez un POST JSON (order_number, table_number, items[]) ou importez un export Excel/CSV en fin de journée.",
+      "Chaque ticket alimente automatiquement Commandes, Stock, Contrôle salle et Bilan quotidien.",
+    ],
+  },
 ];
+
+const TABLE_ZONE_PRESETS = [
+  "Salle Principale",
+  "Terrasse",
+  "Comptoir",
+  "Salon VIP",
+  "Étage",
+] as const;
 
 const TABLE_STATUS_LABELS: Record<TableStatus, string> = {
   available: "Libre",
@@ -255,7 +351,11 @@ export function OperationsWorkspace() {
   const [tables, setTables] = React.useState<TableData[]>([]);
   const [qrCodes, setQrCodes] = React.useState<QRCodeData[]>([]);
   const [orders, setOrders] = React.useState<OrderData[]>([]);
+  const [employees, setEmployees] = React.useState<EmployeeData[]>([]);
   const [reservations, setReservations] = React.useState<ReservationData[]>([]);
+  const [busyOrderId, setBusyOrderId] = React.useState<string | null>(null);
+  const [confirmCancelOrderId, setConfirmCancelOrderId] = React.useState<string | null>(null);
+  const [orderServerPick, setOrderServerPick] = React.useState<Record<string, string>>({});
   const [cameras, setCameras] = React.useState<CameraDeviceData[]>([]);
   const [visionLive, setVisionLive] = React.useState<VisionLiveOperationsData | null>(null);
   const [floorplanResult, setFloorplanResult] = React.useState<CameraAiFloorplanData | null>(null);
@@ -305,6 +405,9 @@ export function OperationsWorkspace() {
   const [tableNum, setTableNum] = React.useState("");
   const [tableCap, setTableCap] = React.useState("4");
   const [tableZone, setTableZone] = React.useState("Salle Principale");
+  const [tablePosX, setTablePosX] = React.useState<number>(280);
+  const [tablePosY, setTablePosY] = React.useState<number>(420);
+  const [tableNotes, setTableNotes] = React.useState("");
 
   const [qrLabel, setQrLabel] = React.useState("");
   const [qrTableId, setQrTableId] = React.useState("");
@@ -348,6 +451,7 @@ export function OperationsWorkspace() {
           posRes,
           visOps,
           camList,
+          empList,
         ] = await Promise.all([
           fetchCurrentOrganization(controller.signal),
           perms.has("branches.read") ? fetchBranches(controller.signal) : Promise.resolve([]),
@@ -359,7 +463,7 @@ export function OperationsWorkspace() {
           perms.has("reservations.manage")
             ? fetchReservations(controller.signal)
             : Promise.resolve([]),
-          perms.has("orders.manage")
+          perms.has("orders.update")
             ? fetchPosConnectorStatus(controller.signal).catch(() => null)
             : Promise.resolve(null),
           perms.has("vision.manage")
@@ -367,6 +471,9 @@ export function OperationsWorkspace() {
             : Promise.resolve(null),
           perms.has("vision.manage")
             ? fetchVisionCameras(controller.signal).catch(() => [])
+            : Promise.resolve([]),
+          perms.has("employees.read")
+            ? fetchEmployees(controller.signal).catch(() => [])
             : Promise.resolve([]),
         ]);
         if (!active) return;
@@ -379,6 +486,7 @@ export function OperationsWorkspace() {
         setOrders(ordList);
         setReservations(resList);
         setCameras(camList);
+        setEmployees(empList);
         const firstCam = camList[0];
         if (firstCam) {
           setFloorplanCamId((prev) => prev || firstCam.id);
@@ -470,6 +578,102 @@ export function OperationsWorkspace() {
     [categories]
   );
 
+  const activeEmployees = React.useMemo(
+    () => employees.filter((e) => e.employment_status === "active"),
+    [employees]
+  );
+
+  const getEmployeeZone = React.useCallback((emp: EmployeeData): string => {
+    const sched = (emp.schedule ?? {}) as Record<string, unknown>;
+    if (typeof sched.assigned_zone === "string" && sched.assigned_zone.trim()) {
+      return sched.assigned_zone.trim();
+    }
+    return (emp.department ?? "Salle Principale").trim();
+  }, []);
+
+  const resolveOrderServer = React.useCallback(
+    (
+      ord: OrderData,
+      matchedLive?: { assigned_server_name: string | null; assigned_server_phone: string | null }
+    ): {
+      empId: string | null;
+      name: string | null;
+      phone: string | null;
+      zoneLabel: string;
+      autoMatched: boolean;
+    } => {
+      const pickedId = orderServerPick[ord.id];
+      if (pickedId) {
+        const chosen = activeEmployees.find((e) => e.id === pickedId);
+        if (chosen) {
+          return {
+            empId: chosen.id,
+            name: chosen.full_name,
+            phone: chosen.phone_number,
+            zoneLabel: getEmployeeZone(chosen),
+            autoMatched: false,
+          };
+        }
+      }
+
+      if (ord.table_number) {
+        const tbl = tables.find(
+          (tItem) => tItem.table_number.toLowerCase() === ord.table_number?.toLowerCase()
+        );
+        const zone = tbl?.zone ?? "Salle Principale";
+        if (matchedLive?.assigned_server_name) {
+          const byName = activeEmployees.find(
+            (e) => e.full_name.toLowerCase() === matchedLive.assigned_server_name?.toLowerCase()
+          );
+          return {
+            empId: byName?.id ?? null,
+            name: matchedLive.assigned_server_name,
+            phone: matchedLive.assigned_server_phone ?? byName?.phone_number ?? null,
+            zoneLabel: zone,
+            autoMatched: true,
+          };
+        }
+        const byZone = activeEmployees.find(
+          (e) => getEmployeeZone(e).toLowerCase() === zone.toLowerCase()
+        );
+        if (byZone) {
+          return {
+            empId: byZone.id,
+            name: byZone.full_name,
+            phone: byZone.phone_number,
+            zoneLabel: zone,
+            autoMatched: true,
+          };
+        }
+        const fallback = activeEmployees[0];
+        return {
+          empId: fallback?.id ?? null,
+          name: fallback?.full_name ?? null,
+          phone: fallback?.phone_number ?? null,
+          zoneLabel: zone,
+          autoMatched: Boolean(fallback),
+        };
+      }
+
+      // Comptoir / Carte QR globale : privilégier un employé Comptoir/Barista actif
+      const counterEmp =
+        activeEmployees.find((e) => {
+          const z = getEmployeeZone(e).toLowerCase();
+          const role = e.job_title.toLowerCase();
+          return z.includes("comptoir") || role.includes("barista") || role.includes("caiss");
+        }) ?? activeEmployees[0];
+
+      return {
+        empId: counterEmp?.id ?? null,
+        name: counterEmp?.full_name ?? null,
+        phone: counterEmp?.phone_number ?? null,
+        zoneLabel: counterEmp ? getEmployeeZone(counterEmp) : "Comptoir",
+        autoMatched: Boolean(counterEmp),
+      };
+    },
+    [activeEmployees, getEmployeeZone, orderServerPick, tables]
+  );
+
   const floorplanNodes: FloorplanTableNode[] = React.useMemo(() => {
     const liveByTable = new Map(
       (visionLive?.tables_live ?? []).map((lt) => [lt.table_id, lt])
@@ -480,6 +684,9 @@ export function OperationsWorkspace() {
     return tables.map((tb) => {
       const live = liveByTable.get(tb.id);
       const qr = qrByTable.get(tb.id);
+      const zoneServer = activeEmployees.find(
+        (e) => getEmployeeZone(e).toLowerCase() === tb.zone.toLowerCase()
+      );
       return {
         id: tb.id,
         tableNumber: tb.table_number,
@@ -488,18 +695,19 @@ export function OperationsWorkspace() {
         status: live?.status ?? tb.status,
         posX: tb.pos_x,
         posY: tb.pos_y,
+        notes: tb.notes,
         qrCode: qr?.public_code ?? live?.qr_public_code ?? null,
         activeOrderNumber: live?.active_order_number ?? null,
         activeOrderStatus: live?.active_order_status ?? null,
         waitMinutes: live?.order_wait_minutes ?? null,
         deliveryDelayed: live?.delivery_delayed ?? false,
-        assignedServerName: live?.assigned_server_name ?? null,
-        assignedServerPhone: live?.assigned_server_phone ?? null,
+        assignedServerName: live?.assigned_server_name ?? zoneServer?.full_name ?? null,
+        assignedServerPhone: live?.assigned_server_phone ?? zoneServer?.phone_number ?? null,
         nextReservationName: live?.next_reservation_name ?? null,
         nextReservationAt: live?.next_reservation_at ?? null,
       };
     });
-  }, [tables, visionLive, qrCodes]);
+  }, [tables, visionLive, qrCodes, activeEmployees, getEmployeeZone]);
 
   const counterPolygonFromCam = React.useMemo(() => {
     if (floorplanResult?.counter_zone_polygon?.length) {
@@ -1454,6 +1662,8 @@ export function OperationsWorkspace() {
                     const matchedLive = visionLive?.counter_orders_live.find(
                       (c) => c.order_id === ord.id
                     );
+                    const targetServer = resolveOrderServer(ord, matchedLive);
+                    const isBusy = busyOrderId === ord.id;
                     const hasLoyaltyTag = (ord.customer_notes ?? "").includes("[Fidélité");
                     return (
                       <Card
@@ -1471,7 +1681,7 @@ export function OperationsWorkspace() {
                               {ord.table_number ? (
                                 <Badge variant="brass">Table {ord.table_number}</Badge>
                               ) : (
-                                <Badge variant="outline">Comptoir</Badge>
+                                <Badge variant="outline">Comptoir / Carte QR</Badge>
                               )}
                               {ord.source === "qr_customer" ? (
                                 <Badge variant="sage">QR Client</Badge>
@@ -1502,14 +1712,13 @@ export function OperationsWorkspace() {
                           </div>
                           <CardDescription>
                             {ord.source === "qr_customer"
-                              ? "Commande QR Table"
+                              ? ord.table_number
+                                ? `Commande QR · Table ${ord.table_number} (${targetServer.zoneLabel})`
+                                : "Commande QR Carte Générale · Retrait Comptoir"
                               : ord.source === "pos_import"
-                                ? "Import Caisse POS"
+                                ? "Ticket Caisse POS"
                                 : "Comptoir / POS"}
                             {ord.customer_name ? ` · ${ord.customer_name}` : ""}
-                            {matchedLive?.assigned_server_name
-                              ? ` · Serveur : ${matchedLive.assigned_server_name}`
-                              : ""}
                           </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-3 text-xs">
@@ -1537,20 +1746,81 @@ export function OperationsWorkspace() {
                               {ord.total_amount} {ord.currency}
                             </span>
                           </div>
-                          <div className="flex flex-wrap gap-2">
+
+                          {/* Smart Server Routing Strip */}
+                          {!["served", "completed", "cancelled"].includes(ord.status) ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/25 px-3 py-2 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                                <BellRing className="h-3.5 w-3.5 text-brass shrink-0" />
+                                {ord.table_number ? (
+                                  <span>
+                                    Routage auto zone{" "}
+                                    <strong className="text-foreground">
+                                      {targetServer.zoneLabel}
+                                    </strong>{" "}
+                                    :{" "}
+                                    <strong className="text-foreground">
+                                      {targetServer.name ?? "Responsable"}
+                                    </strong>
+                                  </span>
+                                ) : (
+                                  <span>Serveur / Barista à alerter :</span>
+                                )}
+                              </div>
+                              {activeEmployees.length > 0 ? (
+                                <select
+                                  aria-label="Choisir le serveur à alerter"
+                                  value={orderServerPick[ord.id] ?? targetServer.empId ?? ""}
+                                  onChange={(e) =>
+                                    setOrderServerPick((prev) => ({
+                                      ...prev,
+                                      [ord.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="h-7 rounded-lg border border-border bg-background px-2 text-[11px] text-foreground"
+                                >
+                                  {activeEmployees.map((emp) => (
+                                    <option key={emp.id} value={emp.id}>
+                                      {emp.full_name} · {getEmployeeZone(emp)}
+                                      {emp.phone_number ? " (WhatsApp)" : ""}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <Link
+                                  href="/employees"
+                                  className="text-primary underline-offset-2 hover:underline"
+                                >
+                                  + Ajouter vos serveurs
+                                </Link>
+                              )}
+                            </div>
+                          ) : null}
+
+                          <div className="flex flex-wrap items-center gap-2">
                             {nextStatus ? (
                               <Button
                                 size="sm"
                                 type="button"
                                 variant="primary"
-                                onClick={() =>
-                                  void runAction(
-                                    () => updateOrderStatus(ord.id, nextStatus).then(() => {}),
-                                    `Commande passée à « ${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus} ».`
-                                  )
-                                }
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setBusyOrderId(ord.id);
+                                  try {
+                                    await runAction(async () => {
+                                      const updated = await updateOrderStatus(ord.id, nextStatus);
+                                      setOrders((prev) =>
+                                        prev.map((o) => (o.id === ord.id ? updated : o))
+                                      );
+                                    }, `Commande ${ord.order_number} passée à « ${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus} ».`);
+                                  } finally {
+                                    setBusyOrderId(null);
+                                  }
+                                }}
                               >
-                                Passer → {ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}
+                                {isBusy
+                                  ? "Mise à jour..."
+                                  : `Passer → ${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}`}
                               </Button>
                             ) : null}
                             {ord.payment_status !== "paid" ? (
@@ -1558,15 +1828,24 @@ export function OperationsWorkspace() {
                                 size="sm"
                                 type="button"
                                 variant="secondary"
-                                onClick={() =>
-                                  void runAction(
-                                    () =>
-                                      updateOrderStatus(ord.id, ord.status, "paid").then(
-                                        () => {}
-                                      ),
-                                    "Commande marquée payée."
-                                  )
-                                }
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setBusyOrderId(ord.id);
+                                  try {
+                                    await runAction(async () => {
+                                      const updated = await updateOrderStatus(
+                                        ord.id,
+                                        ord.status,
+                                        "paid"
+                                      );
+                                      setOrders((prev) =>
+                                        prev.map((o) => (o.id === ord.id ? updated : o))
+                                      );
+                                    }, `Commande ${ord.order_number} encaissée.`);
+                                  } finally {
+                                    setBusyOrderId(null);
+                                  }
+                                }}
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Encaisser</span>
@@ -1578,44 +1857,81 @@ export function OperationsWorkspace() {
                                   size="sm"
                                   type="button"
                                   variant={isDelayed ? "destructive" : "secondary"}
-                                  onClick={() =>
-                                    void runAction(async () => {
-                                      const res = await dispatchVisionDelayAlert({
-                                        table_number: ord.table_number ?? null,
-                                        order_number: ord.order_number,
-                                        wait_minutes: waitMin,
-                                        server_name: matchedLive?.assigned_server_name ?? null,
-                                        server_phone: matchedLive?.assigned_server_phone ?? null,
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setBusyOrderId(ord.id);
+                                    try {
+                                      await runAction(async () => {
+                                        const res = await dispatchVisionDelayAlert({
+                                          table_number: ord.table_number ?? null,
+                                          order_number: ord.order_number,
+                                          wait_minutes: waitMin,
+                                          server_name: targetServer.name,
+                                          server_phone: targetServer.phone,
+                                        });
+                                        setLastWhatsappUrl(res.whatsapp_url);
+                                        setMsg(res.alert_message_fr);
                                       });
-                                      setLastWhatsappUrl(res.whatsapp_url);
-                                      setMsg(res.alert_message_fr);
-                                    })
-                                  }
-                                >
-                                  <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Alerter serveur</span>
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  type="button"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    if (
-                                      !window.confirm(
-                                        `Annuler la commande ${ord.order_number} ?`
-                                      )
-                                    ) {
-                                      return;
+                                    } finally {
+                                      setBusyOrderId(null);
                                     }
-                                    void runAction(
-                                      () => updateOrderStatus(ord.id, "cancelled").then(() => {}),
-                                      `Commande ${ord.order_number} annulée.`
-                                    );
                                   }}
                                 >
-                                  <X className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
-                                  <span className="text-terracotta">Annuler</span>
+                                  <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>
+                                    {targetServer.name
+                                      ? `Alerter ${targetServer.name.split(" ")[0]}`
+                                      : "Alerter serveur"}
+                                  </span>
                                 </Button>
+                                {confirmCancelOrderId === ord.id ? (
+                                  <div className="inline-flex items-center gap-1 rounded-xl border border-terracotta/50 bg-terracotta/10 px-2 py-1">
+                                    <Button
+                                      size="sm"
+                                      type="button"
+                                      variant="destructive"
+                                      disabled={isBusy}
+                                      onClick={async () => {
+                                        setBusyOrderId(ord.id);
+                                        setConfirmCancelOrderId(null);
+                                        try {
+                                          await runAction(async () => {
+                                            const updated = await updateOrderStatus(
+                                              ord.id,
+                                              "cancelled"
+                                            );
+                                            setOrders((prev) =>
+                                              prev.map((o) => (o.id === ord.id ? updated : o))
+                                            );
+                                          }, `Commande ${ord.order_number} annulée.`);
+                                        } finally {
+                                          setBusyOrderId(null);
+                                        }
+                                      }}
+                                    >
+                                      Confirmer annulation
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      type="button"
+                                      variant="ghost"
+                                      onClick={() => setConfirmCancelOrderId(null)}
+                                    >
+                                      Non
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    type="button"
+                                    variant="ghost"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmCancelOrderId(ord.id)}
+                                  >
+                                    <X className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+                                    <span className="text-terracotta">Annuler</span>
+                                  </Button>
+                                )}
                               </>
                             ) : null}
                           </div>
@@ -1710,6 +2026,17 @@ export function OperationsWorkspace() {
                           `Statut de la table mis à jour (${TABLE_STATUS_LABELS[nextSt]}).`
                         )
                       }
+                      onMoveTable={(tableId, posX, posY) => {
+                        setTables((prev) =>
+                          prev.map((tItem) =>
+                            tItem.id === tableId ? { ...tItem, pos_x: posX, pos_y: posY } : tItem
+                          )
+                        );
+                        void runAction(
+                          () => updateTable(tableId, { pos_x: posX, pos_y: posY }).then(() => {}),
+                          "Position de la table enregistrée sur le plan 2D."
+                        );
+                      }}
                       onOpenQr={(node) => openTableQrModal(node.id, node.tableNumber, node.zone)}
                       onAlertDelay={(node) =>
                         void runAction(async () => {
@@ -1745,6 +2072,9 @@ export function OperationsWorkspace() {
                               setTableNum("");
                               setTableCap("4");
                               setTableZone("Salle Principale");
+                              setTablePosX(280);
+                              setTablePosY(420);
+                              setTableNotes("");
                             }}
                           >
                             Annuler
@@ -1752,33 +2082,45 @@ export function OperationsWorkspace() {
                         ) : null}
                       </CardTitle>
                       <CardDescription>
-                        Un code QR imprimable est généré automatiquement à la création.
+                        Indiquez le numéro, la zone de service et son emplacement sur le plan :
+                        chaque table reçoit son QR Code imprimable et est reliée au serveur de sa
+                        zone ainsi qu&apos;aux caméras de salle.
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <form
-                        className="space-y-3"
+                        className="space-y-3.5"
                         onSubmit={(e) => {
                           e.preventDefault();
                           if (!primaryBranchId) return;
                           void runAction(async () => {
                             if (editingTableId) {
                               await updateTable(editingTableId, {
-                                table_number: tableNum,
+                                table_number: tableNum.trim(),
                                 capacity: Number(tableCap) || 2,
-                                zone: tableZone,
+                                zone: tableZone.trim() || "Salle Principale",
+                                pos_x: tablePosX,
+                                pos_y: tablePosY,
+                                notes: tableNotes.trim() || null,
                               });
                               setEditingTableId(null);
                             } else {
                               await createTable({
                                 branch_id: primaryBranchId,
-                                table_number: tableNum,
+                                table_number: tableNum.trim(),
                                 capacity: Number(tableCap) || 2,
-                                zone: tableZone,
+                                zone: tableZone.trim() || "Salle Principale",
+                                pos_x: tablePosX,
+                                pos_y: tablePosY,
+                                notes: tableNotes.trim() || null,
                               });
                             }
                             setTableNum("");
-                          }, editingTableId ? "Table mise à jour." : "Table ajoutée au plan avec son QR Code prêt à imprimer.");
+                            setTableNotes("");
+                            const nextIdx = tables.length + 1;
+                            setTablePosX(180 + ((nextIdx % 4) * 210));
+                            setTablePosY(300 + (Math.floor(nextIdx / 4) % 3) * 200);
+                          }, editingTableId ? "Table, zone et position mises à jour." : "Table créée sur le plan avec son QR Code prêt à imprimer.");
                         }}
                       >
                         <div className="grid grid-cols-2 gap-2.5">
@@ -1790,19 +2132,125 @@ export function OperationsWorkspace() {
                             onChange={(e) => setTableNum(e.target.value)}
                           />
                           <Input
-                            label="Places"
+                            label="Places assises"
                             type="number"
+                            min={1}
+                            max={24}
                             value={tableCap}
                             onChange={(e) => setTableCap(e.target.value)}
                           />
                         </div>
+
+                        <div className="space-y-1.5">
+                          <Input
+                            label="Zone de service (reliée aux serveurs & caméras)"
+                            value={tableZone}
+                            onChange={(e) => setTableZone(e.target.value)}
+                            placeholder="Salle Principale"
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {TABLE_ZONE_PRESETS.map((z) => (
+                              <button
+                                key={z}
+                                type="button"
+                                onClick={() => setTableZone(z)}
+                                className={cn(
+                                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer transition-colors",
+                                  tableZone === z
+                                    ? "border-primary bg-primary/15 text-foreground"
+                                    : "border-border text-muted-foreground hover:border-brass/60 hover:text-foreground"
+                                )}
+                              >
+                                {z}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Interactive Mini Floorplan Position Picker */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-foreground">
+                              Emplacement dans le café (cliquez pour placer)
+                            </span>
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              X {Math.round(tablePosX / 10)}% · Y {Math.round(tablePosY / 10)}%
+                            </span>
+                          </div>
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            aria-label="Cliquer pour choisir la position de la table"
+                            onClick={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const rx = Math.max(
+                                80,
+                                Math.min(920, Math.round(((e.clientX - rect.left) / rect.width) * 1000))
+                              );
+                              const ry = Math.max(
+                                200,
+                                Math.min(900, Math.round(((e.clientY - rect.top) / rect.height) * 1000))
+                              );
+                              setTablePosX(rx);
+                              setTablePosY(ry);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setTablePosX(500);
+                                setTablePosY(520);
+                              }
+                            }}
+                            className="relative h-36 w-full cursor-crosshair overflow-hidden rounded-xl border border-border bg-gradient-to-b from-muted/30 to-background"
+                            style={{
+                              backgroundImage:
+                                "radial-gradient(circle, rgba(197,155,88,0.16) 1px, transparent 1px)",
+                              backgroundSize: "16px 16px",
+                            }}
+                          >
+                            <div className="pointer-events-none absolute inset-x-3 top-2 flex items-center justify-center rounded-lg border border-dashed border-brass/50 bg-brass/10 py-1 text-[10px] font-mono font-semibold uppercase tracking-widest text-brass">
+                              Comptoir / Bar
+                            </div>
+                            {tables
+                              .filter((tb) => tb.id !== editingTableId)
+                              .map((tb) => (
+                                <span
+                                  key={tb.id}
+                                  style={{
+                                    left: `${Math.max(8, Math.min(92, tb.pos_x / 10))}%`,
+                                    top: `${Math.max(24, Math.min(88, tb.pos_y / 10))}%`,
+                                  }}
+                                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded border border-border/80 bg-card/80 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground"
+                                >
+                                  {tb.table_number}
+                                </span>
+                              ))}
+                            <span
+                              style={{
+                                left: `${Math.max(8, Math.min(92, tablePosX / 10))}%`,
+                                top: `${Math.max(24, Math.min(88, tablePosY / 10))}%`,
+                              }}
+                              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-lg border-2 border-primary bg-primary px-2 py-0.5 font-mono text-[10px] font-bold text-primary-foreground shadow-md"
+                            >
+                              {tableNum.trim() || "Nouvelle"}
+                            </span>
+                            <span className="pointer-events-none absolute bottom-1.5 left-2.5 text-[9px] font-mono uppercase tracking-wider text-muted-foreground">
+                              Entrée
+                            </span>
+                          </div>
+                        </div>
+
                         <Input
-                          label="Zone (Salle / Terrasse / Salon)"
-                          value={tableZone}
-                          onChange={(e) => setTableZone(e.target.value)}
+                          label="Repère caméra / Notes (optionnel)"
+                          placeholder="Près de la vitrine, sous caméra 1, prise électrique..."
+                          value={tableNotes}
+                          onChange={(e) => setTableNotes(e.target.value)}
                         />
+
                         <Button type="submit" variant="primary" className="w-full">
-                          {editingTableId ? "Enregistrer la table" : "Créer la table + QR auto"}
+                          {editingTableId
+                            ? "Enregistrer la table"
+                            : "Créer la table + QR Code auto"}
                         </Button>
                       </form>
                     </CardContent>
@@ -1972,6 +2420,9 @@ export function OperationsWorkspace() {
                                 setTableNum(tb.table_number);
                                 setTableCap(String(tb.capacity));
                                 setTableZone(tb.zone);
+                                setTablePosX(tb.pos_x);
+                                setTablePosY(tb.pos_y);
+                                setTableNotes(tb.notes ?? "");
                               }}
                             >
                               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2494,8 +2945,32 @@ export function OperationsWorkspace() {
               </div>
             ) : null}
             {/* TAB 5: UNIVERSAL POS CONNECTOR */}
-            {tab === "pos" ? (
+            {tab === "pos" ? (() => {
+              const selectedPosInfo =
+                POS_PROVIDERS.find((p) => p.key === posProvider) ?? POS_PROVIDERS[0];
+              const fullUrlWithSecret =
+                posStatus && posSecretOnce
+                  ? `${posStatus.webhook_url}?secret=${encodeURIComponent(posSecretOnce)}`
+                  : null;
+              return (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Automated End-to-End Flow Banner */}
+                <Card className="lg:col-span-12 border-brass/35 bg-gradient-to-r from-card via-card to-brass/5">
+                  <CardContent className="grid grid-cols-2 gap-3 py-4 text-xs sm:grid-cols-4">
+                    {[
+                      ["1. Ticket caisse reçu", "Temps réel (Webhook) ou export Z-Caisse Excel/CSV"],
+                      ["2. Stock mis à jour", "Déduction automatique des quantités vendues"],
+                      ["3. Contrôle salle & caméras", "Croisement des ventes avec le comptoir"],
+                      ["4. Bilan & Fidélité", "Chiffre d'affaires & rapport quotidien auto"],
+                    ].map(([title, sub]) => (
+                      <div key={title} className="rounded-xl border border-border/70 bg-background/70 p-3">
+                        <p className="font-semibold text-foreground">{title}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">{sub}</p>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+
                 <Card className="lg:col-span-7">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
@@ -2524,6 +2999,34 @@ export function OperationsWorkspace() {
                       ))}
                     </div>
 
+                    {/* Tailored 3-step setup guide for the chosen POS */}
+                    {selectedPosInfo ? (
+                      <div className="rounded-2xl border border-brass/35 bg-brass/6 p-4 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold text-foreground">
+                            Guide rapide · {selectedPosInfo.label}
+                          </p>
+                          <Badge variant={selectedPosInfo.mode === "file" ? "sage" : "brass"}>
+                            {selectedPosInfo.mode === "file"
+                              ? "Recommandé : Import Excel / CSV"
+                              : selectedPosInfo.mode === "webhook"
+                                ? "Connexion temps réel (Webhook)"
+                                : "Webhook temps réel ou Excel / CSV"}
+                          </Badge>
+                        </div>
+                        <ol className="space-y-1.5 text-muted-foreground">
+                          {selectedPosInfo.steps.map((stepText, idx) => (
+                            <li key={idx} className="flex items-start gap-2">
+                              <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/20 font-mono text-[10px] font-bold text-primary">
+                                {idx + 1}
+                              </span>
+                              <span className="text-foreground/90">{stepText}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    ) : null}
+
                     <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sage/35 bg-sage/8 p-3 text-xs">
                       <input
                         type="checkbox"
@@ -2533,8 +3036,8 @@ export function OperationsWorkspace() {
                       />
                       <span>
                         <strong className="text-foreground">{t("posAutoDeduct")}</strong>{" "}
-                        — chaque ticket POS reçu met à jour vos quantités dans Stock et vérifie la
-                        précision des caméras comptoir.
+                        — chaque ticket reçu met à jour vos quantités dans Stock et vérifie la
+                        cohérence des caméras comptoir.
                       </span>
                     </label>
 
@@ -2555,7 +3058,7 @@ export function OperationsWorkspace() {
                             if (res.webhook_secret_once) {
                               setPosSecretOnce(res.webhook_secret_once);
                             }
-                          }, "Connecteur POS configuré avec succès !");
+                          }, `Connecteur ${selectedPosInfo?.label ?? "POS"} configuré !`);
                         }}
                       >
                         <PlugZap className="h-4 w-4" aria-hidden="true" />
@@ -2598,7 +3101,7 @@ export function OperationsWorkspace() {
                           <Badge variant={posStatus.connected ? "sage" : "brass"}>
                             {posStatus.connected
                               ? `Actif · ${posStatus.synced_orders_count} tickets synchronisés`
-                              : "Non activé"}
+                              : "En attente d'activation"}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-2">
@@ -2624,37 +3127,69 @@ export function OperationsWorkspace() {
                         </div>
 
                         {posSecretOnce ? (
-                          <div className="space-y-1.5 rounded-xl border border-sage/50 bg-sage/10 p-3">
-                            <p className="font-semibold text-sage">
-                              Clé secrète POS (Header <code>X-POS-Webhook-Secret</code> — affichée
-                              une seule fois) :
-                            </p>
-                            <div className="flex items-center gap-2">
-                              <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
-                                {posSecretOnce}
-                              </code>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                type="button"
-                                onClick={() => {
-                                  void navigator.clipboard.writeText(posSecretOnce);
-                                  setCopiedPosField("secret");
-                                  window.setTimeout(() => setCopiedPosField(null), 2000);
-                                }}
-                              >
-                                {copiedPosField === "secret" ? (
-                                  <Check className="h-3.5 w-3.5 text-sage" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                              </Button>
+                          <div className="space-y-2.5 rounded-xl border border-sage/50 bg-sage/10 p-3">
+                            {fullUrlWithSecret ? (
+                              <div className="space-y-1">
+                                <p className="font-semibold text-sage">
+                                  Option la plus simple — URL complète prête à coller (Loyverse,
+                                  Zelty, Zapier, Make) :
+                                </p>
+                                <div className="flex items-center gap-2">
+                                  <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
+                                    {fullUrlWithSecret}
+                                  </code>
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    type="button"
+                                    onClick={() => {
+                                      void navigator.clipboard.writeText(fullUrlWithSecret);
+                                      setCopiedPosField("full");
+                                      window.setTimeout(() => setCopiedPosField(null), 2000);
+                                    }}
+                                  >
+                                    {copiedPosField === "full" ? (
+                                      <Check className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Copy className="h-3.5 w-3.5" />
+                                    )}
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : null}
+                            <div className="space-y-1">
+                              <p className="font-medium text-foreground">
+                                Ou en-tête séparé (<code>X-POS-Webhook-Secret</code> — affiché une
+                                seule fois) :
+                              </p>
+                              <div className="flex items-center gap-2">
+                                <code className="flex-1 overflow-x-auto rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] select-all">
+                                  {posSecretOnce}
+                                </code>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard.writeText(posSecretOnce);
+                                    setCopiedPosField("secret");
+                                    window.setTimeout(() => setCopiedPosField(null), 2000);
+                                  }}
+                                >
+                                  {copiedPosField === "secret" ? (
+                                    <Check className="h-3.5 w-3.5 text-sage" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              </div>
                             </div>
                           </div>
                         ) : posStatus.webhook_secret_prefix ? (
                           <p className="text-[11px] text-muted-foreground">
                             Clé active :{" "}
-                            <code className="font-mono">{posStatus.webhook_secret_prefix}…</code>
+                            <code className="font-mono">{posStatus.webhook_secret_prefix}…</code>{" "}
+                            (cliquez sur « Régénérer la clé » pour réafficher l&apos;URL complète).
                           </p>
                         ) : null}
                       </div>
@@ -2667,18 +3202,25 @@ export function OperationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="text-base">{t("posCsvTitle")}</CardTitle>
                       <CardDescription>
-                        Votre logiciel de caisse n&apos;a pas de webhook ? Exportez simplement vos
-                        ventes en CSV (<code>order_number,table_number,item_name,quantity,unit_price</code>)
-                        et importez-les ici en 1 clic.
+                        Idéal pour les caisses locales (Ciel, EBP, Sage, Pointex, Loyverse, Excel).
+                        Importez directement votre export Z-Caisse <strong>.xlsx</strong> ou{" "}
+                        <strong>.csv</strong> : les colonnes françaises et anglaises (Ticket,
+                        Table, Article/Désignation, Qté, Prix/Montant) sont reconnues
+                        automatiquement.
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-brass/55 bg-background/80 p-5 text-center text-xs hover:bg-muted/30">
                         <Upload className="h-5 w-5 text-primary" aria-hidden="true" />
-                        <span className="font-medium text-foreground">{t("posCsvBtn")}</span>
+                        <span className="font-medium text-foreground">
+                          Importer un export Z-Caisse (.xlsx ou .csv)
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          Délimiteurs virgule, point-virgule ou tabulation détectés automatiquement
+                        </span>
                         <input
                           type="file"
-                          accept=".csv,text/csv"
+                          accept=".csv,.xlsx,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                           className="hidden"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
@@ -2686,7 +3228,7 @@ export function OperationsWorkspace() {
                             void runAction(async () => {
                               const r = await importPosOrdersCsv(f);
                               setMsg(
-                                `Import POS réussi : ${r.orders_imported} tickets (${r.items_imported} articles), ${r.stock_items_updated} stocks mis à jour !`
+                                `Import POS réussi : ${r.orders_imported} ticket(s) (${r.items_imported} article(s)), ${r.stock_items_updated} stock(s) mis à jour.`
                               );
                             });
                             e.target.value = "";
@@ -2757,10 +3299,59 @@ export function OperationsWorkspace() {
                   </Card>
                 </div>
               </div>
-            ) : null}
+              );
+            })() : null}
           </>
         )}
       </main>
+
+      {/* Fixed Bottom-Right Live Toast Notification so actions always give instant feedback */}
+      {msg || err ? (
+        <div
+          role={err ? "alert" : "status"}
+          className={cn(
+            "fixed bottom-5 right-5 z-50 max-w-md rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md",
+            err
+              ? "border-terracotta/60 bg-background/95 text-terracotta"
+              : "border-sage/60 bg-background/95 text-foreground"
+          )}
+        >
+          <div className="flex items-start gap-3 text-xs">
+            {err ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-terracotta" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
+            )}
+            <div className="flex-1 space-y-2">
+              <p className="font-medium leading-relaxed">{err ?? msg}</p>
+              {lastWhatsappUrl && !err ? (
+                <a
+                  href={lastWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
+                >
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Envoyer sur WhatsApp</span>
+                </a>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              aria-label="Fermer"
+              onClick={() => {
+                setMsg(null);
+                setErr(null);
+                setLastWhatsappUrl(null);
+              }}
+              className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <TableQrPrintModal
         open={Boolean(tableQrPrint)}
         onClose={() => setTableQrPrint(null)}

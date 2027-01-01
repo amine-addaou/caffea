@@ -305,3 +305,14 @@ class EquipmentRemindersResponse(BaseModel):
     open_incidents_count: int
     recurring_pattern_count: int
     reminders: list[EquipmentReminderItem]
+
+
+class EquipmentAlertResponse(BaseModel):
+    status: str
+    equipment_id: uuid.UUID
+    equipment_name: str
+    alert_message_fr: str
+    recommended_steps_fr: list[str]
+    whatsapp_url: str | None = None
+    provider_name: str | None = None
+    provider_phone: str | None = None
