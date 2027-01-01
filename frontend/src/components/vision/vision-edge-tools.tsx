@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
 import {
   Check,
@@ -23,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import QRCode from "qrcode";
+import { isRTL, type AppLocale } from "@/i18n/routing";
 import {
   Area,
   AreaChart,
@@ -113,25 +115,25 @@ function computeHeartbeatState(lastHeartbeatAt: string | null): {
   pulse: boolean;
 } {
   if (!lastHeartbeatAt) {
-    return { label: "Prête à connecter", variant: "outline", pulse: false };
+    return { label: "readyToConnect", variant: "outline", pulse: false };
   }
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(lastHeartbeatAt).getTime()) / 1000));
   if (diffSec <= 180) {
     return {
-      label: "En ligne",
+      label: "online2",
       variant: "sage",
       pulse: true,
     };
   }
   if (diffSec <= 900) {
     return {
-      label: "En veille",
+      label: "onStandby",
       variant: "brass",
       pulse: false,
     };
   }
   return {
-    label: "Hors ligne",
+    label: "offline",
     variant: "outline",
     pulse: false,
   };
@@ -143,6 +145,7 @@ export function EdgeHeartbeatBadge({
   lastHeartbeatAt: string | null;
   softwareVersion?: string | null;
 }) {
+  const tx = useTranslations("ui");
   const state = computeHeartbeatState(lastHeartbeatAt);
   return (
     <Badge variant={state.variant} className="inline-flex items-center gap-1.5">
@@ -150,7 +153,7 @@ export function EdgeHeartbeatBadge({
         className={`h-3 w-3 ${state.pulse ? "animate-pulse" : ""}`}
         aria-hidden="true"
       />
-      <span>{state.label}</span>
+      <span>{tx(state.label)}</span>
     </Badge>
   );
 }
@@ -182,6 +185,7 @@ export function CameraZoneBlueprintSvg({
   onTelemetrySent?: () => void;
   onOpenQr?: () => void;
 }) {
+  const tx = useTranslations("ui");
   const zones = camera.zones.length > 0 ? camera.zones : DEFAULT_CAFE_ZONES;
   const masks =
     camera.privacy_mask_zones.length > 0 ? camera.privacy_mask_zones : DEFAULT_STREET_PRIVACY_MASK;
@@ -402,7 +406,7 @@ export function CameraZoneBlueprintSvg({
           } else if (state === "failed" || state === "disconnected") {
             setWebrtcMode("error");
             setWebrtcError(
-              "Connexion au téléphone interrompue. Vérifiez que la page caméra est ouverte sur votre téléphone."
+              tx("connectionToThePhoneWasLost")
             );
           }
         }
@@ -421,7 +425,7 @@ export function CameraZoneBlueprintSvg({
           stopWebrtcLive();
           setWebrtcMode("error");
           setWebrtcError(
-            "Le téléphone n'a pas répondu. Scannez le QR Code sur votre téléphone et cliquez sur « Démarrer la caméra IA »."
+            tx("thePhoneDidNotAnswerScan")
           );
           return;
         }
@@ -445,7 +449,7 @@ export function CameraZoneBlueprintSvg({
     } catch {
       stopWebrtcLive();
       setWebrtcMode("error");
-      setWebrtcError("Impossible d'ouvrir le flux en direct WebRTC.");
+      setWebrtcError(tx("theLiveVideoCouldNotBe"));
     }
   };
 
@@ -668,7 +672,7 @@ export function CameraZoneBlueprintSvg({
         payloads.push({
           event_type: "counter_eye",
           zone_id: String(pickupZone?.zone_id ?? "z_pickup"),
-          zone_name: String(pickupZone?.name ?? "Retrait Comptoir"),
+          zone_name: String(pickupZone?.name ?? tx("counterPickUp")),
           counter_stage: "pickup",
           queue_length: m.queue,
           avg_wait_seconds: m.waitSec,
@@ -684,7 +688,7 @@ export function CameraZoneBlueprintSvg({
         payloads.push({
           event_type: "smart_till_check",
           zone_id: String(tillZone?.zone_id ?? "z_till"),
-          zone_name: String(tillZone?.name ?? "Zone Caisse"),
+          zone_name: String(tillZone?.name ?? tx("tillArea")),
           observed_till_interactions: tillObs,
           window_minutes: 5,
           confidence: m.confidence,
@@ -876,6 +880,7 @@ export function CameraZoneBlueprintSvg({
       window.clearInterval(emitInterval);
     };
   }, [
+    tx,
     liveOn,
     webrtcMode,
     uploadedMediaType,
@@ -917,7 +922,7 @@ export function CameraZoneBlueprintSvg({
   const startStream = React.useCallback(async (deviceId?: string) => {
     setCamError(null);
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCamError("Caméra directe non disponible sur ce navigateur.");
+      setCamError(tx("theCameraIsNotAvailableIn"));
       return;
     }
     if (streamRef.current) {
@@ -965,10 +970,10 @@ export function CameraZoneBlueprintSvg({
       if (activeId) setSelectedDeviceId(activeId);
     } catch {
       setCamError(
-        "Autorisez l'accès caméra dans votre navigateur (et vérifiez qu'aucune autre application n'utilise la webcam)."
+        tx("allowCameraAccessInYourBrowser2")
       );
     }
-  }, []);
+  }, [tx]);
 
   // Poll live RT-DETR counts from 127.0.0.1:8765/stats.json and sync automatically via owner session
   React.useEffect(() => {
@@ -1048,7 +1053,7 @@ export function CameraZoneBlueprintSvg({
           payloads.push({
             event_type: "counter_eye",
             zone_id: "z_pickup",
-            zone_name: "Retrait Comptoir",
+            zone_name: tx("counterPickUp"),
             counter_stage: "pickup",
             queue_length: counterQueue,
             avg_wait_seconds: avgWaitSeconds,
@@ -1062,7 +1067,7 @@ export function CameraZoneBlueprintSvg({
           payloads.push({
             event_type: "smart_till_check",
             zone_id: "z_till",
-            zone_name: "Zone Caisse",
+            zone_name: tx("tillArea"),
             observed_till_interactions: tillDelta,
             window_minutes: 5,
             confidence: conf,
@@ -1089,7 +1094,7 @@ export function CameraZoneBlueprintSvg({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [edgePreviewOn, canSendTelemetry, camera.id, camera.enabled_modules, zones, onTelemetrySent]);
+  }, [edgePreviewOn, canSendTelemetry, camera.id, camera.enabled_modules, zones, onTelemetrySent, tx]);
 
   const handleToggleEdgePreview = () => {
     if (edgePreviewOn) {
@@ -1116,7 +1121,7 @@ export function CameraZoneBlueprintSvg({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-medium text-muted-foreground">
-          {isIpCamera ? "Flux caméra de surveillance" : "Flux en direct (Téléphone / Tablette QR)"}
+          {isIpCamera ? tx("securityCameraVideo") : tx("liveVideoPhoneTabletQr")}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {liveOn || webrtcMode === "connected" ? (
@@ -1130,7 +1135,7 @@ export function CameraZoneBlueprintSvg({
                 className={`h-3.5 w-3.5 text-brass ${hdScanning ? "animate-pulse" : ""}`}
                 aria-hidden="true"
               />
-              <span>{hdScanning ? "Analyse en cours..." : "Analyser maintenant"}</span>
+              <span>{hdScanning ? tx("analysing") : tx("analyseNow")}</span>
             </button>
           ) : null}
           {!isIpCamera && onOpenQr ? (
@@ -1140,7 +1145,7 @@ export function CameraZoneBlueprintSvg({
               className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground hover:border-brass/60 cursor-pointer"
             >
               <QrCode className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
-              <span>QR Code</span>
+              <span>{tx("qrCode")}</span>
             </button>
           ) : null}
           <input
@@ -1165,14 +1170,14 @@ export function CameraZoneBlueprintSvg({
                   <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
                     {webrtcMode === "connecting"
-                      ? "Connexion au téléphone..."
-                      : "Arrêter le direct"}
+                      ? tx("connectingToThePhone")
+                      : tx("stopLiveVideo")}
                   </span>
                 </>
               ) : (
                 <>
                   <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Voir le direct</span>
+                  <span>{tx("watchLive")}</span>
                 </>
               )}
             </button>
@@ -1190,12 +1195,12 @@ export function CameraZoneBlueprintSvg({
                 {edgePreviewOn ? (
                   <>
                     <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Arrêter le direct</span>
+                    <span>{tx("stopLiveVideo")}</span>
                   </>
                 ) : (
                   <>
                     <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Voir le direct</span>
+                    <span>{tx("watchLive")}</span>
                   </>
                 )}
               </button>
@@ -1211,12 +1216,12 @@ export function CameraZoneBlueprintSvg({
                 {liveOn ? (
                   <>
                     <VideoOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Arrêter</span>
+                    <span>{tx("stop")}</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Caméra de ce PC</span>
+                    <span>{tx("thisPcSCamera")}</span>
                   </>
                 )}
               </button>
@@ -1228,7 +1233,7 @@ export function CameraZoneBlueprintSvg({
               onClick={() => setShowZonesOverlay((v) => !v)}
               className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-medium text-muted-foreground hover:border-brass/60 hover:text-foreground cursor-pointer"
             >
-              <span>{showZonesOverlay ? "Masquer zones" : "Zones"}</span>
+              <span>{showZonesOverlay ? tx("hideAreas") : tx("areas")}</span>
             </button>
           ) : null}
         </div>
@@ -1242,17 +1247,15 @@ export function CameraZoneBlueprintSvg({
 
       {liveOn && !canSendTelemetry ? (
         <p className="rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-[11px] text-foreground">
-          Aperçu actif. Cliquez sur <strong>Confirmer CNDP</strong> puis <strong>Activer</strong> ci-dessous pour enregistrer les chiffres dans vos statistiques.
+          {tx("previewOnClick")} <strong>{tx("confirmCndp")}</strong> {tx("then")} <strong>{tx("turnOn")}</strong> {tx("belowToSaveTheNumbersIn")}
         </p>
       ) : null}
 
       {darkCameraWarning ? (
         <p className="rounded-lg border border-brass/50 bg-brass/15 px-3 py-2 text-xs text-foreground">
-          <strong>⚠️ Image noire détectée sur votre webcam :</strong> le cache physique de la caméra
-          de votre PC est peut-être fermé (ou la touche confidentialité caméra <code>F8</code> est
-          activée). Ouvrez-le, choisissez une autre caméra, utilisez{" "}
-          <strong>Tester avec une vidéo / photo</strong>, ou ouvrez cette page directement sur votre{" "}
-          <strong>téléphone</strong> !
+          <strong>{tx("blackPictureFromYourWebcam")}</strong> {tx("yourPcCameraCoverMayBe")} <code>F8</code> {tx("isOnOpenItChooseAnother")}{" "}
+          <strong>{tx("testWithAVideoPhoto")}</strong>{tx("orOpenThisPageDirectlyOn")}{" "}
+          <strong>{tx("phone")}</strong> !
         </p>
       ) : null}
 
@@ -1264,9 +1267,7 @@ export function CameraZoneBlueprintSvg({
 
       {edgePreviewOn && edgePreviewError ? (
         <p className="rounded-lg border border-terracotta/35 bg-terracotta/10 px-3 py-2 text-xs text-terracotta">
-          Flux local S21 / IP indisponible sur <code>127.0.0.1:8765</code>. Vérifiez que le boîtier
-          local <code>caffea-edge-node</code> est démarré sur ce PC et que IP Webcam tourne sur
-          votre téléphone.
+          {tx("localS21IpVideoUnavailableOn")} <code>127.0.0.1:8765</code>{tx("checkThatTheLocalBox")} <code>caffea-edge-node</code> {tx("isRunningOnThisPcAnd")}
         </p>
       ) : null}
 
@@ -1289,9 +1290,9 @@ export function CameraZoneBlueprintSvg({
               <span>
                 {liveOn || webrtcMode === "connected" || edgePreviewOn
                   ? hdEngineMode === "hd_ai"
-                    ? "DIRECT HD · ANALYSE ACTIVE"
-                    : "DIRECT HD"
-                  : "EN VEILLE"}
+                    ? tx("liveHdAnalysisOn")
+                    : tx("liveHd")
+                  : tx("standby")}
               </span>
             </span>
             {videoDims ? (
@@ -1304,7 +1305,7 @@ export function CameraZoneBlueprintSvg({
             {hdScanning ? (
               <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#E5C17B]">
                 <ScanEye className="h-3 w-3 animate-pulse" aria-hidden="true" />
-                <span>Analyse...</span>
+                <span>{tx("analysing2")}</span>
               </span>
             ) : null}
             {liveOn || webrtcMode === "connected" || edgePreviewOn ? (
@@ -1316,12 +1317,12 @@ export function CameraZoneBlueprintSvg({
                 {isFullscreen ? (
                   <>
                     <Minimize2 className="h-3 w-3" aria-hidden="true" />
-                    <span>Quitter plein écran</span>
+                    <span>{tx("exitFullScreen")}</span>
                   </>
                 ) : (
                   <>
                     <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                    <span>Plein écran</span>
+                    <span>{tx("fullScreen")}</span>
                   </>
                 )}
               </button>
@@ -1363,7 +1364,7 @@ export function CameraZoneBlueprintSvg({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`http://127.0.0.1:8765/live.mjpg?t=${edgeStreamNonce}`}
-              alt={`Flux direct S21 / IP de ${camera.name}`}
+              alt={tx("liveS21IpVideoOf", { v0: camera.name })}
               onLoad={() => setEdgePreviewError(false)}
               onError={() => setEdgePreviewError(true)}
               className="absolute inset-0 z-0 h-full w-full object-cover"
@@ -1401,7 +1402,7 @@ export function CameraZoneBlueprintSvg({
             <img
               ref={uploadedImgRef}
               src={uploadedMediaUrl}
-              alt="Aperçu test IA"
+              alt={tx("aiTestPreview")}
               onLoad={(e) => {
                 const im = e.currentTarget;
                 if (im.naturalWidth > 0 && im.naturalHeight > 0) {
@@ -1419,7 +1420,7 @@ export function CameraZoneBlueprintSvg({
             preserveAspectRatio="none"
             className="relative z-10 h-full w-full pointer-events-none"
             role="img"
-            aria-label={`Plan des zones et masques de confidentialité pour ${camera.name}`}
+            aria-label={tx("mapOfAreasAndPrivacyMasks", { v0: camera.name })}
           >
             <defs>
               <pattern
@@ -1486,20 +1487,20 @@ export function CameraZoneBlueprintSvg({
               <div className="space-y-1 max-w-sm">
                 <p className="text-sm font-semibold text-[#F7F1E7]">
                   {webrtcMode === "connecting"
-                    ? "Connexion en cours à votre appareil..."
-                    : "Moniteur en veille"}
+                    ? tx("connectingToYourDevice")
+                    : tx("monitorOnStandby")}
                 </p>
                 <p className="text-xs text-white/60">
                   {isIpCamera
-                    ? "Cliquez sur « Voir le direct » ci-dessus pour afficher votre caméra."
-                    : "Ouvrez le lien QR sur votre téléphone ou tablette, puis cliquez sur « Voir le direct »."}
+                    ? tx("clickWatchLiveAboveToShow")
+                    : tx("openTheQrLinkOnYour")}
                 </p>
               </div>
             </div>
           ) : (
             <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-3 py-1.5">
               <span className="rounded bg-[#0d0b0a]/80 px-2 py-0.5 font-mono text-[9px] text-[#d6a34f]">
-                Zone rue masquée · Zéro vidéo enregistrée
+                {tx("streetAreaHiddenNoVideoRecorded")}
               </span>
             </div>
           )}
@@ -1678,6 +1679,7 @@ export function buildLinuxOneClickInstaller(camera: CameraDeviceData): string {
 }
 
 export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData }) {
+  const tx = useTranslations("ui");
   const [modalOpen, setModalOpen] = React.useState(false);
   const [showTech, setShowTech] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
@@ -1713,7 +1715,7 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
         onClick={() => setModalOpen(true)}
       >
         <Server className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Boîtier 24/7 (Installateur)</span>
+        <span>{tx("n247BoxInstaller")}</span>
       </Button>
 
       {modalOpen ? (
@@ -1721,22 +1723,22 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
           className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/65 p-4 backdrop-blur-sm animate-hero-enter"
           role="dialog"
           aria-modal="true"
-          aria-label={`Assistant d'installation pour ${camera.name}`}
+          aria-label={tx("setupAssistantFor", { v0: camera.name })}
         >
           <div className="w-full max-w-xl rounded-2xl border border-brass/40 bg-card p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div>
                 <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
-                  Installation simplifiée · Zéro fichier JSON à éditer
+                  {tx("easySetupNoJsonFileTo")}
                 </p>
                 <h3 className="font-editorial text-2xl font-semibold text-foreground">
-                  Connecter « {camera.name} » en 1 clic
+                  {tx("connect")} {camera.name} {tx("in1Click")}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                aria-label="Fermer"
+                aria-label={tx("close")}
                 className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -1744,12 +1746,12 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
             </div>
 
             <div className="rounded-xl border border-sage/35 bg-sage/8 p-3.5 text-xs text-foreground space-y-1">
-              <p className="font-semibold text-sage">Comment ça marche pour le propriétaire du café :</p>
+              <p className="font-semibold text-sage">{tx("howItWorksForTheCafe")}</p>
               <p className="text-muted-foreground">
-                1. Téléchargez l&apos;assistant ci-dessous selon votre appareil (PC Windows ou Mini-PC café).
+                {tx("n1DownloadTheAssistantBelowFor")}
               </p>
               <p className="text-muted-foreground">
-                2. Double-cliquez dessus et collez simplement votre clé d&apos;accès unique : il configure les zones, le masque rue Loi 09-08 et la connexion tout seul.
+                {tx("n2DoubleClickItAndPaste")}
               </p>
             </div>
 
@@ -1772,9 +1774,9 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
                   <Download className="h-4 w-4 text-muted-foreground group-hover:text-primary" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-foreground">PC Windows (1 clic)</p>
+                  <p className="text-sm font-semibold text-foreground">{tx("windowsPc1Click")}</p>
                   <p className="text-[11px] text-muted-foreground">
-                    Télécharge <code>.bat</code> prêt à double-cliquer
+                    {tx("downloads")} <code>.bat</code> {tx("readyToDoubleClick")}
                   </p>
                 </div>
               </button>
@@ -1797,9 +1799,9 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
                   <Download className="h-4 w-4 text-muted-foreground group-hover:text-primary" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-foreground">Mini-PC Linux / Mac</p>
+                  <p className="text-sm font-semibold text-foreground">{tx("linuxMacMiniPc")}</p>
                   <p className="text-[11px] text-muted-foreground">
-                    Télécharge <code>.sh</code> pour boîtier 24/7 (N100 / Jetson)
+                    {tx("downloads")} <code>.sh</code> {tx("forA247BoxN100")}
                   </p>
                 </div>
               </button>
@@ -1811,7 +1813,7 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
                 onClick={() => setShowTech((v) => !v)}
                 className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <span>Mode technicien / installateur (export config.json)</span>
+                <span>{tx("technicianInstallerModeExportConfigJson")}</span>
                 <ChevronDown
                   className={`h-4 w-4 transition-transform ${showTech ? "rotate-180" : ""}`}
                 />
@@ -1829,7 +1831,7 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
                     ) : (
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    <span>{copied ? "config.json copié" : "Copier config.json"}</span>
+                    <span>{copied ? tx("configJsonCopied") : tx("copyConfigJson")}</span>
                   </Button>
                   <Button
                     size="sm"
@@ -1845,7 +1847,7 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Télécharger config.json</span>
+                    <span>{tx("downloadConfigJson")}</span>
                   </Button>
                 </div>
               ) : null}
@@ -1853,7 +1855,7 @@ export function EdgeConfigExportButton({ camera }: { camera: CameraDeviceData })
           </div>
           <button
             type="button"
-            aria-label="Fermer"
+            aria-label={tx("close")}
             onClick={() => setModalOpen(false)}
             className="fixed inset-0 -z-10 cursor-pointer"
           />
@@ -1874,6 +1876,7 @@ export function CndpSignagePrintModal({
   cafeName: string;
   cndpReference?: string | null;
 }) {
+  const tx = useTranslations("ui");
   if (!open) return null;
 
   return (
@@ -1881,20 +1884,20 @@ export function CndpSignagePrintModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Affiche légale CNDP Loi 09-08"
+      aria-label={tx("cndpLegalNoticeLaw0908")}
     >
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between gap-3 border-b border-border pb-3 print:hidden">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-sage" aria-hidden="true" />
             <h2 className="font-editorial text-xl font-semibold">
-              Affiche Légale Entrée Café — Loi 09-08 / CNDP (FR / العربية)
+              {tx("legalNoticeForTheCafeEntrance")}
             </h2>
           </div>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="primary" type="button" onClick={() => window.print()}>
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Imprimer</span>
+              <span>{tx("print")}</span>
             </Button>
             <Button size="sm" variant="secondary" type="button" onClick={onClose}>
               <X className="h-4 w-4" aria-hidden="true" />
@@ -1953,6 +1956,7 @@ export function CndpSignagePrintModal({
 }
 
 export function VisionTrafficChart({ events }: { events: VisionEventData[] }) {
+  const tx = useTranslations("ui");
   const chartData = React.useMemo(() => {
     return [...events]
       .reverse()
@@ -1973,7 +1977,7 @@ export function VisionTrafficChart({ events }: { events: VisionEventData[] }) {
   return (
     <div className="mb-4 h-56 w-full rounded-xl border border-border bg-card p-3">
       <p className="mb-2 text-xs font-medium text-muted-foreground">
-        Courbe anonymisée d&apos;affluence & occupation (24 derniers points Edge)
+        {tx("anonymousTrafficOccupancyChartLast24")}
       </p>
       <ResponsiveContainer width="100%" height="85%">
         <AreaChart data={chartData}>
@@ -2045,6 +2049,7 @@ export function CameraQrConnectModal({
   cameraName: string;
   edgeToken: string;
 }) {
+  const tx = useTranslations("ui");
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
 
@@ -2088,22 +2093,22 @@ export function CameraQrConnectModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm animate-hero-enter"
       role="dialog"
       aria-modal="true"
-      aria-label={`QR Code de connexion pour ${cameraName}`}
+      aria-label={tx("connectionQrCodeFor", { v0: cameraName })}
     >
       <div className="w-full max-w-md rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl space-y-5">
         <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
-              Connexion instantanée · Wi-Fi ou 4G
+              {tx("instantConnectionWiFiOr4g")}
             </p>
             <h3 className="font-editorial text-2xl font-semibold text-foreground">
-              Connecter « {cameraName} »
+              {tx("connect")} {cameraName} »
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer"
+            aria-label={tx("close")}
             className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -2116,7 +2121,7 @@ export function CameraQrConnectModal({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qrDataUrl}
-                alt={`QR Code caméra ${cameraName}`}
+                alt={tx("cameraQrCode", { v0: cameraName })}
                 className="h-56 w-56 rounded-lg"
               />
             </div>
@@ -2127,17 +2132,15 @@ export function CameraQrConnectModal({
           )}
 
           <div className="w-full space-y-1.5 rounded-xl border border-sage/35 bg-sage/8 p-3.5 text-xs">
-            <p className="font-semibold text-sage">3 étapes simples (10 secondes) :</p>
+            <p className="font-semibold text-sage">{tx("n3SimpleSteps10Seconds")}</p>
             <p className="text-foreground">
-              1. Scannez ce QR Code avec votre <strong>téléphone ou tablette</strong> (aucune app à
-              installer).
+              {tx("n1ScanThisQrCodeWith")} <strong>{tx("phoneOrTablet")}</strong> {tx("noAppToInstall")}
             </p>
             <p className="text-foreground">
-              2. Appuyez sur <strong>Démarrer la caméra IA</strong> et posez le téléphone face au
-              café.
+              {tx("n2Tap")} <strong>{tx("startTheAiCamera")}</strong> {tx("andPlaceThePhoneFacingThe")}
             </p>
             <p className="text-foreground">
-              3. Revenez ici et cliquez sur <strong>Voir le téléphone en direct</strong> !
+              {tx("n3ComeBackHereAndClick")} <strong>{tx("seeThePhoneLive")}</strong> !
             </p>
           </div>
         </div>
@@ -2149,16 +2152,16 @@ export function CameraQrConnectModal({
             ) : (
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span>{copied ? "Lien copié !" : "Copier le lien caméra"}</span>
+            <span>{copied ? tx("linkCopied") : tx("copyTheCameraLink")}</span>
           </Button>
           <Button size="sm" variant="primary" type="button" onClick={onClose}>
-            Terminé
+            {tx("done")}
           </Button>
         </div>
       </div>
       <button
         type="button"
-        aria-label="Fermer"
+        aria-label={tx("close")}
         onClick={onClose}
         className="fixed inset-0 -z-10 cursor-pointer"
       />
@@ -2201,6 +2204,8 @@ export function TableQrPrintModal({
   zone: string;
   menuPath: string;
 }) {
+  const locale = useLocale() as AppLocale;
+  const tx = useTranslations("ui");
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
   const fullMenuUrl = React.useMemo(() => {
     if (typeof window === "undefined" || !menuPath) return "";
@@ -2242,7 +2247,7 @@ export function TableQrPrintModal({
       ? `<img src="${safeLogo}" alt="${safeCafe}" class="logo" />`
       : "";
     win.document.write(`<!doctype html>
-<html lang="fr">
+<html lang="${locale}" dir="${isRTL(locale) ? "rtl" : "ltr"}">
 <head>
   <meta charset="utf-8" />
   <title>Chevalet QR — Table ${safeTable}</title>
@@ -2264,11 +2269,11 @@ export function TableQrPrintModal({
   <div class="card">
     ${logoTag}
     <div class="eyebrow">${safeCafe}</div>
-    <h1>Table ${safeTable}</h1>
+    <h1>${escapePrintHtml(tx("table"))} ${safeTable}</h1>
     <p class="zone">${safeZone}</p>
     <div class="qr-wrap"><img src="${qrDataUrl}" alt="QR Table ${safeTable}" /></div>
-    <p class="cta">Scannez pour consulter la carte &amp; commander</p>
-    <p class="sub">Votre commande est envoyée directement à votre serveur.</p>
+    <p class="cta">${escapePrintHtml(tx("scanToSeeTheMenuOrder2"))}</p>
+    <p class="sub">${escapePrintHtml(tx("yourOrderGoesStraightToYour"))}</p>
   </div>
   <script>window.onload = function () { window.print(); };</script>
 </body>
@@ -2281,7 +2286,7 @@ export function TableQrPrintModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm animate-hero-enter"
       role="dialog"
       aria-modal="true"
-      aria-label={`QR Code Table ${tableNumber}`}
+      aria-label={tx("tableQrCode", { v0: tableNumber })}
     >
       <div className="w-full max-w-md space-y-5 rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
@@ -2296,17 +2301,17 @@ export function TableQrPrintModal({
             ) : null}
             <div>
               <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
-                Chevalet de table · Commande directe
+                {tx("tableStandDirectOrder")}
               </p>
               <h3 className="font-editorial text-2xl font-semibold text-foreground">
-                Table {tableNumber} · {zone}
+                {tx("table")} {tableNumber} · {zone}
               </h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer"
+            aria-label={tx("close")}
             className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -2319,7 +2324,7 @@ export function TableQrPrintModal({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qrDataUrl}
-                alt={`QR Code commande Table ${tableNumber}`}
+                alt={tx("orderQrCodeTable", { v0: tableNumber })}
                 className="h-56 w-56 rounded-lg"
               />
             </div>
@@ -2329,25 +2334,23 @@ export function TableQrPrintModal({
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Placez ce chevalet sur la <strong>Table {tableNumber}</strong> : le client scanne,
-            accède au menu avec le numéro de table pré-rempli et la commande arrive instantanément
-            au serveur de la zone <strong>{zone}</strong>.
+            {tx("putThisStandOn")} <strong>{tx("table")} {tableNumber}</strong> {tx("theCustomerScansItOpensThe")} <strong>{zone}</strong>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <Button size="sm" variant="secondary" type="button" onClick={onClose}>
-            Fermer
+            {tx("close")}
           </Button>
           <Button size="sm" variant="gold" type="button" onClick={handlePrint}>
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Imprimer le chevalet QR</span>
+            <span>{tx("printTheQrStand")}</span>
           </Button>
         </div>
       </div>
       <button
         type="button"
-        aria-label="Fermer"
+        aria-label={tx("close")}
         onClick={onClose}
         className="fixed inset-0 -z-10 cursor-pointer"
       />
@@ -2375,6 +2378,8 @@ export function BatchQrPrintSheetModal({
   cafeLogoUrl?: string | null;
   items: BatchQrSheetItem[];
 }) {
+  const locale = useLocale() as AppLocale;
+  const tx = useTranslations("ui");
   const [qrMap, setQrMap] = React.useState<Record<string, string>>({});
   const safeLogo = sanitizeSafeLogoUrl(cafeLogoUrl);
 
@@ -2423,13 +2428,13 @@ export function BatchQrPrintSheetModal({
           <h2>${escapePrintHtml(item.label)}</h2>
           <p class="sub">${escapePrintHtml(item.subtitle)}</p>
           ${qr ? `<div class="qr"><img src="${qr}" alt="QR ${escapePrintHtml(item.label)}" /></div>` : ""}
-          <p class="cta">Scannez pour voir la carte &amp; commander</p>
+          <p class="cta">${escapePrintHtml(tx("scanToSeeTheMenuOrder"))}</p>
         </div>`;
       })
       .join("");
 
     win.document.write(`<!doctype html>
-<html lang="fr">
+<html lang="${locale}" dir="${isRTL(locale) ? "rtl" : "ltr"}">
 <head>
   <meta charset="utf-8" />
   <title>Planche QR A4 — ${safeCafe}</title>
@@ -2460,27 +2465,27 @@ export function BatchQrPrintSheetModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Planche A4 QR Codes"
+      aria-label={tx("a4QrCodeSheet")}
     >
       <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl border border-brass/45 bg-card p-6 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-primary">
-              Impression en lot · Planche A4 prête à découper
+              {tx("printTogetherA4SheetReadyTo")}
             </p>
             <h3 className="font-editorial text-2xl font-semibold text-foreground">
-              {items.length} chevalet{items.length > 1 ? "s" : ""} QR signé{items.length > 1 ? "s" : ""} — {cafeName}
+              {items.length} {tx("stand")}{items.length > 1 ? "s" : ""} {tx("signedQr")}{items.length > 1 ? "s" : ""} — {cafeName}
             </h3>
           </div>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="gold" type="button" onClick={handlePrintSheet}>
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Imprimer toute la planche (A4)</span>
+              <span>{tx("printTheWholeSheetA4")}</span>
             </Button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fermer"
+              aria-label={tx("close")}
               className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -2527,7 +2532,7 @@ export function BatchQrPrintSheetModal({
       </div>
       <button
         type="button"
-        aria-label="Fermer"
+        aria-label={tx("close")}
         onClick={onClose}
         className="fixed inset-0 -z-10 cursor-pointer"
       />

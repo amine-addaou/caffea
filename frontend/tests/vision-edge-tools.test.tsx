@@ -1,3 +1,4 @@
+import { NextIntlClientProvider } from "next-intl";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
   DEFAULT_STREET_PRIVACY_MASK,
 } from "@/components/vision/vision-edge-tools";
 import type { CameraDeviceData } from "@/lib/api";
+import messages from "../messages/fr.json";
 
 const SAMPLE_CAMERA: CameraDeviceData = {
   id: "11111111-2222-3333-4444-555555555555",
@@ -60,12 +62,14 @@ describe("Vision Edge Tools & CNDP Print Modal", () => {
 
   it("renders bilingual French and Arabic Morocco Law 09-08 CNDP notice", () => {
     render(
-      <CndpSignagePrintModal
-        open={true}
-        onClose={() => undefined}
-        cafeName="Café Atlas Casablanca"
-        cndpReference="CNDP-MA-2026-001"
-      />
+      <NextIntlClientProvider locale="fr" messages={messages}>
+        <CndpSignagePrintModal
+          open={true}
+          onClose={() => undefined}
+          cafeName="Café Atlas Casablanca"
+          cndpReference="CNDP-MA-2026-001"
+        />
+      </NextIntlClientProvider>
     );
     expect(screen.getByText(/Loi marocaine n° 09-08/i)).toBeInTheDocument();
     expect(screen.getByText(/بدون أي تقنية للتعرف على الوجوه/)).toBeInTheDocument();

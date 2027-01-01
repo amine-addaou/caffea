@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
   Clock,
@@ -51,7 +52,7 @@ const DEFAULT_STATUS_STYLE = {
   bg: "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-900 dark:text-emerald-200",
   border: "border-emerald-500/55",
   dot: "bg-emerald-500",
-  label: "Libre",
+  label: "free",
 };
 
 const STATUS_STYLE: Record<
@@ -63,25 +64,25 @@ const STATUS_STYLE: Record<
     bg: "bg-amber-500/20 hover:bg-amber-500/30 text-amber-950 dark:text-amber-100",
     border: "border-amber-500/65",
     dot: "bg-amber-500",
-    label: "Occupée",
+    label: "occupied",
   },
   reserved: {
     bg: "bg-sky-500/18 hover:bg-sky-500/28 text-sky-950 dark:text-sky-100",
     border: "border-sky-500/60",
     dot: "bg-sky-500",
-    label: "Réservée",
+    label: "reserved",
   },
   needs_cleaning: {
     bg: "bg-orange-500/20 hover:bg-orange-500/30 text-orange-950 dark:text-orange-100",
     border: "border-orange-500/65",
     dot: "bg-orange-500",
-    label: "À débarrasser",
+    label: "toClear",
   },
   out_of_service: {
     bg: "bg-muted/70 text-muted-foreground",
     border: "border-border",
     dot: "bg-muted-foreground",
-    label: "Hors service",
+    label: "outOfService",
   },
 };
 
@@ -95,6 +96,7 @@ export function CafeFloorplanMap({
   onOpenQr,
   onAlertDelay,
 }: CafeFloorplanMapProps) {
+  const tx = useTranslations("ui");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [zoneFilter, setZoneFilter] = React.useState<string>("__all__");
   const [dragging, setDragging] = React.useState<{
@@ -188,24 +190,24 @@ export function CafeFloorplanMap({
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Libres : {counts.available}
+            {tx("free2")} {counts.available}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-800 dark:text-amber-300">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
-            Occupées : {counts.occupied}
+            {tx("occupied2")} {counts.occupied}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 font-medium text-sky-800 dark:text-sky-300">
             <span className="h-2 w-2 rounded-full bg-sky-500" />
-            Réservées : {counts.reserved}
+            {tx("reserved2")} {counts.reserved}
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-500/35 bg-orange-500/10 px-2.5 py-1 font-medium text-orange-800 dark:text-orange-300">
             <span className="h-2 w-2 rounded-full bg-orange-500" />
-            À débarrasser : {counts.cleanup}
+            {tx("toClear2")} {counts.cleanup}
           </span>
           {counts.delayed > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-red-500/50 bg-red-500/15 px-2.5 py-1 font-semibold text-red-700 dark:text-red-300 animate-pulse">
               <AlertTriangle className="h-3 w-3" />
-              Retard : {counts.delayed}
+              {tx("late")} {counts.delayed}
             </span>
           )}
         </div>
@@ -268,19 +270,19 @@ export function CafeFloorplanMap({
         <div className="z-10 mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brass/50 bg-card/90 px-4 py-2.5 shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-foreground">
             <Coffee className="h-4 w-4 text-brass" aria-hidden="true" />
-            <span>Comptoir · Bar &amp; Caisse POS</span>
+            <span>{tx("counterPos")}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             {counterOrdersCount > 0 ? (
               <span className="rounded-full bg-brass/20 px-2.5 py-0.5 font-semibold text-foreground">
-                {counterOrdersCount} commande{counterOrdersCount > 1 ? "s" : ""} en cours
+                {counterOrdersCount} {tx("ordersInProgress")}
               </span>
             ) : (
-              <span className="text-muted-foreground">Aucune commande en attente</span>
+              <span className="text-muted-foreground">{tx("espressoBarOrderPickUp")}</span>
             )}
             {drinksOnCounterCount > 0 ? (
               <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                {drinksOnCounterCount} prête(s) au comptoir
+                {drinksOnCounterCount} {tx("drinksReady")}
               </span>
             ) : null}
             {placedTables.length > 0 && onMoveTable ? (
@@ -300,12 +302,10 @@ export function CafeFloorplanMap({
                 <Users className="h-5 w-5" aria-hidden="true" />
               </div>
               <p className="text-sm font-semibold text-foreground">
-                Votre plan de salle est prêt à être configuré
+                {tx("noTablePlacedOnThe2d")}
               </p>
               <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                Ajoutez vos tables ci-dessous (avec leur numéro, zone et emplacement) ou générez le
-                plan automatiquement depuis une photo de votre salle. Vous pourrez ensuite déplacer
-                chaque table au doigt ou à la souris.
+                {tx("useGenerateTheCafePlanWith")}
               </p>
             </div>
           ) : (
@@ -375,7 +375,7 @@ export function CafeFloorplanMap({
 
           {/* Clean Bottom Entrance Marker */}
           <div className="pointer-events-none absolute bottom-3 left-4 inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-3 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground backdrop-blur">
-            Entrée du café
+            {tx("cafeEntrance")}
           </div>
         </div>
       </div>
@@ -386,19 +386,19 @@ export function CafeFloorplanMap({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-foreground">
-                Table {selected.tableNumber}
+                {tx("table")} {selected.tableNumber}
               </span>
               <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                {selected.zone} · {selected.capacity} places
+                {selected.zone} · {selected.capacity} {tx("seats")}
               </span>
               <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold">
-                {(STATUS_STYLE[selected.status] ?? DEFAULT_STATUS_STYLE).label}
+                {tx((STATUS_STYLE[selected.status] ?? DEFAULT_STATUS_STYLE).label)}
               </span>
               {selected.activeOrderNumber ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                   <Clock className="h-3 w-3" />
                   {selected.activeOrderNumber}
-                  {selected.waitMinutes != null ? ` · ${selected.waitMinutes} min` : ""}
+                  {selected.waitMinutes != null ? ` ${tx("min3", { v0: selected.waitMinutes })}` : ""}
                 </span>
               ) : null}
             </div>
@@ -406,14 +406,14 @@ export function CafeFloorplanMap({
               {selected.assignedServerName ? (
                 <span className="inline-flex items-center gap-1">
                   <UserCheck className="h-3 w-3 text-brass" />
-                  Serveur de zone :{" "}
+                  {tx("waiter2")}{" "}
                   <strong className="text-foreground">{selected.assignedServerName}</strong>
                 </span>
               ) : null}
               {selected.notes ? <span>Repère : {selected.notes}</span> : null}
               {selected.nextReservationName ? (
                 <span>
-                  Réservation :{" "}
+                  {tx("booking")}{" "}
                   <strong className="text-foreground">{selected.nextReservationName}</strong>
                   {selected.nextReservationAt
                     ? ` (${new Date(selected.nextReservationAt).toLocaleTimeString([], {
@@ -438,7 +438,7 @@ export function CafeFloorplanMap({
                       variant={selected.status === stKey ? "primary" : "secondary"}
                       onClick={() => onStatusChange(selected.id, stKey)}
                     >
-                      {(STATUS_STYLE[stKey] ?? DEFAULT_STATUS_STYLE).label}
+                      {tx((STATUS_STYLE[stKey] ?? DEFAULT_STATUS_STYLE).label)}
                     </Button>
                   )
                 )}
@@ -452,7 +452,7 @@ export function CafeFloorplanMap({
                 onClick={() => onOpenQr(selected)}
               >
                 <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>QR Table</span>
+                <span>{tx("tableQr")}</span>
               </Button>
             ) : null}
             {onAlertDelay && selected.deliveryDelayed ? (
@@ -462,7 +462,8 @@ export function CafeFloorplanMap({
                 variant="destructive"
                 onClick={() => onAlertDelay(selected)}
               >
-                Alerter serveur
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{tx("alertLate")}</span>
               </Button>
             ) : null}
           </div>

@@ -25,7 +25,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   changeSubscriptionPlan,
   fetchAuthMe,
   fetchBillingEvents,
@@ -39,6 +38,7 @@ import {
   type PlanCode,
   type SubscriptionSummaryData,
 } from "@/lib/api";
+import { serverText, apiErrorText } from "@/lib/ui-text";
 
 type BillingTab = "overview" | "plans" | "events";
 
@@ -48,6 +48,7 @@ function usagePercent(used: number, max: number): number {
 }
 
 export function BillingWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("billing");
   const locale = useLocale();
   const formatPrice = (amount: string) =>
@@ -107,7 +108,7 @@ export function BillingWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError ? err.detail : "Unable to load subscription & billing data."
+          apiErrorText(err, tx, tx("unableToLoadSubscriptionBillingData"))
         );
       } finally {
         if (active) setLoading(false);
@@ -119,7 +120,7 @@ export function BillingWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   const canManageBilling = Boolean(authMe?.permissions.includes("billing.manage"));
 
@@ -135,10 +136,10 @@ export function BillingWorkspace() {
         idempotency_key: `ui-plan-${planCode}-${crypto.randomUUID()}`,
       });
       setSummary(updated);
-      setNotice(`Subscription updated cleanly to '${planCode}' with live backend entitlements.`);
+      setNotice(tx("subscriptionUpdatedCleanlyToWithLive", { v0: planCode }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to update subscription plan.");
+      setError(apiErrorText(err, tx, tx("unableToUpdateSubscriptionPlan")));
     }
   };
 
@@ -156,7 +157,7 @@ export function BillingWorkspace() {
       setNotice(`${res.detail} (Status: ${res.status})`);
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to initiate billing checkout.");
+      setError(apiErrorText(err, tx, tx("unableToInitiateBillingCheckout")));
     }
   };
 
@@ -170,7 +171,7 @@ export function BillingWorkspace() {
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Dashboard</span>
+              <span>{tx("dashboard")}</span>
             </Link>
             <div>
               <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-primary">
@@ -204,23 +205,23 @@ export function BillingWorkspace() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
               <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-              <span>Protection de vos données &amp; Abonnement</span>
+              <span>{tx("yourDataProtectionSubscription")}</span>
             </CardTitle>
             <CardDescription>
-              Vos données commerciales restent protégées à tout moment.
+              {tx("yourBusinessDataStaysProtectedAt")}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-xs text-muted-foreground md:grid-cols-2">
             <div className="rounded-xl border border-border bg-card p-3.5">
-              <p className="font-semibold text-foreground">Aucune suppression automatique</p>
+              <p className="font-semibold text-foreground">{tx("noAutomaticDeletion")}</p>
               <p className="mt-1">
-                CAFFÉA ne supprime jamais vos commandes, clients ou rapports si un abonnement arrive à échéance.
+                {tx("caffeaNeverDeletesYourOrdersCustomers")}
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-3.5">
-              <p className="font-semibold text-foreground">Tarification claire et évolutive</p>
+              <p className="font-semibold text-foreground">{tx("clearPricingThatGrowsWithYou")}</p>
               <p className="mt-1">
-                Activez uniquement les options dont votre établissement a besoin, sans frais cachés.
+                {tx("turnOnOnlyTheOptionsYour")}
               </p>
             </div>
           </CardContent>
@@ -274,7 +275,7 @@ export function BillingWorkspace() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Card>
                   <CardHeader className="pb-1">
-                    <CardDescription className="text-xs uppercase">Active Plan</CardDescription>
+                    <CardDescription className="text-xs uppercase">{tx("activePlan")}</CardDescription>
                   </CardHeader>
                   <CardContent className="flex items-baseline justify-between">
                     <span className="font-editorial text-2xl font-semibold uppercase">
@@ -296,7 +297,7 @@ export function BillingWorkspace() {
 
                 <Card>
                   <CardHeader className="pb-1">
-                    <CardDescription className="text-xs uppercase">Branches Quota</CardDescription>
+                    <CardDescription className="text-xs uppercase">{tx("branchesQuota")}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2">
                     <div className="flex items-baseline justify-between font-mono text-xl font-semibold">
@@ -316,7 +317,7 @@ export function BillingWorkspace() {
 
                 <Card>
                   <CardHeader className="pb-1">
-                    <CardDescription className="text-xs uppercase">Employees Quota</CardDescription>
+                    <CardDescription className="text-xs uppercase">{tx("employeesQuota")}</CardDescription>
                   </CardHeader>
                   <CardContent className="flex items-baseline justify-between font-mono text-xl font-semibold">
                     <span>
@@ -335,7 +336,7 @@ export function BillingWorkspace() {
                 <Card>
                   <CardHeader className="pb-1">
                     <CardDescription className="text-xs uppercase">
-                      AI Requests (Month)
+                      {tx("aiRequestsMonth")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex items-baseline justify-between font-mono text-xl font-semibold">
@@ -345,7 +346,7 @@ export function BillingWorkspace() {
                     </span>
                     <Badge variant="outline">
                       {summary.usage.registered_cameras}/{summary.entitlements.max_camera_channels}{" "}
-                      cams
+                      {tx("cams")}
                     </Badge>
                   </CardContent>
                 </Card>
@@ -353,10 +354,9 @@ export function BillingWorkspace() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>Payment Providers & Tokenized Settlement Readiness</CardTitle>
+                  <CardTitle>{tx("paymentProvidersTokenizedSettlementReadiness")}</CardTitle>
                   <CardDescription>
-                    Raw card credentials are never stored. External gateways activate only once
-                    approved merchant keys are configured.
+                    {tx("rawCardCredentialsAreNeverStored")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-3 md:grid-cols-2">
@@ -366,15 +366,15 @@ export function BillingWorkspace() {
                       className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-background p-4"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold">{prov.display_name}</p>
+                        <p className="text-sm font-semibold">{serverText(tx, prov.display_name)}</p>
                         <Badge variant={prov.configured ? "sage" : "brass"}>
-                          {prov.configured ? "Configured" : "Awaiting Credentials"}
+                          {prov.configured ? tx("configured") : tx("awaitingCredentials")}
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {prov.region} · Currencies: {prov.currencies.join(", ")}
+                        {serverText(tx, prov.region)} {tx("currencies")} {prov.currencies.join(", ")}
                       </p>
-                      <p className="text-xs text-muted-foreground">{prov.notes}</p>
+                      <p className="text-xs text-muted-foreground">{serverText(tx, prov.notes)}</p>
                     </div>
                   ))}
                 </CardContent>
@@ -384,11 +384,10 @@ export function BillingWorkspace() {
             <Card>
               <CardContent className="flex items-center justify-between py-6">
                 <p className="text-sm text-muted-foreground">
-                  Sign in to inspect your café&apos;s live backend-enforced quotas and subscription
-                  state.
+                  {tx("signInToInspectYourCafe")}
                 </p>
                 <Link href="/login" className={buttonVariants({ variant: "primary", size: "sm" })}>
-                  Sign In
+                  {tx("signIn")}
                 </Link>
               </CardContent>
             </Card>
@@ -400,17 +399,17 @@ export function BillingWorkspace() {
             <Card>
               <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
                 <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <label className="font-semibold text-foreground">Cycle:</label>
+                  <label className="font-semibold text-foreground">{tx("cycle")}</label>
                   <select
                     value={billingCycle}
                     onChange={(e) => setBillingCycle(e.target.value as "monthly" | "annual")}
                     className="h-9 rounded-xl border border-border bg-background px-3 text-xs"
                   >
-                    <option value="monthly">Monthly</option>
-                    <option value="annual">Annual</option>
+                    <option value="monthly">{tx("monthly")}</option>
+                    <option value="annual">{tx("annual")}</option>
                   </select>
 
-                  <label className="font-semibold text-foreground">Provider:</label>
+                  <label className="font-semibold text-foreground">{tx("provider")}</label>
                   <select
                     value={selectedProvider}
                     onChange={(e) => setSelectedProvider(e.target.value as PaymentProviderCode)}
@@ -418,7 +417,7 @@ export function BillingWorkspace() {
                   >
                     {catalog.providers.map((p) => (
                       <option key={p.provider} value={p.provider}>
-                        {p.display_name}
+                        {serverText(tx, p.display_name)}
                       </option>
                     ))}
                   </select>
@@ -429,7 +428,7 @@ export function BillingWorkspace() {
                       checked={addonSmartVision}
                       onChange={(e) => setAddonSmartVision(e.target.checked)}
                     />
-                    <span>Include Optional Smart Vision Add-on</span>
+                    <span>{tx("includeOptionalSmartVisionAddOn")}</span>
                   </label>
                 </div>
               </CardContent>
@@ -448,7 +447,7 @@ export function BillingWorkspace() {
                     <CardHeader>
                       <div className="flex items-center justify-between gap-2">
                         <CardTitle className="text-lg">{plan.name}</CardTitle>
-                        {isCurrent ? <Badge variant="sage">Current</Badge> : null}
+                        {isCurrent ? <Badge variant="sage">{tx("current")}</Badge> : null}
                       </div>
                       <p className="flex flex-wrap items-baseline gap-x-2">
                         <span className="font-editorial text-2xl font-semibold">
@@ -468,23 +467,23 @@ export function BillingWorkspace() {
                       <ul className="space-y-1.5 text-xs text-muted-foreground">
                         <li className="flex items-center gap-2">
                           <CheckCircle2 className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-                          <span>Up to {plan.entitlements.max_branches} branch(es)</span>
+                          <span>{tx("upTo")} {plan.entitlements.max_branches} {tx("branchEs")}</span>
                         </li>
                         <li className="flex items-center gap-2">
                           <CheckCircle2 className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-                          <span>Up to {plan.entitlements.max_employees} employees</span>
+                          <span>{tx("upTo")} {plan.entitlements.max_employees} {tx("employees")}</span>
                         </li>
                         <li className="flex items-center gap-2">
                           <CheckCircle2 className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-                          <span>{plan.entitlements.monthly_ai_requests} AI requests / mo</span>
+                          <span>{plan.entitlements.monthly_ai_requests} {tx("aiRequestsMo")}</span>
                         </li>
                         <li className="flex items-center gap-2">
                           <CheckCircle2 className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
                           <span>
-                            Optional Vision:{" "}
+                            {tx("optionalVision")}{" "}
                             {plan.entitlements.smart_vision_enabled
-                              ? `Up to ${plan.entitlements.max_camera_channels} cameras`
-                              : "Add-on / Zero-camera core"}
+                              ? tx("upToCameras", { v0: plan.entitlements.max_camera_channels })
+                              : tx("addOnZeroCameraCore")}
                           </span>
                         </li>
                       </ul>
@@ -518,19 +517,18 @@ export function BillingWorkspace() {
         {!loading && tab === "events" ? (
           <Card>
             <CardHeader>
-              <CardTitle>Protected Billing & Payment History</CardTitle>
+              <CardTitle>{tx("protectedBillingPaymentHistory")}</CardTitle>
               <CardDescription>
-                Every plan change and payment confirmation is permanently archived with duplicate protection.
+                {tx("everyPlanChangeAndPaymentConfirmation")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {!canManageBilling ? (
                 <p className="text-sm text-muted-foreground">
-                  `billing.manage` permission (Owner) is required to inspect organization billing
-                  events.
+                  {tx("billingManagePermissionOwnerIsRequired")}
                 </p>
               ) : events.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No billing events recorded yet.</p>
+                <p className="text-sm text-muted-foreground">{tx("noBillingEventsRecordedYet")}</p>
               ) : (
                 events.map((ev) => (
                   <div
@@ -546,7 +544,7 @@ export function BillingWorkspace() {
                         <span className="font-mono text-muted-foreground">{ev.provider}</span>
                       </div>
                       <p className="font-mono text-[11px] text-muted-foreground">
-                        Key: {ev.idempotency_key}
+                        {tx("key2")} {ev.idempotency_key}
                       </p>
                     </div>
                     <div className="text-end font-mono">

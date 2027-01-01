@@ -5,12 +5,12 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  ApiClientError,
   extractSupplierInvoice,
   receivePurchaseOrderGoods,
   type PurchaseOrderData,
   type SupplierInvoiceExtractionData,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 
 const MAX_INVOICE_BYTES = 5 * 1024 * 1024;
 
@@ -22,6 +22,7 @@ export function InvoiceReceiptDraft({
   onReceived: (order: PurchaseOrderData) => void;
 }) {
   const t = useTranslations("inventory.invoiceOcr");
+  const tx = useTranslations("ui");
   const [file, setFile] = React.useState<File | null>(null);
   const [extraction, setExtraction] = React.useState<SupplierInvoiceExtractionData | null>(null);
   const [quantities, setQuantities] = React.useState<Record<string, string>>({});
@@ -79,7 +80,7 @@ export function InvoiceReceiptDraft({
       setReviewedBalances(balances);
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err instanceof ApiClientError ? err.detail : t("extractFailed"));
+        setError(apiErrorText(err, tx, t("extractFailed")));
       }
     } finally {
       pending.current = null;
@@ -103,7 +104,7 @@ export function InvoiceReceiptDraft({
       onReceived(receipt);
     } catch (err) {
       setReviewed(false);
-      setError(err instanceof ApiClientError ? err.detail : t("confirmFailed"));
+      setError(apiErrorText(err, tx, t("confirmFailed")));
     } finally {
       setBusy(null);
     }

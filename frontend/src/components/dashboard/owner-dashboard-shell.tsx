@@ -46,7 +46,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspaceBackdrop, WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   createBranch,
   fetchAnalyticsOverview,
   fetchAuditLogs,
@@ -64,6 +63,7 @@ import {
   type FinancialSummaryData,
   type OrganizationData,
 } from "@/lib/api";
+import { apiErrorText, type UiTranslator } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 const RevenueChart = dynamic(
@@ -74,38 +74,40 @@ const RevenueChart = dynamic(
   }
 );
 
-function formatAuditAction(action: string): string {
+function formatAuditAction(tx: UiTranslator, action: string): string {
   const map: Record<string, string> = {
-    "auth.login": "Connexion réussie",
-    "auth.logout": "Déconnexion",
-    "auth.register": "Compte créé",
-    "auth.mfa_enabled": "Double protection activée",
-    "vision.camera_created": "Caméra ajoutée",
-    "vision.camera_updated": "Caméra mise à jour",
-    "vision.camera_activated": "Suivi caméra activé",
-    "vision.cndp_acknowledged": "Conformité CNDP validée",
-    "vision.token_rotated": "Clé caméra renouvelée",
-    "branch.created": "Établissement ajouté",
-    "organization.created": "Café configuré",
-    "employee.invited": "Collaborateur invité",
-    "employee.removed": "Accès employé révoqué",
-    "product.created": "Produit ajouté à la carte",
-    "order.created": "Nouvelle commande",
+    "auth.login": "signedIn",
+    "auth.logout": "signedOut",
+    "auth.register": "accountCreated",
+    "auth.mfa_enabled": "twoStepProtectionOn",
+    "vision.camera_created": "cameraAdded",
+    "vision.camera_updated": "cameraUpdated",
+    "vision.camera_activated": "cameraTrackingOn",
+    "vision.cndp_acknowledged": "cndpComplianceConfirmed",
+    "vision.token_rotated": "cameraKeyRenewed",
+    "branch.created": "branchAdded",
+    "organization.created": "cafeSetUp",
+    "employee.invited": "teamMemberInvited",
+    "employee.removed": "staffAccessRemoved",
+    "product.created": "productAddedToTheMenu",
+    "order.created": "newOrder2",
   };
-  return map[action] ?? action.replaceAll(".", " · ").replaceAll("_", " ");
+  const key = map[action];
+  return key ? tx(key) : action.replaceAll(".", " · ").replaceAll("_", " ");
 }
 
-function formatAuditResource(resource: string): string {
+function formatAuditResource(tx: UiTranslator, resource: string): string {
   const map: Record<string, string> = {
-    camera_device: "Caméra",
-    user: "Compte",
-    organization: "Café",
-    branch: "Établissement",
-    employee_profile: "Équipe",
-    product: "Carte",
-    order: "Commande",
+    camera_device: "camera",
+    user: "account",
+    organization: "cafe",
+    branch: "branch2",
+    employee_profile: "team",
+    product: "menu2",
+    order: "order",
   };
-  return map[resource] ?? resource.replaceAll("_", " ");
+  const key = map[resource];
+  return key ? tx(key) : resource.replaceAll("_", " ");
 }
 
 function getInitials(name: string): string {
@@ -150,6 +152,7 @@ interface DashboardNavGroup {
 }
 
 export function OwnerDashboardShell() {
+  const tx = useTranslations("ui");
   const t = useTranslations("dashboard");
   const tAuth = useTranslations("auth");
   const tBrand = useTranslations("brand");
@@ -286,7 +289,7 @@ export function OwnerDashboardShell() {
       await switchOrganization(orgId);
       triggerRefresh();
     } catch (err) {
-      setActionError(err instanceof ApiClientError ? err.detail : "Organization switch failed.");
+      setActionError(apiErrorText(err, tx, tx("organizationSwitchFailed")));
     }
   };
 
@@ -305,10 +308,10 @@ export function OwnerDashboardShell() {
       setNewBranchCode("");
       setNewBranchCity("");
       setShowAddBranch(false);
-      setActionMessage("Établissement ajouté avec succès.");
+      setActionMessage(tx("branchAdded2"));
       triggerRefresh();
     } catch (err) {
-      setActionError(err instanceof ApiClientError ? err.detail : "Unable to create branch.");
+      setActionError(apiErrorText(err, tx, tx("unableToCreateBranch")));
     }
   };
 
@@ -457,7 +460,7 @@ export function OwnerDashboardShell() {
   const initials = getInitials(authMe.user.full_name);
 
   const renderSidebarNav = () => (
-    <nav aria-label="Navigation principale" className="space-y-5">
+    <nav aria-label={tx("mainNavigation")} className="space-y-5">
       {navGroups.map((group) => (
         <div key={group.groupKey} className="space-y-1">
           <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary/70 dark:text-brass-soft/75">
@@ -639,7 +642,7 @@ export function OwnerDashboardShell() {
                   <button
                     type="button"
                     onClick={() => setMobileNavOpen(false)}
-                    aria-label="Fermer"
+                    aria-label={tx("close")}
                     className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted dark:text-cream/80 dark:hover:bg-white/10 cursor-pointer"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -658,7 +661,7 @@ export function OwnerDashboardShell() {
             </div>
             <button
               type="button"
-              aria-label="Close overlay"
+              aria-label={tx("closeOverlay")}
               onClick={() => setMobileNavOpen(false)}
               className="flex-1 cursor-pointer"
             />
@@ -717,7 +720,7 @@ export function OwnerDashboardShell() {
           </div>
           <button
             type="button"
-            aria-label="Close search"
+            aria-label={tx("closeSearch")}
             onClick={() => setCommandOpen(false)}
             className="fixed inset-0 -z-10 cursor-pointer"
           />
@@ -732,7 +735,7 @@ export function OwnerDashboardShell() {
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              aria-label="Menu"
+              aria-label={tx("menu")}
               className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-background cursor-pointer"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
@@ -754,7 +757,7 @@ export function OwnerDashboardShell() {
           <div className="flex flex-wrap items-center gap-2">
             {authMe.memberships.length > 1 ? (
               <select
-                aria-label="Active organization"
+                aria-label={tx("activeOrganization")}
                 value={authMe.active_organization_id ?? ""}
                 onChange={(e) => void handleSwitchOrg(e.target.value)}
                 className="h-9 rounded-full border border-brass/40 bg-brass/10 px-3.5 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brass"
@@ -851,7 +854,7 @@ export function OwnerDashboardShell() {
 
           {/* INTERACTIVE PHOTOGRAPHIC QUICK-ACCESS SHOWCASE */}
           <section
-            aria-label="Accès rapide par espace"
+            aria-label={tx("quickAccessByArea")}
             className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 animate-hero-enter-delay-1"
           >
             {(
@@ -860,28 +863,28 @@ export function OwnerDashboardShell() {
                   href: "/operations",
                   img: "/images/hero/chapter-1-cream.jpg",
                   title: t("nav.menu"),
-                  desc: "Carte digitale, QR tables & commandes en direct",
+                  desc: tx("digitalMenuTableQrCodesLive"),
                   icon: QrCode,
                 },
                 {
                   href: "/inventory",
                   img: "/images/hero/chapter-2-espresso.jpg",
                   title: t("nav.inventory"),
-                  desc: "Stocks ingrédients, alertes & fournisseurs",
+                  desc: tx("ingredientStockAlertsSuppliers"),
                   icon: Boxes,
                 },
                 {
                   href: "/assistant",
                   img: "/images/hero/chapter-3-olive.jpg",
                   title: t("nav.advisor"),
-                  desc: "Vos chiffres clés et réponses instantanées",
+                  desc: tx("yourKeyFiguresAndInstantAnswers"),
                   icon: MessageSquareText,
                 },
                 {
                   href: "/vision",
                   img: "/images/hero/chapter-4-lounge.jpg",
                   title: t("nav.vision"),
-                  desc: "Affluence en salle & caméras en 1 clic",
+                  desc: tx("roomTrafficCamerasIn1Click"),
                   icon: Camera,
                 },
               ] as const
@@ -1104,7 +1107,7 @@ export function OwnerDashboardShell() {
                       "justify-between px-4"
                     )}
                   >
-                    <span className="truncate">Carte &amp; QR</span>
+                    <span className="truncate">{tx("menuQr")}</span>
                     <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
@@ -1114,7 +1117,7 @@ export function OwnerDashboardShell() {
                       "justify-between px-4"
                     )}
                   >
-                    <span className="truncate">Stocks</span>
+                    <span className="truncate">{tx("stock")}</span>
                     <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
@@ -1124,7 +1127,7 @@ export function OwnerDashboardShell() {
                       "justify-between px-4"
                     )}
                   >
-                    <span className="truncate">Équipe</span>
+                    <span className="truncate">{tx("team")}</span>
                     <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                   <Link
@@ -1134,7 +1137,7 @@ export function OwnerDashboardShell() {
                       "justify-between px-4 btn-sheen"
                     )}
                   >
-                    <span className="truncate">Conseiller</span>
+                    <span className="truncate">{tx("advisor")}</span>
                     <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                   </Link>
                 </div>
@@ -1160,7 +1163,7 @@ export function OwnerDashboardShell() {
                       onClick={() => setShowAddBranch((v) => !v)}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Ajouter</span>
+                      <span>{tx("add")}</span>
                     </Button>
                   ) : null}
                 </CardHeader>
@@ -1171,7 +1174,7 @@ export function OwnerDashboardShell() {
                       className="animate-hero-enter rounded-xl border border-brass/35 bg-muted/40 p-3.5 space-y-3"
                     >
                       <Input
-                        label="Nom de l'établissement"
+                        label={tx("branchName")}
                         required
                         value={newBranchName}
                         onChange={(e) => setNewBranchName(e.target.value)}
@@ -1179,21 +1182,21 @@ export function OwnerDashboardShell() {
                       />
                       <div className="grid grid-cols-2 gap-2.5">
                         <Input
-                          label="Code"
+                          label={tx("code")}
                           required
                           value={newBranchCode}
                           onChange={(e) => setNewBranchCode(e.target.value.toUpperCase())}
                           placeholder="CAS02"
                         />
                         <Input
-                          label="Ville"
+                          label={tx("city")}
                           value={newBranchCity}
                           onChange={(e) => setNewBranchCity(e.target.value)}
                           placeholder="Casablanca"
                         />
                       </div>
                       <Button type="submit" size="sm" variant="primary" className="w-full">
-                        Enregistrer
+                        {tx("save")}
                       </Button>
                     </form>
                   ) : null}
@@ -1210,7 +1213,7 @@ export function OwnerDashboardShell() {
                         </p>
                       </div>
                       <Badge variant={b.is_primary ? "brass" : "sage"}>
-                        {b.is_primary ? "Principal" : "Actif"}
+                        {b.is_primary ? tx("main") : tx("active")}
                       </Badge>
                     </div>
                   ))}
@@ -1248,10 +1251,10 @@ export function OwnerDashboardShell() {
                       >
                         <div className="flex items-center gap-2">
                           <Badge variant={entry.status === "success" ? "sage" : "terracotta"}>
-                            {formatAuditAction(entry.action)}
+                            {formatAuditAction(tx, entry.action)}
                           </Badge>
                           <span className="font-medium text-muted-foreground">
-                            {formatAuditResource(entry.resource_type)}
+                            {formatAuditResource(tx, entry.resource_type)}
                           </span>
                         </div>
                         <span className="font-mono text-[11px] text-muted-foreground">

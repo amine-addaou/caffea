@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import {
   ArrowRight,
   CheckCircle2,
@@ -20,13 +21,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  ApiClientError,
   aiImportMenuDocument,
   applyAiMenuImport,
   type AiMenuCategoryDraft,
   type AiMenuImportExtractData,
   type AiMenuProductDraft,
 } from "@/lib/api";
+import { apiErrorText, type UiTranslator } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 interface AiMenuImporterCardProps {
@@ -38,26 +39,23 @@ interface AiMenuImporterCardProps {
 const ACCEPTED_MENU_TYPES =
   ".pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.docx,.doc,.xlsx,.xls,.odt,.ods,.csv,.tsv,.txt,.md,.html,.rtf";
 
-const ENRICHED_FIELD_LABELS_FR: Record<string, string> = {
-  category_name: "catégorie",
-  description: "description",
-  preparation_notes: "note bar/cuisine",
+const ENRICHED_FIELD_KEYS: Record<string, string> = {
+  category_name: "importerFieldCategory",
+  description: "importerFieldDescription",
+  preparation_notes: "importerFieldPrep",
 };
 
-function formatEnrichedTooltip(fields: string[]): string {
-  const translated = fields
-    .map((f) => ENRICHED_FIELD_LABELS_FR[f] ?? f)
-    .filter(Boolean);
-  if (translated.length === 0) return "";
-  return `Champs pré-remplis automatiquement : ${translated.join(", ")} (modifiables).`;
+function formatEnrichedTooltip(tx: UiTranslator, fields: string[]): string {
+  const names = fields.map((f) => (ENRICHED_FIELD_KEYS[f] ? tx(ENRICHED_FIELD_KEYS[f]) : f));
+  return tx("importerTooltip", { v0: names.join(", ") });
 }
 
 // What the document did not say. The owner fills it in; the AI never guesses it.
 function reviewLabels(item: AiMenuProductDraft): string[] {
   return [
-    Number(item.price) > 0 ? "" : "prix",
-    item.ingredients.length > 0 ? "" : "composition",
-    item.allergens.length > 0 ? "" : "allergènes",
+    Number(item.price) > 0 ? "" : "price2",
+    item.ingredients.length > 0 ? "" : "ingredients",
+    item.allergens.length > 0 ? "" : "allergens",
   ].filter(Boolean);
 }
 
@@ -66,6 +64,7 @@ export function AiMenuImporterCard({
   onSuccess,
   onError,
 }: AiMenuImporterCardProps) {
+  const tx = useTranslations("ui");
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [isDragging, setIsDragging] = React.useState(false);
   const [showTextBox, setShowTextBox] = React.useState(false);
@@ -95,9 +94,7 @@ export function AiMenuImporterCard({
 
   const handleAnalyze = async (autoApply: boolean) => {
     if (!selectedFile && !rawText.trim()) {
-      onError(
-        "Choisissez un fichier de votre carte (photo, PDF, Word, Excel, CSV) ou collez votre texte."
-      );
+      onError(tx("importerNoSource"));
       return;
     }
     setAnalyzing(true);
@@ -114,11 +111,12 @@ export function AiMenuImporterCard({
         setRawText("");
         setExtractResult(null);
         onSuccess(
-          `Carte publiée avec succès : ${res.categories_created} catégorie(s) et ${res.products_created} article(s) ajouté(s)` +
-            (res.products_updated > 0 ? `, ${res.products_updated} mis à jour` : "") +
-            (res.stock_links_created > 0
-              ? `, ${res.stock_links_created} lien(s) stock synchronisé(s).`
-              : ".")
+          tx("importerPublished", {
+            v0: res.categories_created,
+            v1: res.products_created,
+            v2: res.products_updated,
+            v3: res.stock_links_created,
+          })
         );
       } else {
         setExtractResult(res);
@@ -128,11 +126,7 @@ export function AiMenuImporterCard({
         setExpandedRows({});
       }
     } catch (e) {
-      onError(
-        e instanceof ApiClientError
-          ? e.detail
-          : "Impossible de lire ce document. Essayez une photo nette, un PDF, un fichier Word ou Excel."
-      );
+      onError(apiErrorText(e, tx, tx("importerReadFailed")));
     } finally {
       setAnalyzing(false);
     }
@@ -140,7 +134,7 @@ export function AiMenuImporterCard({
 
   const handleConfirmApply = async () => {
     if (draftProducts.length === 0) {
-      onError("Conservez ou ajoutez au moins un article avant de publier la carte.");
+      onError(tx("importerKeepOne"));
       return;
     }
     setApplying(true);
@@ -157,11 +151,16 @@ export function AiMenuImporterCard({
       setExtractResult(null);
       setSelectedFile(null);
       setRawText("");
-      onSuccess(res.summary_fr);
-    } catch (e) {
-      onError(
-        e instanceof ApiClientError ? e.detail : "Échec de la publication de votre carte."
+      onSuccess(
+        tx("importerPublished", {
+          v0: res.categories_created,
+          v1: res.products_created,
+          v2: res.products_updated,
+          v3: res.stock_links_created,
+        })
       );
+    } catch (e) {
+      onError(apiErrorText(e, tx, tx("importerPublishFailed")));
     } finally {
       setApplying(false);
     }
@@ -180,12 +179,12 @@ export function AiMenuImporterCard({
     const defaultCat =
       activeCategoryFilter !== "__all__"
         ? activeCategoryFilter
-        : (draftCategories[0]?.name ?? "Boissons Chaudes");
+        : (draftCategories[0]?.name ?? tx("coffeeHotDrinks"));
     const newIndex = draftProducts.length;
     setDraftProducts((prev) => [
       ...prev,
       {
-        name: "Nouvel article",
+        name: tx("importerNewItem"),
         category_name: defaultCat,
         price: 0,
         currency,
@@ -235,12 +234,11 @@ export function AiMenuImporterCard({
                   <FileUp className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <h2 className="font-editorial text-xl font-semibold tracking-tight text-foreground">
-                  Importer votre carte
+                  {tx("importerTitle")}
                 </h2>
               </div>
               <p className="text-sm text-muted-foreground">
-                Déposez une photo, un PDF, un fichier Word ou Excel — vos catégories et tarifs
-                sont prêts en quelques secondes, et ce qui manque est signalé.
+                {tx("importerIntro")}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -250,7 +248,7 @@ export function AiMenuImporterCard({
                 className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/80 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-brass/50 hover:text-foreground cursor-pointer"
               >
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{showTextBox ? "Fermer le texte" : "Coller un texte"}</span>
+                <span>{showTextBox ? tx("importerCloseText") : tx("importerPasteText")}</span>
               </button>
               <button
                 type="button"
@@ -263,7 +261,7 @@ export function AiMenuImporterCard({
                 )}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Options</span>
+                <span>{tx("importerOptions")}</span>
               </button>
             </div>
           </div>
@@ -308,17 +306,17 @@ export function AiMenuImporterCard({
                         {selectedFile.name}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {(selectedFile.size / 1024).toFixed(0)} Ko · Prêt pour l&apos;import
+                        {tx("importerFileReady", { v0: (selectedFile.size / 1024).toFixed(0) })}
                       </p>
                     </>
                   ) : (
                     <>
                       <p className="text-sm font-medium text-foreground">
-                        Glissez votre carte ici ou{" "}
-                        <span className="text-brass underline underline-offset-4">parcourir</span>
+                        {tx("importerDropHere")}{" "}
+                        <span className="text-brass underline underline-offset-4">{tx("importerBrowse")}</span>
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Photo, PDF, Word, Excel ou CSV · jusqu&apos;à 10 Mo
+                        {tx("importerFormats")}
                       </p>
                     </>
                   )}
@@ -328,7 +326,7 @@ export function AiMenuImporterCard({
               {selectedFile ? (
                 <button
                   type="button"
-                  aria-label="Retirer le fichier"
+                  aria-label={tx("importerRemoveFile")}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -368,8 +366,8 @@ export function AiMenuImporterCard({
                 )}
                 <span>
                   {analyzing && analyzingMode === "preview"
-                    ? "Lecture de votre carte..."
-                    : "Importer et vérifier"}
+                    ? tx("importerReading")
+                    : tx("importerImportCheck")}
                 </span>
               </Button>
               <Button
@@ -385,8 +383,8 @@ export function AiMenuImporterCard({
                 ) : null}
                 <span>
                   {analyzing && analyzingMode === "direct"
-                    ? "Publication en cours..."
-                    : "Publier directement sans aperçu"}
+                    ? tx("importerPublishing")
+                    : tx("importerPublishDirect")}
                 </span>
               </Button>
             </div>
@@ -401,7 +399,7 @@ export function AiMenuImporterCard({
                   checked={overwriteExisting}
                   onChange={(e) => setOverwriteExisting(e.target.checked)}
                 />
-                <span>Mettre à jour les articles déjà présents dans la carte</span>
+                <span>{tx("importerUpdateExisting")}</span>
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-foreground">
                 <input
@@ -409,7 +407,7 @@ export function AiMenuImporterCard({
                   checked={autoLinkStock}
                   onChange={(e) => setAutoLinkStock(e.target.checked)}
                 />
-                <span>Synchroniser automatiquement avec votre stock</span>
+                <span>{tx("importerLinkStock")}</span>
               </label>
             </div>
           ) : null}
@@ -421,9 +419,7 @@ export function AiMenuImporterCard({
                 rows={4}
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
-                placeholder={
-                  "Collez votre menu ici, par exemple :\nBoissons chaudes\nEspresso - 18 MAD\nSpanish Latte - 32 MAD\nViennoiseries\nCroissant pur beurre - 16 MAD"
-                }
+                placeholder={`${tx("importerPastePlaceholder")}\nBoissons chaudes\nEspresso - 18 MAD\nSpanish Latte - 32 MAD\nViennoiseries\nCroissant pur beurre - 16 MAD`}
                 className="w-full rounded-xl border border-border bg-background/90 p-3.5 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-brass/40"
               />
             </div>
@@ -436,7 +432,7 @@ export function AiMenuImporterCard({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Vérifier votre carte"
+          aria-label={tx("importerCheckTitle")}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5 backdrop-blur-md"
         >
           <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-2xl">
@@ -448,22 +444,19 @@ export function AiMenuImporterCard({
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h3 className="font-editorial text-2xl font-semibold tracking-tight text-foreground">
-                    Vérifier votre carte
+                    {tx("importerCheckTitle")}
                   </h3>
                   <Badge variant="brass">
-                    {draftProducts.length} article{draftProducts.length > 1 ? "s" : ""} ·{" "}
-                    {uniqueCategoryNames.length} catégorie
-                    {uniqueCategoryNames.length > 1 ? "s" : ""}
+                    {tx("importerCounts", { v0: draftProducts.length, v1: uniqueCategoryNames.length })}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Vérifiez les noms et tarifs ci-dessous, puis cliquez sur un article pour ajuster
-                  sa description ou sa composition.
+                  {tx("importerCheckHint")}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Fermer"
+                aria-label={tx("close")}
                 onClick={() => setExtractResult(null)}
                 className="rounded-full p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
               >
@@ -484,7 +477,7 @@ export function AiMenuImporterCard({
                       : "border border-border bg-background text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  Tout ({draftProducts.length})
+                  {tx("importerAll", { v0: draftProducts.length })}
                 </button>
                 {uniqueCategoryNames.map((cat) => {
                   const count = draftProducts.filter((p) => p.category_name === cat).length;
@@ -512,7 +505,7 @@ export function AiMenuImporterCard({
                   onClick={toggleExpandAll}
                   className="text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  {allExpanded ? "Tout réduire" : "Tout déplier"}
+                  {allExpanded ? tx("importerCollapse") : tx("importerExpand")}
                 </button>
                 <Button
                   type="button"
@@ -521,7 +514,7 @@ export function AiMenuImporterCard({
                   onClick={addBlankDraftProduct}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Ajouter</span>
+                  <span>{tx("importerAdd")}</span>
                 </Button>
               </div>
             </div>
@@ -553,7 +546,7 @@ export function AiMenuImporterCard({
                         </span>
                         <input
                           type="text"
-                          aria-label="Nom du produit"
+                          aria-label={tx("importerName")}
                           value={item.name}
                           onChange={(e) => updateDraftProduct(idx, { name: e.target.value })}
                           className="h-9 w-full rounded-xl border border-transparent bg-transparent px-2.5 text-sm font-semibold text-foreground transition-colors hover:border-border focus:border-brass/60 focus:bg-background focus:outline-none"
@@ -565,7 +558,7 @@ export function AiMenuImporterCard({
                         <input
                           type="text"
                           list="caffea-import-categories"
-                          aria-label="Catégorie"
+                          aria-label={tx("category")}
                           value={item.category_name}
                           onChange={(e) =>
                             updateDraftProduct(idx, { category_name: e.target.value })
@@ -581,7 +574,7 @@ export function AiMenuImporterCard({
                             type="number"
                             step="0.50"
                             min="0"
-                            aria-label={`Prix en ${currency}`}
+                            aria-label={tx("importerPriceIn", { v0: currency })}
                             value={String(item.price)}
                             onChange={(e) => updateDraftProduct(idx, { price: e.target.value })}
                             className="h-9 w-full rounded-xl border border-border/70 bg-background/60 pl-2.5 pr-11 text-right font-mono text-sm font-semibold text-foreground focus:border-brass/60 focus:outline-none"
@@ -598,8 +591,8 @@ export function AiMenuImporterCard({
                           type="button"
                           title={
                             hasEnriched
-                              ? formatEnrichedTooltip(item.ai_enriched_fields)
-                              : "Afficher la description et la composition"
+                              ? formatEnrichedTooltip(tx, item.ai_enriched_fields)
+                              : tx("importerShowDetails")
                           }
                           onClick={() =>
                             setExpandedRows((prev) => ({ ...prev, [idx]: !prev[idx] }))
@@ -617,7 +610,7 @@ export function AiMenuImporterCard({
                               aria-hidden="true"
                             />
                           ) : null}
-                          <span>Détails</span>
+                          <span>{tx("importerDetails")}</span>
                           {isExpanded ? (
                             <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                           ) : (
@@ -626,7 +619,7 @@ export function AiMenuImporterCard({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Retirer ${item.name}`}
+                          aria-label={tx("importerRemoveItem", { v0: item.name })}
                           onClick={() => removeDraftProduct(idx)}
                           className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-terracotta/12 hover:text-terracotta cursor-pointer"
                         >
@@ -637,7 +630,7 @@ export function AiMenuImporterCard({
 
                     {reviewLabels(item).length > 0 ? (
                       <p className="mt-1 pl-9 pr-4 text-xs font-medium text-brass">
-                        À vérifier : {reviewLabels(item).join(", ")}
+                        {tx("toCheck")} {reviewLabels(item).map((key) => tx(key)).join(", ")}
                       </p>
                     ) : null}
 
@@ -646,7 +639,7 @@ export function AiMenuImporterCard({
                       <p className="mt-1 pl-9 pr-4 truncate text-xs text-muted-foreground">
                         {item.description}
                         {item.allergens.length > 0
-                          ? ` · Allergènes : ${item.allergens.join(", ")}`
+                          ? ` · ${tx("importerAllergensList", { v0: item.allergens.join(", ") })}`
                           : ""}
                       </p>
                     ) : null}
@@ -656,7 +649,7 @@ export function AiMenuImporterCard({
                       <div className="mt-3 ml-0 sm:ml-8 grid grid-cols-1 gap-3 rounded-2xl border border-border/80 bg-muted/25 p-4 sm:grid-cols-2">
                         <div className="sm:col-span-2">
                           <Input
-                            label="Description affichée sur la carte"
+                            label={tx("importerDescription")}
                             value={item.description ?? ""}
                             onChange={(e) =>
                               updateDraftProduct(idx, { description: e.target.value })
@@ -664,7 +657,7 @@ export function AiMenuImporterCard({
                           />
                         </div>
                         <Input
-                          label="Composition / Ingrédients"
+                          label={tx("importerIngredients")}
                           value={item.ingredients.join(", ")}
                           onChange={(e) =>
                             updateDraftProduct(idx, {
@@ -676,7 +669,7 @@ export function AiMenuImporterCard({
                           }
                         />
                         <Input
-                          label="Allergènes"
+                          label={tx("allergens2")}
                           value={item.allergens.join(", ")}
                           onChange={(e) =>
                             updateDraftProduct(idx, {
@@ -697,8 +690,7 @@ export function AiMenuImporterCard({
             {/* Clean Sticky Footer */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-6 py-4">
               <p className="text-xs text-muted-foreground">
-                Les articles avec un prix seront visibles sur votre carte digitale. Ceux sans prix
-                restent masqués jusqu&apos;à ce que vous en indiquiez un.
+                {tx("importerFooter")}
               </p>
               <div className="flex items-center gap-2.5">
                 <Button
@@ -707,7 +699,7 @@ export function AiMenuImporterCard({
                   onClick={() => setExtractResult(null)}
                   disabled={applying}
                 >
-                  Annuler
+                  {tx("cancel")}
                 </Button>
                 <Button
                   type="button"
@@ -722,8 +714,8 @@ export function AiMenuImporterCard({
                   )}
                   <span>
                     {applying
-                      ? "Publication en cours..."
-                      : `Publier la carte (${draftProducts.length})`}
+                      ? tx("importerPublishing")
+                      : tx("importerPublish", { v0: draftProducts.length })}
                   </span>
                 </Button>
               </div>

@@ -39,7 +39,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   createEmployee,
   createInvitation,
   dispatchVisionDelayAlert,
@@ -63,6 +62,7 @@ import {
   type RemovalReasonCode,
   type RoleData,
 } from "@/lib/api";
+import { apiErrorText, presetText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 const REASON_CODES: RemovalReasonCode[] = [
@@ -93,13 +93,13 @@ const ZONE_PRESETS = [
 ] as const;
 
 const WORK_DAYS = [
-  { key: "mon", label: "Lun" },
-  { key: "tue", label: "Mar" },
-  { key: "wed", label: "Mer" },
-  { key: "thu", label: "Jeu" },
-  { key: "fri", label: "Ven" },
-  { key: "sat", label: "Sam" },
-  { key: "sun", label: "Dim" },
+  { key: "mon", label: "mon" },
+  { key: "tue", label: "tue" },
+  { key: "wed", label: "wed" },
+  { key: "thu", label: "thu" },
+  { key: "fri", label: "fri" },
+  { key: "sat", label: "sat" },
+  { key: "sun", label: "sun" },
 ] as const;
 
 type TabKey = "directory" | "invitations" | "removalHistory";
@@ -149,6 +149,7 @@ function isEmployeeOnDutyNow(sched: {
 }
 
 export function EmployeeManagementView() {
+  const tx = useTranslations("ui");
   const t = useTranslations("employees");
   const tBrand = useTranslations("brand");
   const tAuth = useTranslations("auth");
@@ -322,7 +323,7 @@ export function EmployeeManagementView() {
           schedule: schedulePayload,
         });
         setBannerMsg(
-          `Affectation et horaires de ${empName.trim()} mis à jour (${empZone} · ${empWorkStart}–${empWorkEnd}).`
+          tx("areaAndHoursOfUpdated", { v0: empName.trim(), v1: empZone, v2: empWorkStart, v3: empWorkEnd })
         );
       } else {
         await createEmployee({
@@ -336,14 +337,14 @@ export function EmployeeManagementView() {
           schedule: schedulePayload,
         });
         setBannerMsg(
-          `${empName.trim()} ajouté(e) sur la zone « ${empZone} » (${empWorkStart}–${empWorkEnd}) avec routage WhatsApp prêt.`
+          tx("addedToTheAreaWhatsappAlerts", { v0: empName.trim(), v1: empZone, v2: empWorkStart, v3: empWorkEnd })
         );
       }
       setShowAddModal(false);
       setEditingEmp(null);
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer l'employé.");
+      setErrorMsg(apiErrorText(err, tx, tx("theEmployeeCouldNotBeSaved")));
     } finally {
       setSubmitting(false);
     }
@@ -360,17 +361,17 @@ export function EmployeeManagementView() {
         wait_minutes: 10,
         server_name: emp.full_name,
         server_phone: emp.phone_number ?? null,
-        custom_note: `Test d'alerte automatique CAFFÉA (${sched.assignedZone} · ${sched.workStart}-${sched.workEnd}).`,
+        custom_note: tx("caffeaAutomaticAlertTest", { v0: sched.assignedZone, v1: sched.workStart, v2: sched.workEnd }),
       });
       setWhatsappTestUrl(res.whatsapp_url);
       setBannerMsg(
         res.whatsapp_api_sent
-          ? `Alerte WhatsApp envoyée directement à ${emp.full_name} (${emp.phone_number}) !`
-          : `Alerte enregistrée pour ${emp.full_name}. Cliquez sur « Ouvrir WhatsApp » pour envoyer le test.`
+          ? tx("whatsappAlertSentTo", { v0: emp.full_name, v1: emp.phone_number ?? "" })
+          : tx("alertSavedForClickOpenWhatsapp", { v0: emp.full_name })
       );
     } catch (err) {
       setErrorMsg(
-        err instanceof ApiClientError ? err.detail : "Impossible de tester l'alerte WhatsApp."
+        apiErrorText(err, tx, tx("theWhatsappAlertCouldNotBe"))
       );
     }
   };
@@ -391,10 +392,10 @@ export function EmployeeManagementView() {
       setShowInviteModal(false);
       setInvEmail("");
       setInvEmpId("");
-      setBannerMsg("Invitation sécurisée à usage unique créée et envoyée.");
+      setBannerMsg(tx("secureOneTimeInvitationCreatedAnd"));
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Impossible de créer l'invitation.");
+      setErrorMsg(apiErrorText(err, tx, tx("theInvitationCouldNotBeCreated")));
     } finally {
       setSubmitting(false);
     }
@@ -406,14 +407,14 @@ export function EmployeeManagementView() {
     try {
       if (emp.employment_status === "suspended") {
         await reactivateEmployee(emp.id);
-        setBannerMsg(`${emp.full_name} réactivé(e).`);
+        setBannerMsg(tx("isActiveAgain", { v0: emp.full_name }));
       } else {
         await suspendEmployee(emp.id);
-        setBannerMsg(`${emp.full_name} suspendu(e) et sessions révoquées.`);
+        setBannerMsg(tx("suspendedAndSignedOutEverywhere", { v0: emp.full_name }));
       }
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Mise à jour impossible.");
+      setErrorMsg(apiErrorText(err, tx, tx("updateFailed")));
     }
   };
 
@@ -423,10 +424,10 @@ export function EmployeeManagementView() {
     setBannerMsg(null);
     try {
       await uploadEmployeePhoto(empId, file);
-      setBannerMsg("Photo employé validée et enregistrée en privé.");
+      setBannerMsg(tx("employeePhotoCheckedAndSavedPrivately"));
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Téléversement photo refusé.");
+      setErrorMsg(apiErrorText(err, tx, tx("photoRefused")));
     }
   };
 
@@ -444,7 +445,7 @@ export function EmployeeManagementView() {
         confirm_password: confirmPassword.trim() || undefined,
       });
       setBannerMsg(
-        `${res.message} (Sessions révoquées : ${res.removal_record.revoked_sessions_count})`
+        tx("sessionsClosed", { v0: res.message, v1: res.removal_record.revoked_sessions_count })
       );
       setRemoveTarget(null);
       setJustification("");
@@ -452,7 +453,7 @@ export function EmployeeManagementView() {
       setConfirmPassword("");
       triggerRefresh();
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.detail : "Retrait employé refusé.");
+      setErrorMsg(apiErrorText(err, tx, tx("theEmployeeCouldNotBeRemoved")));
     } finally {
       setSubmitting(false);
     }
@@ -521,7 +522,7 @@ export function EmployeeManagementView() {
           imageSrc="/images/hero/chapter-4-lounge.jpg"
           eyebrow={<span>{t("eyebrow")}</span>}
           title={t("title")}
-          subtitle="Affectez chaque serveur ou barista à sa zone, définissez ses horaires et son numéro WhatsApp pour recevoir automatiquement les alertes caméras & retards commandes."
+          subtitle={tx("giveEachWaiterOrBaristaAn")}
         />
 
         {/* Quick Team Summary & Actions */}
@@ -529,7 +530,7 @@ export function EmployeeManagementView() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Card className="p-4">
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                Équipe active
+                {tx("activeTeam")}
               </p>
               <p className="mt-1 font-mono text-2xl font-bold text-foreground">
                 {activeEmps.length}
@@ -537,7 +538,7 @@ export function EmployeeManagementView() {
             </Card>
             <Card className="p-4">
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                Alertes WhatsApp prêtes
+                {tx("aiWhatsappAlertsReady")}
               </p>
               <p className="mt-1 font-mono text-2xl font-bold text-sage">
                 {whatsappReadyCount}
@@ -545,7 +546,7 @@ export function EmployeeManagementView() {
             </Card>
             <Card className="p-4">
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                Invitations en attente
+                {tx("pendingInvitations")}
               </p>
               <p className="mt-1 font-mono text-2xl font-bold text-primary">
                 {invitations.filter((i) => i.status === "pending").length}
@@ -577,7 +578,7 @@ export function EmployeeManagementView() {
           <Card className="p-8 text-center space-y-4">
             <Coffee className="mx-auto h-8 w-8 text-brass" aria-hidden="true" />
             <p className="text-sm text-muted-foreground">
-              Connectez-vous en tant que responsable pour gérer votre équipe.
+              {tx("signInAsAManagerTo")}
             </p>
             <Link
               href="/login"
@@ -599,7 +600,7 @@ export function EmployeeManagementView() {
                 className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
               >
                 <MessageCircle className="h-3.5 w-3.5" />
-                <span>Ouvrir WhatsApp</span>
+                <span>{tx("openWhatsapp")}</span>
               </a>
             ) : null}
           </div>
@@ -615,7 +616,7 @@ export function EmployeeManagementView() {
         {lastDevToken ? (
           <div className="rounded-xl border border-brass/40 bg-brass/10 px-4 py-3 text-xs space-y-1">
             <p className="font-semibold text-foreground">
-              Code d&apos;invitation (à transmettre à l&apos;employé sur /invitations/accept) :
+              {tx("invitationCodeGiveItToThe")}
             </p>
             <p className="font-mono select-all text-primary">{lastDevToken}</p>
           </div>
@@ -670,20 +671,20 @@ export function EmployeeManagementView() {
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Rechercher un employé..."
+                      placeholder={tx("searchForAnEmployee")}
                       className="h-9 rounded-full border border-border bg-card pl-8 pr-3 text-xs outline-none focus:border-brass"
                     />
                   </div>
                   <select
-                    aria-label="Filtrer par zone"
+                    aria-label={tx("filterByArea")}
                     value={zoneFilter}
                     onChange={(e) => setZoneFilter(e.target.value)}
                     className="h-9 rounded-full border border-border bg-card px-3 text-xs"
                   >
-                    <option value="all">Toutes les zones</option>
+                    <option value="all">{tx("allAreas")}</option>
                     {ZONE_PRESETS.map((z) => (
                       <option key={z} value={z}>
-                        {z}
+                        {presetText(tx, z)}
                       </option>
                     ))}
                   </select>
@@ -718,11 +719,11 @@ export function EmployeeManagementView() {
                           <div className="flex flex-wrap gap-1.5 justify-end">
                             {!isRemoved && !isSuspended ? (
                               <Badge variant={onDutyNow ? "sage" : "outline"}>
-                                {onDutyNow ? "En service" : "Hors horaire"}
+                                {onDutyNow ? tx("active") : "Hors horaire"}
                               </Badge>
                             ) : (
                               <Badge variant={isRemoved ? "terracotta" : "brass"}>
-                                {isRemoved ? "Retiré" : "Suspendu"}
+                                {isRemoved ? tx("removed") : tx("suspended")}
                               </Badge>
                             )}
                             <Badge variant={emp.has_login_account ? "brass" : "default"}>
@@ -739,7 +740,7 @@ export function EmployeeManagementView() {
                           <div className="flex items-center gap-2">
                             <MapPin className="h-3.5 w-3.5 text-brass shrink-0" />
                             <span>
-                              Zone : <strong className="text-foreground">{sched.assignedZone}</strong>
+                              {tx("area")} <strong className="text-foreground">{presetText(tx, sched.assignedZone)}</strong>
                             </span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -751,23 +752,23 @@ export function EmployeeManagementView() {
                           <div className="flex items-center gap-2 sm:col-span-2">
                             <Phone className="h-3.5 w-3.5 text-sage shrink-0" />
                             <span className="font-mono">
-                              {emp.phone_number || "Aucun numéro WhatsApp renseigné"}
+                              {emp.phone_number || tx("noWhatsappNumber")}
                             </span>
                             {hasWhatsapp ? (
                               <Badge variant="sage" className="ms-auto">
                                 <BellRing className="h-2.5 w-2.5" />
-                                Alertes WhatsApp
+                                {tx("aiWhatsappAlerts")}
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="ms-auto">
-                                WhatsApp inactif
+                                {tx("whatsappOff")}
                               </Badge>
                             )}
                           </div>
                         </div>
 
                         {emp.email ? (
-                          <p className="text-xs text-muted-foreground">E-mail : {emp.email}</p>
+                          <p className="text-xs text-muted-foreground">{tx("email")} {emp.email}</p>
                         ) : null}
 
                         {!isRemoved ? (
@@ -779,7 +780,7 @@ export function EmployeeManagementView() {
                                 onClick={() => openEditModal(emp)}
                               >
                                 <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Modifier zone &amp; horaire</span>
+                                <span>{tx("editAreaHours")}</span>
                               </Button>
                             ) : null}
 
@@ -790,7 +791,7 @@ export function EmployeeManagementView() {
                                 onClick={() => void handleTestWhatsappAlert(emp)}
                               >
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Tester WhatsApp</span>
+                                <span>{tx("testWhatsapp")}</span>
                               </Button>
                             ) : null}
 
@@ -802,7 +803,7 @@ export function EmployeeManagementView() {
                                 )}
                               >
                                 <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Photo</span>
+                                <span>{tx("photo")}</span>
                                 <input
                                   type="file"
                                   accept="image/jpeg,image/png,image/webp"
@@ -859,7 +860,7 @@ export function EmployeeManagementView() {
                     <div className="space-y-1">
                       <p className="text-sm font-semibold">{inv.email}</p>
                       <p className="text-xs text-muted-foreground">
-                        {inv.role_name} · Expire le {new Date(inv.expires_at).toLocaleString()}
+                        {inv.role_name} {tx("expiresOn")} {new Date(inv.expires_at).toLocaleString()}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -883,7 +884,7 @@ export function EmployeeManagementView() {
                             triggerRefresh();
                           }}
                         >
-                          Révoquer
+                          {tx("cancelInvitation")}
                         </Button>
                       ) : null}
                     </div>
@@ -908,7 +909,7 @@ export function EmployeeManagementView() {
                             </span>
                           </CardTitle>
                           <CardDescription>
-                            Retiré par {rec.acting_user_name ?? rec.acting_user_id} ·{" "}
+                            {tx("removedBy")} {rec.acting_user_name ?? rec.acting_user_id} ·{" "}
                             {new Date(rec.created_at).toLocaleString()}
                           </CardDescription>
                         </div>
@@ -920,9 +921,9 @@ export function EmployeeManagementView() {
                         {rec.justification_text}
                       </div>
                       <div className="flex flex-wrap gap-3 font-mono text-muted-foreground">
-                        <span>Réf : {rec.id.slice(0, 8)}…</span>
-                        <span>Sessions révoquées : {rec.revoked_sessions_count}</span>
-                        <span>Invitations annulées : {rec.revoked_invitations_count}</span>
+                        <span>{tx("ref")} {rec.id.slice(0, 8)}…</span>
+                        <span>{tx("sessionsClosed2")} {rec.revoked_sessions_count}</span>
+                        <span>{tx("invitationsCancelled")} {rec.revoked_invitations_count}</span>
                       </div>
                     </CardContent>
                   </Card>
@@ -945,12 +946,11 @@ export function EmployeeManagementView() {
               <div>
                 <CardTitle>
                   {editingEmp
-                    ? `Modifier ${editingEmp.full_name} (Zone & Horaire)`
-                    : "Ajouter un membre d'équipe"}
+                    ? tx("editAreaHours2", { v0: editingEmp.full_name })
+                    : tx("addATeamMember")}
                 </CardTitle>
                 <CardDescription>
-                  Définissez son poste, son numéro WhatsApp, sa zone de service et ses horaires
-                  (modifiables à tout moment).
+                  {tx("setTheJobWhatsappNumberService")}
                 </CardDescription>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setShowAddModal(false)}>
@@ -961,7 +961,7 @@ export function EmployeeManagementView() {
               <form onSubmit={handleSaveEmployee} className="space-y-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input
-                    label="Matricule"
+                    label={tx("employeeNumber")}
                     required
                     disabled={Boolean(editingEmp)}
                     value={empCode}
@@ -969,7 +969,7 @@ export function EmployeeManagementView() {
                     placeholder="EMP-001"
                   />
                   <Input
-                    label="Nom complet"
+                    label={tx("fullName2")}
                     required
                     value={empName}
                     onChange={(e) => setEmpName(e.target.value)}
@@ -980,11 +980,11 @@ export function EmployeeManagementView() {
                 {/* Job Title + Quick Presets */}
                 <div className="space-y-1.5">
                   <Input
-                    label="Poste / Fonction"
+                    label={tx("job")}
                     required
                     value={empTitle}
                     onChange={(e) => setEmpTitle(e.target.value)}
-                    placeholder="Serveur"
+                    placeholder={tx("waiter")}
                   />
                   <div className="flex flex-wrap gap-1.5">
                     {ROLE_PRESETS.map((r) => (
@@ -1008,11 +1008,11 @@ export function EmployeeManagementView() {
                 {/* Zone Assignment + Quick Presets */}
                 <div className="space-y-1.5">
                   <Input
-                    label="Zone d'occupation dans le café"
+                    label={tx("workAreaInTheCafe")}
                     required
                     value={empZone}
                     onChange={(e) => setEmpZone(e.target.value)}
-                    placeholder="Salle Principale / Terrasse / Comptoir"
+                    placeholder={tx("mainRoomTerraceCounter")}
                   />
                   <div className="flex flex-wrap gap-1.5">
                     {ZONE_PRESETS.map((z) => (
@@ -1027,7 +1027,7 @@ export function EmployeeManagementView() {
                             : "border-border text-muted-foreground hover:border-brass/60"
                         )}
                       >
-                        {z}
+                        {presetText(tx, z)}
                       </button>
                     ))}
                   </div>
@@ -1036,18 +1036,18 @@ export function EmployeeManagementView() {
                 {/* Work Hours & Days */}
                 <div className="space-y-2.5 rounded-2xl border border-border bg-muted/25 p-3.5">
                   <p className="text-xs font-semibold text-foreground">
-                    Horaire de travail habituel (utilisé pour le routage automatique des alertes)
+                    {tx("usualWorkingHoursUsedToSend")}
                   </p>
                   <div className="grid grid-cols-2 gap-3">
                     <Input
-                      label="Début de service"
+                      label={tx("shiftStart")}
                       type="time"
                       required
                       value={empWorkStart}
                       onChange={(e) => setEmpWorkStart(e.target.value)}
                     />
                     <Input
-                      label="Fin de service"
+                      label={tx("shiftEnd")}
                       type="time"
                       required
                       value={empWorkEnd}
@@ -1079,13 +1079,13 @@ export function EmployeeManagementView() {
                 {/* WhatsApp Phone + Auto Alert Toggle */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input
-                    label="Téléphone WhatsApp (ex. +212 6...)"
+                    label={tx("whatsappPhoneEG2126")}
                     value={empPhone}
                     onChange={(e) => setEmpPhone(e.target.value)}
                     placeholder="+212 6 12 34 56 78"
                   />
                   <Input
-                    label="E-mail (optionnel)"
+                    label={tx("emailOptional")}
                     type="email"
                     value={empEmail}
                     onChange={(e) => setEmpEmail(e.target.value)}
@@ -1101,21 +1101,21 @@ export function EmployeeManagementView() {
                   />
                   <span>
                     <strong className="text-foreground">
-                      Recevoir automatiquement les alertes de commandes &amp; de salle sur WhatsApp
+                      {tx("automaticallyGetLateOrderAiCamera")}
                     </strong>{" "}
-                    pendant ses horaires et sur sa zone d&apos;affectation.
+                    {tx("duringWorkingHoursAndForThe")}
                   </span>
                 </label>
 
                 {branches.length > 0 ? (
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-medium">Établissement / Branche</label>
+                    <label className="text-xs font-medium">{tx("branch3")}</label>
                     <select
                       value={empBranchId}
                       onChange={(e) => setEmpBranchId(e.target.value)}
                       className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                     >
-                      <option value="">Toutes les branches</option>
+                      <option value="">{tx("allBranches3")}</option>
                       {branches.map((b) => (
                         <option key={b.id} value={b.id}>
                           {b.name} ({b.code})
@@ -1127,10 +1127,10 @@ export function EmployeeManagementView() {
 
                 <Button type="submit" variant="gold" disabled={submitting} className="w-full">
                   {submitting
-                    ? "Enregistrement..."
+                    ? tx("saving")
                     : editingEmp
-                      ? "Enregistrer les modifications"
-                      : "Ajouter l'employé"}
+                      ? tx("saveChanges")
+                      : tx("addEmployee")}
                 </Button>
               </form>
             </CardContent>
@@ -1155,14 +1155,14 @@ export function EmployeeManagementView() {
             <CardContent>
               <form onSubmit={handleCreateInvitation} className="space-y-3.5">
                 <Input
-                  label="Adresse e-mail de l'employé"
+                  label={tx("employeeEmail")}
                   type="email"
                   required
                   value={invEmail}
                   onChange={(e) => setInvEmail(e.target.value)}
                 />
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium">Rôle plateforme</label>
+                  <label className="text-xs font-medium">{tx("platformRole")}</label>
                   <select
                     value={invRoleSlug}
                     onChange={(e) => setInvRoleSlug(e.target.value)}
@@ -1176,13 +1176,13 @@ export function EmployeeManagementView() {
                   </select>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-medium">Relier à une fiche employé</label>
+                  <label className="text-xs font-medium">{tx("linkToAnEmployeeRecord")}</label>
                   <select
                     value={invEmpId}
                     onChange={(e) => setInvEmpId(e.target.value)}
                     className="h-11 rounded-xl border border-border bg-background px-3 text-sm"
                   >
-                    <option value="">Aucune</option>
+                    <option value="">{tx("none")}</option>
                     {employees
                       .filter((e) => e.employment_status !== "removed")
                       .map((e) => (
@@ -1198,7 +1198,7 @@ export function EmployeeManagementView() {
                     checked={invAllBranches}
                     onChange={(e) => setInvAllBranches(e.target.checked)}
                   />
-                  <span>Donner accès à toutes les branches</span>
+                  <span>{tx("giveAccessToAllBranches")}</span>
                 </label>
                 <Button type="submit" variant="primary" disabled={submitting} className="w-full">
                   {t("inviteBtn")}
@@ -1266,7 +1266,7 @@ export function EmployeeManagementView() {
                     className="w-full rounded-xl border border-border bg-background p-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-terracotta"
                   />
                   <span className="font-mono text-[11px] text-muted-foreground">
-                    {trimmedJustification.length} / 12+ car.
+                    {trimmedJustification.length} {tx("n12Char")}
                   </span>
                 </div>
 

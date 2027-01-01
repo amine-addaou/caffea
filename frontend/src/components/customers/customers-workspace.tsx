@@ -43,7 +43,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   adjustCustomerLoyalty,
   createCustomer,
   createMarketingCampaign,
@@ -67,6 +66,7 @@ import {
   type MarketingCampaignData,
   type RfmInsightsData,
 } from "@/lib/api";
+import { serverText, apiErrorText, labelText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 type TabKey = "loyalty" | "offers" | "rfm" | "feedback";
@@ -114,7 +114,16 @@ function formatShortDate(iso: string | null | undefined): string {
   return dt.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+const RFM_LABELS: Record<string, string> = {
+  champions: "rfmChampions",
+  loyal_regulars: "rfmLoyalRegulars",
+  new_customers: "rfmNewCustomers",
+  at_risk: "rfmAtRisk",
+  hibernating: "rfmInactive",
+};
+
 export function CustomersWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("customers");
   const tBrand = useTranslations("brand");
   const uiLocale = useLocale() as AppLocale;
@@ -199,9 +208,7 @@ export function CustomersWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Connectez-vous pour gérer vos clients, votre fidélité et vos offres."
+          apiErrorText(err, tx, tx("signInToManageCustomerLoyalty"))
         );
       } finally {
         if (active) setLoading(false);
@@ -212,7 +219,7 @@ export function CustomersWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   const canCreateCustomer = authMe?.permissions.includes("orders.create") ?? false;
   const canDraftCampaign = authMe?.permissions.includes("products.manage") ?? false;
@@ -263,10 +270,10 @@ export function CustomersWorkspace() {
       setCustName("");
       setCustEmail("");
       setCustPhone("");
-      setBanner("Client ajouté au programme fidélité.");
+      setBanner(tx("customerAddedToLoyaltyDirectory"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible d'ajouter ce client.");
+      setError(apiErrorText(err, tx, tx("failedToAddCustomer")));
     }
   };
 
@@ -279,10 +286,10 @@ export function CustomersWorkspace() {
         points,
         reason: "Récompense fidélité au café",
       });
-      setBanner(`+${points} points ajoutés au compte client.`);
+      setBanner(tx("awardedLoyaltyPoints", { v0: points }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Mise à jour des points impossible.");
+      setError(apiErrorText(err, tx, tx("failedToUpdatePoints")));
     }
   };
 
@@ -294,10 +301,10 @@ export function CustomersWorkspace() {
       const res = await draftFeedbackReply(id, chosenLocale);
       setReplyDraftById((prev) => ({ ...prev, [id]: res.draft_reply }));
       setBanner(
-        `Suggestion rédigée en ${res.locale.toUpperCase()} — relisez-la puis validez l'enregistrement.`
+        tx("aiDraftWrittenInReadIt", { v0: res.locale.toUpperCase() })
       );
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de rédiger la réponse.");
+      setError(apiErrorText(err, tx, tx("theAiReplyCouldNotBe")));
     } finally {
       setDraftingFbId(null);
     }
@@ -310,22 +317,22 @@ export function CustomersWorkspace() {
       await resolveFeedbackItem(id, {
         status: "resolved",
         staff_response:
-          customReply || "Merci pour votre retour, pris en compte par la direction du café.",
+          customReply || tx("thankYouForYourFeedbackThe"),
       });
-      setBanner("Avis client résolu et réponse enregistrée.");
+      setBanner(tx("feedbackResolvedAndReplySaved"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Échec de la résolution de l'avis.");
+      setError(apiErrorText(err, tx, tx("theFeedbackCouldNotBeResolved")));
     }
   };
 
   const handleLaunchRfmCampaign = (segmentKey: string, labelFr: string) => {
     resetOfferForm();
     setCampSegment(segmentKey);
-    setCampName(`Offre ${labelFr}`);
+    setCampName(tx("campaign", { v0: labelFr }));
     setCampHeadline(`Offre réservée : ${labelFr}`);
     setTab("offers");
-    setBanner(`Segment « ${labelFr} » pré-sélectionné dans le studio Offres.`);
+    setBanner(tx("rfmSegmentSelectedInTheCampaign", { v0: labelFr }));
   };
 
   const handleLaunchSlowMoverPromo = (item: {
@@ -334,18 +341,18 @@ export function CustomersWorkspace() {
     suggested_headline_fr: string;
   }) => {
     resetOfferForm();
-    setCampName(`Offre ${item.product_name}`);
+    setCampName(tx("followUp", { v0: item.product_name }));
     setCampProduct(item.product_name);
     setCampDiscount(String(item.suggested_discount_pct));
-    setCampHeadline(item.suggested_headline_fr);
+    setCampHeadline(serverText(tx, item.suggested_headline_fr));
     setCampBody(
-      `Profitez de -${item.suggested_discount_pct}% sur notre ${item.product_name} cette semaine sur place ou au comptoir.`
+      tx("enjoyOnOurThisWeekOnly", { v0: item.suggested_discount_pct, v1: item.product_name })
     );
     setCampSegment("all_opted_in");
     setCampStartsAt(isoDateDaysFromNow(0));
     setCampEndsAt(isoDateDaysFromNow(7));
     setTab("offers");
-    setBanner(`Offre pré-remplie pour « ${item.product_name} ». Ajustez la durée puis publiez.`);
+    setBanner(tx("aiPromotionPreparedForSubmitIt", { v0: item.product_name }));
   };
 
   const handleDraftCopy = async () => {
@@ -359,9 +366,9 @@ export function CustomersWorkspace() {
       setCampHeadline(draft.headline);
       setCampBody(draft.message_body);
       setCampPromo(draft.suggested_promo_code);
-      setBanner(`Texte d'offre préparé en ${draft.locale.toUpperCase()}.`);
+      setBanner(tx("multilingualDraftGeneratedIn", { v0: draft.locale.toUpperCase() }));
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de générer le texte.");
+      setError(apiErrorText(err, tx, tx("unableToDraftCopy")));
     }
   };
 
@@ -414,7 +421,7 @@ export function CustomersWorkspace() {
       }
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer l'offre.");
+      setError(apiErrorText(err, tx, tx("failedToCreateCampaign")));
     } finally {
       setSavingOffer(false);
     }
@@ -434,7 +441,7 @@ export function CustomersWorkspace() {
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Changement de statut impossible.");
+      setError(apiErrorText(err, tx, tx("campaignDecisionFailed")));
     }
   };
 
@@ -449,7 +456,7 @@ export function CustomersWorkspace() {
       setBanner(res.message);
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Suppression impossible.");
+      setError(apiErrorText(err, tx, tx("couldNotDelete")));
     }
   };
 
@@ -460,14 +467,10 @@ export function CustomersWorkspace() {
     setError(null);
     try {
       const res = await decideMarketingCampaign(id, decision);
-      setBanner(
-        res.status === "active"
-          ? "Offre approuvée et publiée sur la carte QR."
-          : "Offre refusée."
-      );
+      setBanner(tx("campaignStatusUpdatedTo", { v0: res.status }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Action impossible.");
+      setError(apiErrorText(err, tx, tx("campaignDecisionFailed")));
     }
   };
 
@@ -512,7 +515,7 @@ export function CustomersWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              Tableau de bord
+              {tx("dashboard")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -533,7 +536,7 @@ export function CustomersWorkspace() {
           <Card>
             <CardContent className="pt-5">
               <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                Membres fidélité
+                {tx("loyaltyMembers")}
               </p>
               <p className="font-serif text-3xl font-semibold">{customers.length}</p>
             </CardContent>
@@ -541,7 +544,7 @@ export function CustomersWorkspace() {
           <Card>
             <CardContent className="pt-5">
               <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                Offres en ligne (QR)
+                {tx("activeCampaigns")}
               </p>
               <p className="font-serif text-3xl font-semibold text-sage">{activeOffersCount}</p>
             </CardContent>
@@ -549,7 +552,7 @@ export function CustomersWorkspace() {
           <Card>
             <CardContent className="pt-5">
               <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                Note moyenne
+                {tx("averageRating")}
               </p>
               <p className="font-serif text-3xl font-semibold">
                 {fbSummary?.average_rating ?? "—"} / 5
@@ -559,7 +562,7 @@ export function CustomersWorkspace() {
           <Card>
             <CardContent className="pt-5">
               <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                Avis à traiter
+                {tx("openComplaints")}
               </p>
               <p className="font-serif text-3xl font-semibold">
                 {fbSummary?.open_complaints_count ?? 0}
@@ -740,11 +743,7 @@ export function CustomersWorkspace() {
                                             refresh();
                                           })
                                           .catch((err) =>
-                                            setError(
-                                              err instanceof ApiClientError
-                                                ? err.detail
-                                                : "Suppression impossible."
-                                            )
+                                            setError(apiErrorText(err, tx, tx("couldNotDelete")))
                                           );
                                       }}
                                     >
@@ -1263,14 +1262,14 @@ export function CustomersWorkspace() {
                           <div>
                             <CardTitle className="flex items-center gap-2 text-base">
                               <Target className="h-4 w-4 text-brass" aria-hidden="true" />
-                              <span>Segmentation clients RFM ({rfmInsights.total_customers})</span>
+                              <span>{tx("aiRfmSegments")} ({rfmInsights.total_customers})</span>
                             </CardTitle>
                             <CardDescription>
-                              Récence, Fréquence et Montant calculés sur vos commandes réelles ·{" "}
-                              {rfmInsights.opted_in_total} client(s) consentant(s) aux offres.
+                              {tx("recencyFrequencyAndAmountFromYour")}{" "}
+                              {rfmInsights.opted_in_total} {tx("customerSAgreedToMarketing")}
                             </CardDescription>
                           </div>
-                          <Badge variant="sage">Conformité Loi 09-08 · Opt-in strict</Badge>
+                          <Badge variant="sage">{tx("law0908CompliantStrictOpt")}</Badge>
                         </div>
                       </CardHeader>
                       <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -1281,7 +1280,7 @@ export function CustomersWorkspace() {
                           >
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="font-semibold text-foreground">{seg.label_fr}</span>
+                                <span className="font-semibold text-foreground">{labelText(tx, RFM_LABELS[seg.segment_key] ?? seg.label_fr)}</span>
                                 <Badge
                                   variant={
                                     seg.segment_key === "champions"
@@ -1294,12 +1293,12 @@ export function CustomersWorkspace() {
                                   {seg.customer_count}
                                 </Badge>
                               </div>
-                              <p className="text-[11px] text-muted-foreground">{seg.description_fr}</p>
+                              <p className="text-[11px] text-muted-foreground">{serverText(tx, seg.description_fr)}</p>
                               <p className="font-mono text-[11px] text-primary">
-                                CA : {seg.total_revenue} MAD · {seg.opted_in_count} opt-in
+                                {tx("sales")} {seg.total_revenue} MAD · {seg.opted_in_count} {tx("optIn")}
                               </p>
                               <p className="text-[11px] text-foreground/85 pt-1">
-                                {seg.recommended_action_fr}
+                                {serverText(tx, seg.recommended_action_fr)}
                               </p>
                             </div>
                             {canDraftCampaign && (
@@ -1309,10 +1308,10 @@ export function CustomersWorkspace() {
                                 variant="secondary"
                                 className="w-full"
                                 onClick={() =>
-                                  handleLaunchRfmCampaign(seg.segment_key, seg.label_fr)
+                                  handleLaunchRfmCampaign(seg.segment_key, labelText(tx, RFM_LABELS[seg.segment_key] ?? seg.label_fr))
                                 }
                               >
-                                Créer une offre
+                                {tx("targetInACampaign")}
                               </Button>
                             )}
                           </div>
@@ -1325,10 +1324,10 @@ export function CustomersWorkspace() {
                         <CardHeader className="pb-3">
                           <CardTitle className="flex items-center gap-2 text-base">
                             <TrendingUp className="h-4 w-4 text-brass" aria-hidden="true" />
-                            <span>Produits à booster (30 derniers jours)</span>
+                            <span>{tx("slowProductsToBoostLast30")}</span>
                           </CardTitle>
                           <CardDescription>
-                            Produits peu commandés récemment : préparez une offre ciblée en 1 clic.
+                            {tx("automaticPromotionIdeasForMenuItems")}
                           </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1345,9 +1344,9 @@ export function CustomersWorkspace() {
                                   <Badge variant="brass">-{item.suggested_discount_pct}%</Badge>
                                 </div>
                                 <p className="font-mono text-[11px] text-muted-foreground">
-                                  {item.price} {item.currency} · {item.units_sold_30d} vente(s) / 30j
+                                  {item.price} {item.currency} · {item.units_sold_30d} {tx("saleS30d")}
                                 </p>
-                                <p className="text-foreground/85">{item.suggested_headline_fr}</p>
+                                <p className="text-foreground/85">{serverText(tx, item.suggested_headline_fr)}</p>
                               </div>
                               {canDraftCampaign && (
                                 <Button
@@ -1358,7 +1357,7 @@ export function CustomersWorkspace() {
                                   onClick={() => handleLaunchSlowMoverPromo(item)}
                                 >
                                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Préparer cette offre</span>
+                                  <span>{tx("createThisAiPromo")}</span>
                                 </Button>
                               )}
                             </div>
@@ -1381,18 +1380,16 @@ export function CustomersWorkspace() {
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    Avis clients &amp; Réclamations ({feedback.length})
+                    {tx("aiCustomerExperienceReviewsComplaints")} ({feedback.length})
                   </CardTitle>
                   <CardDescription>
-                    Analyse du ressenti et du motif. Préparez une réponse soignée en FR, EN, AR ou
-                    Darija — toujours soumise à votre validation.
+                    {tx("automaticAnalysisOfMoodAndCategory")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {feedback.length === 0 ? (
                     <p className="py-6 text-center text-sm text-muted-foreground">
-                      Aucun avis client enregistré pour le moment. Les clients peuvent noter leur
-                      commande directement depuis la carte QR.
+                      {tx("noCustomerReviewsYetCustomersCan")}
                     </p>
                   ) : null}
                   {feedback.map((fb) => {
@@ -1420,14 +1417,14 @@ export function CustomersWorkspace() {
                                 }
                               >
                                 {fb.sentiment === "positive"
-                                  ? "Positif"
+                                  ? tx("positive")
                                   : fb.sentiment === "negative"
-                                    ? "Plainte / Négatif"
-                                    : "Neutre"}
+                                    ? tx("complaintNegative")
+                                    : tx("neutral")}
                               </Badge>
                               <Badge variant="outline">{fb.category}</Badge>
                               <Badge variant={fb.status === "resolved" ? "sage" : "brass"}>
-                                {fb.status === "resolved" ? "Résolu" : "À traiter"}
+                                {fb.status === "resolved" ? tx("resolved") : tx("toHandle")}
                               </Badge>
                               {fb.customer_name ? (
                                 <span className="text-xs font-medium text-muted-foreground">
@@ -1443,7 +1440,7 @@ export function CustomersWorkspace() {
                             {fb.comment && <p className="text-foreground">{fb.comment}</p>}
                             {fb.staff_response && (
                               <p className="rounded-lg border border-sage/35 bg-sage/8 px-3 py-1.5 text-xs text-foreground">
-                                <strong>Réponse validée :</strong> {fb.staff_response}
+                                <strong>{tx("approvedReply")}</strong> {fb.staff_response}
                               </p>
                             )}
                           </div>
@@ -1453,7 +1450,7 @@ export function CustomersWorkspace() {
                           <div className="space-y-2 rounded-xl border border-border/80 bg-muted/25 p-3">
                             <div className="flex flex-wrap items-center gap-2">
                               <select
-                                aria-label="Langue de la réponse"
+                                aria-label={tx("languageOfTheAiReply")}
                                 value={draftLocale}
                                 onChange={(e) =>
                                   setReplyLocaleById((prev) => ({
@@ -1478,8 +1475,8 @@ export function CustomersWorkspace() {
                                 <Wand2 className="h-3.5 w-3.5 text-brass" aria-hidden="true" />
                                 <span>
                                   {draftingFbId === fb.id
-                                    ? "Rédaction..."
-                                    : "Suggérer une réponse"}
+                                    ? tx("aiIsWriting")
+                                    : tx("writeAiReply")}
                                 </span>
                               </Button>
                               <Button
@@ -1489,7 +1486,7 @@ export function CustomersWorkspace() {
                                 onClick={() => void handleResolveFeedback(fb.id)}
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Valider et résoudre</span>
+                                <span>{tx("approveAndResolve")}</span>
                               </Button>
                             </div>
                             <textarea
@@ -1501,7 +1498,7 @@ export function CustomersWorkspace() {
                                   [fb.id]: e.target.value,
                                 }))
                               }
-                              placeholder="Cliquez sur « Suggérer une réponse » ou rédigez votre message avant de valider..."
+                              placeholder={tx("clickWriteAiReplyOrType")}
                               className="w-full rounded-xl border border-input bg-background p-2.5 text-xs outline-none focus:border-brass"
                             />
                           </div>
@@ -1512,6 +1509,7 @@ export function CustomersWorkspace() {
                 </CardContent>
               </Card>
             )}
+
           </>
         )}
       </main>

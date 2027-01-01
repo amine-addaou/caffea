@@ -33,7 +33,6 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   acknowledgeShiftHandover,
   clockInAttendance,
   clockOutAttendance,
@@ -73,6 +72,7 @@ import {
   type WorkforceShiftData,
   type WorkforceTaskData,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 type TabKey = "shifts" | "tasks" | "equipment" | "reminders";
@@ -117,6 +117,7 @@ export function WorkforceEquipmentWorkspace({
 }: {
   initialTab?: TabKey;
 }) {
+  const tx = useTranslations("ui");
   const t = useTranslations("workforceEquipment");
   const tBrand = useTranslations("brand");
 
@@ -236,9 +237,7 @@ export function WorkforceEquipmentWorkspace({
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Sign in to your café workspace to manage workforce and equipment."
+          apiErrorText(err, tx, tx("signInToYourCafeWorkspace2"))
         );
       } finally {
         if (active) setLoading(false);
@@ -250,7 +249,7 @@ export function WorkforceEquipmentWorkspace({
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   // Silent real-time camera staff presence sync every 10s
   React.useEffect(() => {
@@ -294,7 +293,7 @@ export function WorkforceEquipmentWorkspace({
 
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? id.slice(0, 8);
   const empName = (id: string | null) =>
-    id ? (employees.find((e) => e.id === id)?.full_name ?? id.slice(0, 8)) : "Unassigned";
+    id ? (employees.find((e) => e.id === id)?.full_name ?? id.slice(0, 8)) : tx("unassigned");
 
   const handleCreateShift = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -306,7 +305,7 @@ export function WorkforceEquipmentWorkspace({
         : null;
       const notesParts = [
         shiftZone.trim() ? `Zone: ${shiftZone.trim()}` : "",
-        repName ? `Relève: ${repName}` : "",
+        repName ? tx("handover", { v0: repName }) : "",
       ].filter(Boolean);
       await createWorkforceShift({
         branch_id: branchId,
@@ -318,10 +317,10 @@ export function WorkforceEquipmentWorkspace({
         notes: notesParts.length > 0 ? notesParts.join(" · ") : undefined,
       });
       setShiftReplacementEmpId("");
-      setBanner("Shift added to branch schedule.");
+      setBanner(tx("shiftAddedToBranchSchedule"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to schedule shift.");
+      setError(apiErrorText(err, tx, tx("failedToScheduleShift")));
     }
   };
 
@@ -330,10 +329,10 @@ export function WorkforceEquipmentWorkspace({
     setError(null);
     try {
       await clockInAttendance({ branch_id: branchId, employee_profile_id: empId });
-      setBanner("Attendance clock-in recorded.");
+      setBanner(tx("attendanceClockInRecorded"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Clock-in failed.");
+      setError(apiErrorText(err, tx, tx("clockInFailed")));
     }
   };
 
@@ -341,10 +340,10 @@ export function WorkforceEquipmentWorkspace({
     setError(null);
     try {
       await clockOutAttendance(attendanceId, { break_minutes: 0 });
-      setBanner("Attendance clock-out recorded.");
+      setBanner(tx("attendanceClockOutRecorded"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Clock-out failed.");
+      setError(apiErrorText(err, tx, tx("clockOutFailed")));
     }
   };
 
@@ -363,19 +362,19 @@ export function WorkforceEquipmentWorkspace({
         (e) => e.full_name.trim().toLowerCase() === employeeName.trim().toLowerCase()
       );
       const res = await dispatchVisionDelayAlert({
-        table_number: `Équipe (${roleName})`,
+        table_number: tx("team3", { v0: roleName }),
         wait_minutes: Math.max(1, lateMinutes),
         server_name: employeeName,
         server_phone: emp?.phone_number ?? null,
         custom_note: isNotClockedIn
-          ? `Shift prévu à ${scheduledStart} : ${employeeName} n'a pas encore pointé (+${lateMinutes} min).`
-          : `Shift prévu à ${scheduledStart} : ${employeeName} est arrivé avec ${lateMinutes} min de retard.`,
+          ? tx("shiftPlannedAtHasNotClocked", { v0: scheduledStart, v1: employeeName, v2: lateMinutes })
+          : tx("shiftPlannedAtArrivedMinLate", { v0: scheduledStart, v1: employeeName, v2: lateMinutes }),
       });
       setAlertWhatsappUrl(res.whatsapp_url);
       setBanner(res.alert_message_fr);
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.detail : "Impossible d'envoyer l'alerte au responsable."
+        apiErrorText(err, tx, tx("theAlertCouldNotBeSent"))
       );
     }
   };
@@ -392,10 +391,10 @@ export function WorkforceEquipmentWorkspace({
         priority: taskPriority,
       });
       setTaskTitle("");
-      setBanner("Operational task created.");
+      setBanner(tx("operationalTaskCreated"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to create task.");
+      setError(apiErrorText(err, tx, tx("failedToCreateTask")));
     }
   };
 
@@ -408,7 +407,7 @@ export function WorkforceEquipmentWorkspace({
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to update task.");
+      setError(apiErrorText(err, tx, tx("failedToUpdateTask")));
     }
   };
 
@@ -425,10 +424,10 @@ export function WorkforceEquipmentWorkspace({
       });
       setHoSummary("");
       setHoEquipNote("");
-      setBanner("Shift handover logged.");
+      setBanner(tx("shiftHandoverLogged"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to log handover.");
+      setError(apiErrorText(err, tx, tx("failedToLogHandover")));
     }
   };
 
@@ -436,10 +435,10 @@ export function WorkforceEquipmentWorkspace({
     setError(null);
     try {
       await acknowledgeShiftHandover(handoverId);
-      setBanner("Shift handover acknowledged.");
+      setBanner(tx("shiftHandoverAcknowledged"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to acknowledge handover.");
+      setError(apiErrorText(err, tx, tx("failedToAcknowledgeHandover")));
     }
   };
 
@@ -501,14 +500,12 @@ export function WorkforceEquipmentWorkspace({
           service_provider_phone: eqProviderPhone.trim() || undefined,
         });
         setSelectedEquipmentId(created.id);
-        setBanner(`Équipement « ${created.name} » enregistré avec suivi préventif.`);
+        setBanner(tx("equipmentRegisteredWithPreventiveSchedule", { v0: created.name }));
         resetEquipmentForm();
       }
       refresh();
     } catch (err) {
-      setError(
-        err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer l'équipement."
-      );
+      setError(apiErrorText(err, tx, tx("failedToRegisterEquipment")));
     }
   };
 
@@ -526,7 +523,7 @@ export function WorkforceEquipmentWorkspace({
       );
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Mise à jour du statut impossible.");
+      setError(apiErrorText(err, tx, tx("failedToRegisterEquipment")));
     }
   };
 
@@ -544,7 +541,7 @@ export function WorkforceEquipmentWorkspace({
       }
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Suppression impossible.");
+      setError(apiErrorText(err, tx, tx("couldNotDelete")));
     }
   };
 
@@ -559,11 +556,7 @@ export function WorkforceEquipmentWorkspace({
       setAlertWhatsappUrl(res.whatsapp_url);
       setBanner(res.alert_message_fr);
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.detail
-          : "Impossible de lancer le diagnostic équipement."
-      );
+      setError(apiErrorText(err, tx, tx("failedToRegisterEquipment")));
     } finally {
       setAlertingEqId(null);
     }
@@ -583,10 +576,10 @@ export function WorkforceEquipmentWorkspace({
       });
       setMTitle("");
       setMCost("0.00");
-      setBanner("Maintenance record logged.");
+      setBanner(tx("maintenanceRecordLogged"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to log maintenance.");
+      setError(apiErrorText(err, tx, tx("failedToLogMaintenance")));
     }
   };
 
@@ -594,10 +587,10 @@ export function WorkforceEquipmentWorkspace({
     setError(null);
     try {
       await updateMaintenanceRecordStatus(recordId, "resolved");
-      setBanner("Maintenance record marked resolved.");
+      setBanner(tx("maintenanceRecordMarkedResolved"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to resolve maintenance.");
+      setError(apiErrorText(err, tx, tx("failedToResolveMaintenance")));
     }
   };
 
@@ -628,7 +621,7 @@ export function WorkforceEquipmentWorkspace({
               href="/dashboard"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              Tableau de bord
+              {tx("dashboard")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -653,7 +646,7 @@ export function WorkforceEquipmentWorkspace({
                 className={buttonVariants({ variant: "primary", size: "sm" })}
               >
                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Envoyer sur WhatsApp</span>
+                <span>{tx("sendOnWhatsapp")}</span>
               </a>
             ) : null}
           </div>
@@ -671,7 +664,7 @@ export function WorkforceEquipmentWorkspace({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Maintenances en retard
+                  {tx("overdueMaintenance")}
                 </p>
                 <p className="font-serif text-3xl font-semibold text-terracotta">
                   {reminders.overdue_count}
@@ -681,7 +674,7 @@ export function WorkforceEquipmentWorkspace({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Échéances sous 14 j
+                  {tx("dueWithin14d")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">{reminders.due_soon_count}</p>
               </CardContent>
@@ -689,7 +682,7 @@ export function WorkforceEquipmentWorkspace({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Incidents ouverts
+                  {tx("openIncidents")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {reminders.open_incidents_count}
@@ -699,7 +692,7 @@ export function WorkforceEquipmentWorkspace({
             <Card>
               <CardContent className="pt-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Pannes récurrentes (90 j)
+                  {tx("recurringPatterns90d")}
                 </p>
                 <p className="font-serif text-3xl font-semibold">
                   {reminders.recurring_pattern_count}
@@ -754,21 +747,21 @@ export function WorkforceEquipmentWorkspace({
                     <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs">
                       <div className="flex items-center gap-2 font-semibold text-foreground">
                         <Camera className="h-4 w-4 text-brass" aria-hidden="true" />
-                        <span>Présence Équipe · Suivi en direct</span>
+                        <span>{tx("teamAttendanceLiveAiCameraSync")}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="sage">
-                          Employés au poste :{" "}
+                          {tx("staffOnPostAi")}{" "}
                           {visionLive.live_camera_fusion.staff_at_counter_now}
                         </Badge>
                         <Badge variant="outline">
-                          À l&apos;heure : {visionLive.staff_on_time_count}
+                          {tx("onTime3")} {visionLive.staff_on_time_count}
                         </Badge>
                         <Badge variant={visionLive.staff_late_count > 0 ? "terracotta" : "outline"}>
-                          En retard : {visionLive.staff_late_count}
+                          {tx("late5")} {visionLive.staff_late_count}
                         </Badge>
                         <Badge variant="brass">
-                          Charge salle : {visionLive.live_camera_fusion.clients_in_room_now} client(s)
+                          {tx("roomLoad")} {visionLive.live_camera_fusion.clients_in_room_now} {tx("customerS")}
                         </Badge>
                       </div>
                     </CardContent>
@@ -780,12 +773,11 @@ export function WorkforceEquipmentWorkspace({
                       <CardTitle className="flex items-center gap-2 text-base">
                         <Clock className="h-4 w-4 text-brass" aria-hidden="true" />
                         <span>
-                          Ponctualité &amp; Arrivées du jour ({visionLive.staff_punctuality_live.length})
+                          {tx("todaySArrivalsPunctuality")}{visionLive.staff_punctuality_live.length})
                         </span>
                       </CardTitle>
                       <CardDescription>
-                        Suivi automatique des heures d&apos;arrivée et de départ face aux shifts
-                        prévus — alertez le responsable ou le serveur en 1 clic en cas de retard.
+                        {tx("automaticTrackingOfArrivalAndDeparture")}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="grid gap-2.5 sm:grid-cols-2">
@@ -808,10 +800,10 @@ export function WorkforceEquipmentWorkspace({
                                 {st.employee_name} · {st.role_label}
                               </p>
                               <p className="font-mono text-muted-foreground">
-                                Prévu : {st.scheduled_start}–{st.scheduled_end}
+                                {tx("planned")} {st.scheduled_start}–{st.scheduled_end}
                                 {st.clock_in_at
-                                  ? ` · Arrivée : ${new Date(st.clock_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                                  : " · Non pointé"}
+                                  ? ` ${tx("arrived", { v0: new Date(st.clock_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}`
+                                  : ` ${tx("notClockedIn")}`}
                               </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -825,12 +817,12 @@ export function WorkforceEquipmentWorkspace({
                                 }
                               >
                                 {st.punctuality_status === "on_time"
-                                  ? "À l'heure"
+                                  ? tx("onTime2")
                                   : st.punctuality_status === "late"
-                                    ? `Retard +${st.late_minutes} min`
+                                    ? tx("lateMin", { v0: st.late_minutes })
                                     : st.punctuality_status === "not_clocked_in"
-                                      ? `Non pointé (+${st.late_minutes} min)`
-                                      : "À venir"}
+                                      ? tx("notClockedInMin", { v0: st.late_minutes })
+                                      : tx("comingUp")}
                               </Badge>
                               {isLate ? (
                                 <Button
@@ -847,7 +839,7 @@ export function WorkforceEquipmentWorkspace({
                                   }
                                 >
                                   <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Alerter</span>
+                                  <span>{tx("alert")}</span>
                                 </Button>
                               ) : null}
                             </div>
@@ -860,7 +852,7 @@ export function WorkforceEquipmentWorkspace({
                 <div className="space-y-6 lg:col-span-2">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Scheduled Shifts ({shifts.length})</CardTitle>
+                      <CardTitle>{tx("scheduledShifts")}{shifts.length})</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-2.5">
                       {shifts.map((s) => (
@@ -890,15 +882,14 @@ export function WorkforceEquipmentWorkspace({
                         <CardTitle className="flex items-center justify-between">
                           <span className="flex items-center gap-2">
                             <Clock className="h-4 w-4 text-brass" aria-hidden="true" />
-                            Attendance Log ({attendance.length})
+                            {tx("attendanceLog")}{attendance.length})
                           </span>
                           <Button size="sm" variant="secondary" onClick={handleClockIn}>
                             {t("clockIn")}
                           </Button>
                         </CardTitle>
                         <CardDescription>
-                          Factual shift attendance records only — zero automated scoring or
-                          disciplinary actions.
+                          {tx("factualShiftAttendanceRecordsOnlyZero")}
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="space-y-2.5">
@@ -910,12 +901,12 @@ export function WorkforceEquipmentWorkspace({
                             <div>
                               <p className="font-medium">{empName(a.employee_profile_id)}</p>
                               <p className="font-mono text-xs text-muted-foreground">
-                                Arrivée : {a.clock_in_at.slice(0, 16).replace("T", " ")}
+                                {tx("arrived2")} {a.clock_in_at.slice(0, 16).replace("T", " ")}
                                 {a.clock_out_at
-                                  ? ` · Départ : ${a.clock_out_at.slice(0, 16).replace("T", " ")}`
-                                  : " · En poste"}
+                                  ? ` ${tx("left", { v0: a.clock_out_at.slice(0, 16).replace("T", " ") })}`
+                                  : ` ${tx("onShift")}`}
                                 {a.worked_minutes !== null
-                                  ? ` · Durée : ${a.worked_minutes} min`
+                                  ? ` ${tx("durationMin", { v0: a.worked_minutes })}`
                                   : ""}
                               </p>
                             </div>
@@ -945,13 +936,13 @@ export function WorkforceEquipmentWorkspace({
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
                         <Plus className="h-4 w-4 text-brass" aria-hidden="true" />
-                        Schedule Shift
+                        {tx("scheduleShift")}
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleCreateShift} className="space-y-3">
                         <select
-                          aria-label="Branch"
+                          aria-label={tx("branch")}
                           value={branchId}
                           onChange={(e) => setBranchId(e.target.value)}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
@@ -964,13 +955,13 @@ export function WorkforceEquipmentWorkspace({
                           ))}
                         </select>
                         <select
-                          aria-label="Employee"
+                          aria-label={tx("employee")}
                           value={empId}
                           onChange={(e) => setEmpId(e.target.value)}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                           required
                         >
-                          <option value="">Select employee...</option>
+                          <option value="">{tx("selectEmployee")}</option>
                           {employees.map((em) => (
                             <option key={em.id} value={em.id}>
                               {em.full_name} ({em.job_title})
@@ -998,7 +989,7 @@ export function WorkforceEquipmentWorkspace({
                           />
                         </div>
                         <Input
-                          placeholder="Shift Role (e.g. Opening Barista)"
+                          placeholder={tx("shiftRoleEGOpeningBarista")}
                           value={roleLabel}
                           onChange={(e) => setRoleLabel(e.target.value)}
                           required
@@ -1024,7 +1015,7 @@ export function WorkforceEquipmentWorkspace({
                             ))}
                         </select>
                         <Button type="submit" className="w-full">
-                          Schedule Shift
+                          {tx("scheduleShift")}
                         </Button>
                       </form>
                     </CardContent>
@@ -1038,7 +1029,7 @@ export function WorkforceEquipmentWorkspace({
               <div className="grid gap-6 lg:grid-cols-2">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Operational Checklists & Tasks ({tasks.length})</CardTitle>
+                    <CardTitle>{tx("operationalChecklistsTasks")}{tasks.length})</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-2">
@@ -1066,7 +1057,7 @@ export function WorkforceEquipmentWorkspace({
                               variant="secondary"
                               onClick={() => handleToggleTaskDone(tk)}
                             >
-                              {tk.status === "completed" ? "Reopen" : "Complete"}
+                              {tk.status === "completed" ? tx("reopen") : tx("complete")}
                             </Button>
                           )}
                         </div>
@@ -1078,37 +1069,37 @@ export function WorkforceEquipmentWorkspace({
                         className="space-y-2 border-t border-border pt-4"
                       >
                         <Input
-                          placeholder="New checklist task..."
+                          placeholder={tx("newChecklistTask")}
                           value={taskTitle}
                           onChange={(e) => setTaskTitle(e.target.value)}
                           required
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <select
-                            aria-label="Category"
+                            aria-label={tx("category")}
                             value={taskCategory}
                             onChange={(e) => setTaskCategory(e.target.value)}
                             className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
                           >
-                            <option value="opening">Opening</option>
-                            <option value="service">Service</option>
-                            <option value="cleaning">Cleaning</option>
-                            <option value="closing">Closing</option>
-                            <option value="maintenance">Maintenance</option>
+                            <option value="opening">{tx("opening2")}</option>
+                            <option value="service">{tx("service")}</option>
+                            <option value="cleaning">{tx("cleaning")}</option>
+                            <option value="closing">{tx("closing2")}</option>
+                            <option value="maintenance">{tx("maintenance2")}</option>
                           </select>
                           <select
-                            aria-label="Priority"
+                            aria-label={tx("priority")}
                             value={taskPriority}
                             onChange={(e) => setTaskPriority(e.target.value)}
                             className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
                           >
-                            <option value="low">Low</option>
-                            <option value="normal">Normal</option>
-                            <option value="high">High</option>
+                            <option value="low">{tx("low")}</option>
+                            <option value="normal">{tx("normal")}</option>
+                            <option value="high">{tx("high")}</option>
                           </select>
                         </div>
                         <Button type="submit" size="sm" className="w-full">
-                          Add Task
+                          {tx("addTask")}
                         </Button>
                       </form>
                     )}
@@ -1117,7 +1108,7 @@ export function WorkforceEquipmentWorkspace({
 
                 <Card>
                   <CardHeader>
-                    <CardTitle>Shift Handovers ({handovers.length})</CardTitle>
+                    <CardTitle>{tx("shiftHandovers")}{handovers.length})</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-2.5">
@@ -1128,7 +1119,7 @@ export function WorkforceEquipmentWorkspace({
                               {ho.handover_date} · {ho.shift_label}
                             </span>
                             {ho.acknowledged_at ? (
-                              <Badge variant="sage">Acknowledged</Badge>
+                              <Badge variant="sage">{tx("acknowledged")}</Badge>
                             ) : (
                               canManageWorkforce && (
                                 <Button
@@ -1144,7 +1135,7 @@ export function WorkforceEquipmentWorkspace({
                           <p className="text-sm">{ho.summary}</p>
                           {ho.equipment_note && (
                             <p className="text-xs text-muted-foreground">
-                              Equipment: {ho.equipment_note}
+                              {tx("equipment")} {ho.equipment_note}
                             </p>
                           )}
                         </div>
@@ -1157,7 +1148,7 @@ export function WorkforceEquipmentWorkspace({
                         className="space-y-2 border-t border-border pt-4"
                       >
                         <select
-                          aria-label="Shift label"
+                          aria-label={tx("shiftLabel")}
                           value={hoShiftLabel}
                           onChange={(e) =>
                             setHoShiftLabel(
@@ -1166,24 +1157,24 @@ export function WorkforceEquipmentWorkspace({
                           }
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="morning">Morning</option>
-                          <option value="afternoon">Afternoon</option>
-                          <option value="evening">Evening</option>
-                          <option value="closing">Closing</option>
+                          <option value="morning">{tx("morning")}</option>
+                          <option value="afternoon">{tx("afternoon")}</option>
+                          <option value="evening">{tx("evening")}</option>
+                          <option value="closing">{tx("closing2")}</option>
                         </select>
                         <Input
-                          placeholder="Shift handover summary..."
+                          placeholder={tx("shiftHandoverSummary")}
                           value={hoSummary}
                           onChange={(e) => setHoSummary(e.target.value)}
                           required
                         />
                         <Input
-                          placeholder="Optional equipment observation..."
+                          placeholder={tx("optionalEquipmentObservation")}
                           value={hoEquipNote}
                           onChange={(e) => setHoEquipNote(e.target.value)}
                         />
                         <Button type="submit" size="sm" className="w-full">
-                          Log Shift Handover
+                          {tx("logShiftHandover")}
                         </Button>
                       </form>
                     )}
@@ -1200,7 +1191,7 @@ export function WorkforceEquipmentWorkspace({
                 <Card className="lg:col-span-5">
                   <CardHeader>
                     <CardTitle className="flex items-center justify-between gap-2 text-base">
-                      <span>Parc matériel ({equipment.length})</span>
+                      <span>{tx("equipmentAssets")}{equipment.length})</span>
                       {editingEqId ? (
                         <Button
                           size="sm"
@@ -1208,7 +1199,7 @@ export function WorkforceEquipmentWorkspace({
                           variant="ghost"
                           onClick={resetEquipmentForm}
                         >
-                          Annuler
+                          {tx("cancel")}
                         </Button>
                       ) : null}
                     </CardTitle>
@@ -1279,39 +1270,43 @@ export function WorkforceEquipmentWorkspace({
                         className="space-y-2.5 border-t border-border pt-4"
                       >
                         <p className="text-xs font-semibold uppercase tracking-wider text-brass">
-                          {editingEqId ? "Modifier l'équipement" : "Ajouter un équipement"}
+                          {editingEqId ? tx("edit") : tx("registerEquipment")}
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Code (ex. ESP-01)"
+                            placeholder={tx("assetCodeEGEspLm")}
                             disabled={Boolean(editingEqId)}
                             value={eqCode}
                             onChange={(e) => setEqCode(e.target.value.toUpperCase())}
                             required
                           />
                           <select
-                            aria-label="Type de matériel"
+                            aria-label={tx("equipmentType")}
                             disabled={Boolean(editingEqId)}
                             value={eqType}
                             onChange={(e) => setEqType(e.target.value)}
                             className="h-11 w-full rounded-xl border border-input bg-background px-2.5 text-xs"
                           >
-                            {Object.entries(EQUIPMENT_TYPE_LABELS).map(([k, lbl]) => (
-                              <option key={k} value={k}>
-                                {lbl}
-                              </option>
-                            ))}
+                            <option value="espresso_machine">{tx("espressoMachine")}</option>
+                            <option value="grinder">{tx("grinder")}</option>
+                            <option value="refrigerator">{tx("refrigerator")}</option>
+                            <option value="freezer">{tx("freezer")}</option>
+                            <option value="pos_terminal">{tx("posTerminal")}</option>
+                            <option value="receipt_printer">{tx("receiptPrinter")}</option>
+                            <option value="camera">{tx("camera")}</option>
+                            <option value="network">{tx("network")}</option>
+                            <option value="other">{tx("other")}</option>
                           </select>
                         </div>
                         <Input
-                          placeholder="Nom (ex. La Marzocco Linea PB 2 groupes)"
+                          placeholder={tx("nameEGLaMarzoccoLinea")}
                           value={eqName}
                           onChange={(e) => setEqName(e.target.value)}
                           required
                         />
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Marque"
+                            placeholder={tx("brand")}
                             value={eqBrand}
                             onChange={(e) => setEqBrand(e.target.value)}
                           />
@@ -1323,14 +1318,14 @@ export function WorkforceEquipmentWorkspace({
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            label="Entretien tous les (jours)"
+                            label={tx("intervalDays")}
                             type="number"
                             min={1}
                             value={eqInterval}
                             onChange={(e) => setEqInterval(e.target.value)}
                           />
                           <Input
-                            label="Fin de garantie"
+                            label={tx("warrantyExpiration")}
                             type="date"
                             value={eqWarranty}
                             onChange={(e) => setEqWarranty(e.target.value)}
@@ -1338,7 +1333,7 @@ export function WorkforceEquipmentWorkspace({
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Technicien / SAV"
+                            placeholder={tx("serviceProvider")}
                             value={eqProvider}
                             onChange={(e) => setEqProvider(e.target.value)}
                           />
@@ -1349,7 +1344,7 @@ export function WorkforceEquipmentWorkspace({
                           />
                         </div>
                         <Button type="submit" variant="gold" size="sm" className="w-full">
-                          {editingEqId ? "Enregistrer les modifications" : "Enregistrer l'équipement"}
+                          {editingEqId ? tx("saveChanges") : tx("registerAsset")}
                         </Button>
                       </form>
                     )}
@@ -1413,7 +1408,7 @@ export function WorkforceEquipmentWorkspace({
                                 onClick={() => startEditEquipment(selectedEq)}
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
-                                <span>Modifier</span>
+                                <span>{tx("edit")}</span>
                               </Button>
                               {confirmDeleteEqId === selectedEq.id ? (
                                 <div className="inline-flex items-center gap-1 rounded-lg border border-terracotta/50 bg-terracotta/10 px-1.5 py-0.5">
@@ -1423,7 +1418,7 @@ export function WorkforceEquipmentWorkspace({
                                     variant="destructive"
                                     onClick={() => void handleDeleteEquipment(selectedEq)}
                                   >
-                                    Confirmer
+                                    {tx("confirm")}
                                   </Button>
                                   <Button
                                     size="sm"
@@ -1439,7 +1434,7 @@ export function WorkforceEquipmentWorkspace({
                                   size="sm"
                                   type="button"
                                   variant="ghost"
-                                  aria-label={`Supprimer ${selectedEq.name}`}
+                                  aria-label={tx("delete", { v0: selectedEq.name })}
                                   onClick={() => setConfirmDeleteEqId(selectedEq.id)}
                                 >
                                   <Trash2 className="h-3.5 w-3.5 text-terracotta" />
@@ -1654,17 +1649,15 @@ export function WorkforceEquipmentWorkspace({
             {tab === "reminders" && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Rappels préventifs &amp; Alertes matériel</CardTitle>
+                  <CardTitle>{tx("preventiveRemindersIncidentPatterns")}</CardTitle>
                   <CardDescription>
-                    Échéances d&apos;entretien, incidents ouverts et pannes répétées sur 90 jours.
-                    Lancez un diagnostic ou prévenez votre technicien SAV en 1 clic.
+                    {tx("evidenceBasedMaintenanceRemindersRecurringPatterns")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {!reminders || reminders.reminders.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      Tout votre matériel est à jour : zéro retard d&apos;entretien et aucun
-                      incident ouvert.
+                      {tx("allRegisteredEquipmentIsUpTo")}
                     </p>
                   ) : (
                     reminders.reminders.map((rem, idx) => (

@@ -48,7 +48,6 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   changeMyPassword,
   confirmMfa,
   createBranch,
@@ -73,16 +72,17 @@ import {
   type OpeningHoursMap,
   type OrganizationData,
 } from "@/lib/api";
+import { apiErrorText, labelText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 const WEEK_DAYS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: "mon", label: "Lundi" },
-  { key: "tue", label: "Mardi" },
-  { key: "wed", label: "Mercredi" },
-  { key: "thu", label: "Jeudi" },
-  { key: "fri", label: "Vendredi" },
-  { key: "sat", label: "Samedi" },
-  { key: "sun", label: "Dimanche" },
+  { key: "mon", label: "monday" },
+  { key: "tue", label: "tuesday" },
+  { key: "wed", label: "wednesday" },
+  { key: "thu", label: "thursday" },
+  { key: "fri", label: "friday" },
+  { key: "sat", label: "saturday" },
+  { key: "sun", label: "sunday" },
 ];
 
 const DEFAULT_HOURS: OpeningHoursMap = {
@@ -109,7 +109,7 @@ function getInitials(name: string): string {
 
 async function compressLogoToDataUrl(file: File): Promise<string> {
   if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-    throw new Error("Format accepté uniquement : PNG, JPEG ou WebP.");
+    throw new Error("acceptedFormatsOnlyPngJpegOr");
   }
   return new Promise((resolve, reject) => {
     const img = new window.Image();
@@ -140,13 +140,14 @@ async function compressLogoToDataUrl(file: File): Promise<string> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("Image illisible."));
+      reject(new Error("thisImageCannotBeRead"));
     };
     img.src = url;
   });
 }
 
 export function OwnerProfileWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("profile");
   const tAuth = useTranslations("auth");
   const tBrand = useTranslations("brand");
@@ -278,10 +279,10 @@ export function OwnerProfileWorkspace() {
         full_name: profName.trim(),
         phone_number: profPhone.trim() || null,
       });
-      setNotice("Vos informations personnelles ont été enregistrées.");
+      setNotice(tx("yourPersonalDetailsWereSaved"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Mise à jour du profil impossible.");
+      setError(apiErrorText(err, tx, tx("yourProfileCouldNotBeUpdated")));
     } finally {
       setSavingProfile(false);
     }
@@ -295,10 +296,10 @@ export function OwnerProfileWorkspace() {
       const dataUrl = await compressLogoToDataUrl(file);
       setCafeLogoUrl(dataUrl);
       await updateCurrentOrganization({ logo_data_url: dataUrl });
-      setNotice("Logo du café enregistré ! Il s'affiche désormais dans votre menu QR et vos rapports.");
+      setNotice(tx("cafeLogoSavedItNowShows"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Impossible d'enregistrer ce logo.");
+      setError(err instanceof Error ? labelText(tx, err.message) : tx("thisLogoCouldNotBeSaved"));
     }
   };
 
@@ -315,10 +316,10 @@ export function OwnerProfileWorkspace() {
         contact_phone: cafePhone.trim() || null,
         logo_data_url: cafeLogoUrl,
       });
-      setNotice("Identité du café mise à jour sur toute la plateforme.");
+      setNotice(tx("cafeDetailsUpdatedEverywhere"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Mise à jour impossible.");
+      setError(apiErrorText(err, tx, tx("updateFailed")));
     } finally {
       setSavingOrg(false);
     }
@@ -331,11 +332,11 @@ export function OwnerProfileWorkspace() {
     try {
       await updateCurrentOrganization({ opening_hours: hours });
       setNotice(
-        "Horaires d'ouverture et de fermeture enregistrés ! Les caméras IA, le menu client et le bilan du soir sont synchronisés."
+        tx("openingHoursSavedAiCamerasCustomer")
       );
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible d'enregistrer les horaires.");
+      setError(apiErrorText(err, tx, tx("theHoursCouldNotBeSaved")));
     } finally {
       setSavingOrg(false);
     }
@@ -351,10 +352,10 @@ export function OwnerProfileWorkspace() {
         daily_report_enabled: dailyEnabled,
         daily_report_email: dailyEmail.trim() || null,
       });
-      setNotice("Préférences du bilan journalier par e-mail enregistrées.");
+      setNotice(tx("dailyReportEmailSettingsSaved"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Enregistrement impossible.");
+      setError(apiErrorText(err, tx, tx("couldNotSave")));
     } finally {
       setSavingOrg(false);
     }
@@ -367,7 +368,7 @@ export function OwnerProfileWorkspace() {
       const rep = await fetchDailyReportPreview();
       setDailyPreview(rep);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de charger l'aperçu.");
+      setError(apiErrorText(err, tx, tx("thePreviewCouldNotBeLoaded")));
     } finally {
       setLoadingReport(false);
     }
@@ -382,11 +383,11 @@ export function OwnerProfileWorkspace() {
       setDailyPreview(rep);
       setNotice(
         rep.email_delivery_status === "sent"
-          ? `Bilan journalier détaillé envoyé par e-mail à ${rep.recipient_email} !`
-          : `Bilan journalier généré pour ${rep.recipient_email} (statut : ${rep.email_delivery_status ?? "ok"}).`
+          ? tx("dailyReportSentByEmailTo", { v0: rep.recipient_email ?? "" })
+          : tx("dailyReportCreatedForStatus", { v0: rep.recipient_email ?? "", v1: rep.email_delivery_status ?? "ok" })
       );
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible d'envoyer le bilan.");
+      setError(apiErrorText(err, tx, tx("theReportCouldNotBeSent")));
     } finally {
       setSendingReport(false);
     }
@@ -408,12 +409,12 @@ export function OwnerProfileWorkspace() {
       setNewPass("");
       setConfPass("");
       setNotice(
-        `Mot de passe modifié avec succès (${res.other_sessions_revoked} autre(s) session(s) déconnectée(s)).`
+        tx("passwordChangedOtherSessionSSigned", { v0: res.other_sessions_revoked })
       );
       setRefreshTick((n) => n + 1);
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.detail : "Impossible de changer le mot de passe."
+        apiErrorText(err, tx, tx("thePasswordCouldNotBeChanged"))
       );
     } finally {
       setChangingPass(false);
@@ -424,10 +425,10 @@ export function OwnerProfileWorkspace() {
     setError(null);
     try {
       await revokeActiveSession(sessionId);
-      setNotice("Session révoquée.");
+      setNotice(tx("sessionClosed"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Impossible de révoquer cette session.");
+      setError(apiErrorText(err, tx, tx("thisSessionCouldNotBeClosed")));
     }
   };
 
@@ -444,7 +445,7 @@ export function OwnerProfileWorkspace() {
       router.replace("/login");
     } catch (err) {
       setError(
-        err instanceof ApiClientError ? err.detail : "Impossible de supprimer le compte."
+        apiErrorText(err, tx, tx("theAccountCouldNotBeDeleted"))
       );
       setDeleting(false);
     }
@@ -458,7 +459,7 @@ export function OwnerProfileWorkspace() {
       setNotice(t("orgSwitched"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to switch organization.");
+      setError(apiErrorText(err, tx, tx("unableToSwitchOrganization")));
     }
   };
 
@@ -480,7 +481,7 @@ export function OwnerProfileWorkspace() {
       setNotice(t("branchCreated"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to create branch.");
+      setError(apiErrorText(err, tx, tx("unableToCreateBranch")));
     }
   };
 
@@ -491,7 +492,7 @@ export function OwnerProfileWorkspace() {
       const data = await setupMfa();
       setMfaSetup(data);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to start MFA.");
+      setError(apiErrorText(err, tx, tx("unableToStartMfa")));
     }
   };
 
@@ -506,7 +507,7 @@ export function OwnerProfileWorkspace() {
       setNotice(t("mfaEnabledNotice"));
       setRefreshTick((n) => n + 1);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Invalid verification code.");
+      setError(apiErrorText(err, tx, tx("invalidVerificationCode")));
     }
   };
 
@@ -595,7 +596,7 @@ export function OwnerProfileWorkspace() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={cafeLogoUrl}
-                  alt={org?.name ?? "Logo du café"}
+                  alt={org?.name ?? tx("cafeLogo")}
                   className="h-16 w-16 sm:h-20 sm:w-20 shrink-0 rounded-3xl border-2 border-brass/65 bg-white/10 object-cover shadow-[0_0_32px_rgba(200,146,76,0.4)]"
                 />
               ) : (
@@ -681,19 +682,19 @@ export function OwnerProfileWorkspace() {
             <CardContent className="space-y-4">
               <form onSubmit={handleSaveProfile} className="space-y-3">
                 <Input
-                  label="Nom complet"
+                  label={tx("fullName2")}
                   required
                   value={profName}
                   onChange={(e) => setProfName(e.target.value)}
                 />
                 <Input
-                  label="Téléphone personnel / WhatsApp (+212...)"
+                  label={tx("personalPhoneWhatsapp212")}
                   placeholder="+212 6 00 00 00 00"
                   value={profPhone}
                   onChange={(e) => setProfPhone(e.target.value)}
                 />
                 <div className="flex items-center justify-between rounded-xl border border-border bg-muted/35 px-3.5 py-2.5 text-xs">
-                  <span className="text-muted-foreground">E-mail · Langue ({locale.toUpperCase()})</span>
+                  <span className="text-muted-foreground">{tx("emailLanguage")}{locale.toUpperCase()})</span>
                   <span className="font-mono text-foreground">{authMe.user.email}</span>
                 </div>
                 <Button
@@ -703,7 +704,7 @@ export function OwnerProfileWorkspace() {
                   disabled={savingProfile}
                   className="w-full"
                 >
-                  {savingProfile ? "Enregistrement..." : "Enregistrer mes informations"}
+                  {savingProfile ? tx("saving") : tx("saveMyDetails")}
                 </Button>
               </form>
 
@@ -723,11 +724,10 @@ export function OwnerProfileWorkspace() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <ImagePlus className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <span>Identité &amp; Logo du Café</span>
+                  <span>{tx("cafeDetailsLogo")}</span>
                 </CardTitle>
                 <CardDescription>
-                  Votre logo s&apos;affiche automatiquement sur votre carte client QR, l&apos;aperçu
-                  menu pro et vos bilans quotidiens par e-mail.
+                  {tx("yourLogoShowsAutomaticallyOnThe")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -745,9 +745,9 @@ export function OwnerProfileWorkspace() {
                     </div>
                   )}
                   <div className="flex-1 min-w-[200px] space-y-2">
-                    <p className="text-xs font-semibold text-foreground">Logo officiel du café</p>
+                    <p className="text-xs font-semibold text-foreground">{tx("officialCafeLogo")}</p>
                     <p className="text-[11px] text-muted-foreground">
-                      PNG, JPEG ou WebP (optimisé automatiquement pour un affichage instantané).
+                      {tx("pngJpegOrWebpOptimisedAutomatically")}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <label
@@ -757,7 +757,7 @@ export function OwnerProfileWorkspace() {
                         )}
                       >
                         <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{cafeLogoUrl ? "Changer le logo" : "Ajouter un logo"}</span>
+                        <span>{cafeLogoUrl ? tx("changeLogo") : tx("addALogo")}</span>
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
@@ -776,12 +776,12 @@ export function OwnerProfileWorkspace() {
                           onClick={() => {
                             setCafeLogoUrl(null);
                             void updateCurrentOrganization({ logo_data_url: "" }).then(() => {
-                              setNotice("Logo retiré.");
+                              setNotice(tx("logoRemoved"));
                               setRefreshTick((n) => n + 1);
                             });
                           }}
                         >
-                          Retirer
+                          {tx("remove")}
                         </Button>
                       ) : null}
                     </div>
@@ -791,33 +791,33 @@ export function OwnerProfileWorkspace() {
                 <form onSubmit={handleSaveCafeIdentity} className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Input
-                      label="Nom du café"
+                      label={tx("cafeName")}
                       required
                       value={cafeName}
                       onChange={(e) => setCafeName(e.target.value)}
                     />
                     <Input
-                      label="Ville"
+                      label={tx("city")}
                       value={cafeCity}
                       onChange={(e) => setCafeCity(e.target.value)}
                     />
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Input
-                      label="Téléphone du café"
+                      label={tx("cafePhone")}
                       placeholder="+212 5..."
                       value={cafePhone}
                       onChange={(e) => setCafePhone(e.target.value)}
                     />
                     <Input
-                      label="Description affichée sur le menu client"
-                      placeholder="Torréfaction maison, pâtisseries artisanales..."
+                      label={tx("descriptionShownOnTheCustomerMenu")}
+                      placeholder={tx("houseRoastHandmadePastries")}
                       value={cafeDesc}
                       onChange={(e) => setCafeDesc(e.target.value)}
                     />
                   </div>
                   <Button type="submit" variant="primary" size="sm" disabled={savingOrg}>
-                    {savingOrg ? "Enregistrement..." : "Enregistrer l'identité du café"}
+                    {savingOrg ? tx("saving") : tx("saveCafeDetails")}
                   </Button>
                 </form>
               </CardContent>
@@ -831,11 +831,10 @@ export function OwnerProfileWorkspace() {
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <span>Horaires d&apos;ouverture &amp; fermeture du café</span>
+                    <span>{tx("cafeOpeningClosingHours")}</span>
                   </CardTitle>
                   <CardDescription>
-                    L&apos;IA, vos caméras, la carte client QR et le bilan automatique du soir
-                    suivent exactement ces horaires (modifiables à tout moment).
+                    {tx("theAiYourCamerasTheQr")}
                   </CardDescription>
                 </div>
                 <Button
@@ -851,7 +850,7 @@ export function OwnerProfileWorkspace() {
                     setHours(next);
                   }}
                 >
-                  Appliquer Lundi à toute la semaine
+                  {tx("applyMondayToTheWholeWeek")}
                 </Button>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -875,16 +874,16 @@ export function OwnerProfileWorkspace() {
                                 }))
                               }
                             />
-                            <span>{day.label}</span>
+                            <span>{tx(day.label)}</span>
                           </label>
                         </div>
                         {entry.closed ? (
-                          <Badge variant="outline">Fermé</Badge>
+                          <Badge variant="outline">{tx("closed")}</Badge>
                         ) : (
                           <div className="flex items-center gap-2">
                             <input
                               type="time"
-                              aria-label={`Ouverture ${day.label}`}
+                              aria-label={tx("opening", { v0: tx(day.label) })}
                               value={entry.open}
                               onChange={(e) =>
                                 setHours((prev) => ({
@@ -897,7 +896,7 @@ export function OwnerProfileWorkspace() {
                             <span className="text-muted-foreground">→</span>
                             <input
                               type="time"
-                              aria-label={`Fermeture ${day.label}`}
+                              aria-label={tx("closing", { v0: tx(day.label) })}
                               value={entry.close}
                               onChange={(e) =>
                                 setHours((prev) => ({
@@ -921,7 +920,7 @@ export function OwnerProfileWorkspace() {
                   onClick={() => void handleSaveOpeningHours()}
                   className="w-full"
                 >
-                  {savingOrg ? "Enregistrement..." : "Enregistrer les horaires du café"}
+                  {savingOrg ? tx("saving") : tx("saveOpeningHours")}
                 </Button>
               </CardContent>
             </Card>
@@ -933,11 +932,10 @@ export function OwnerProfileWorkspace() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <FileBarChart2 className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <span>Bilan Journalier par E-mail</span>
+                  <span>{tx("dailyReportByEmail")}</span>
                 </CardTitle>
                 <CardDescription>
-                  Reçu automatiquement à la fermeture du café : ventes TTC, top produits, caméras,
-                  stocks bas, ponctualité équipe et plan d&apos;action IA.
+                  {tx("receivedAutomaticallyAtClosingTimeSales")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -948,10 +946,10 @@ export function OwnerProfileWorkspace() {
                       checked={dailyEnabled}
                       onChange={(e) => setDailyEnabled(e.target.checked)}
                     />
-                    <span>Activer l&apos;envoi automatique chaque soir à la fermeture</span>
+                    <span>{tx("sendAutomaticallyEveryEveningAtClosing")}</span>
                   </label>
                   <Input
-                    label="E-mail destinataire du bilan"
+                    label={tx("emailThatReceivesTheReport")}
                     type="email"
                     value={dailyEmail}
                     onChange={(e) => setDailyEmail(e.target.value)}
@@ -959,7 +957,7 @@ export function OwnerProfileWorkspace() {
                   />
                   {canManageOrg ? (
                     <Button type="submit" size="sm" variant="secondary" disabled={savingOrg} className="w-full">
-                      Enregistrer les préférences d&apos;envoi
+                      {tx("saveSendingSettings")}
                     </Button>
                   ) : null}
                 </form>
@@ -974,7 +972,7 @@ export function OwnerProfileWorkspace() {
                     className="flex-1"
                   >
                     <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{loadingReport ? "Chargement..." : "Aperçu du jour"}</span>
+                    <span>{loadingReport ? tx("loading") : tx("todaySPreview")}</span>
                   </Button>
                   <Button
                     type="button"
@@ -985,7 +983,7 @@ export function OwnerProfileWorkspace() {
                     className="flex-1"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{sendingReport ? "Envoi..." : "Envoyer maintenant"}</span>
+                    <span>{sendingReport ? tx("sending") : tx("sendNow")}</span>
                   </Button>
                 </div>
 
@@ -993,7 +991,7 @@ export function OwnerProfileWorkspace() {
                   <div className="space-y-2.5 rounded-2xl border border-brass/40 bg-muted/30 p-3.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-foreground">
-                        Bilan du {dailyPreview.report_date}
+                        {tx("reportOf")} {dailyPreview.report_date}
                       </span>
                       <Badge variant="brass">
                         {dailyPreview.total_revenue} {dailyPreview.currency}
@@ -1001,18 +999,18 @@ export function OwnerProfileWorkspace() {
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div className="rounded-lg bg-background p-2">
-                        Commandes : <strong>{dailyPreview.orders_count}</strong> (QR{" "}
+                        {tx("orders2")} <strong>{dailyPreview.orders_count}</strong> (QR{" "}
                         {dailyPreview.qr_orders_count})
                       </div>
                       <div className="rounded-lg bg-background p-2">
-                        Affluence : <strong>{dailyPreview.people_entries_today}</strong> entrées
+                        {tx("traffic")} <strong>{dailyPreview.people_entries_today}</strong> {tx("entries")}
                       </div>
                       <div className="rounded-lg bg-background p-2">
-                        Équipe : <strong>{dailyPreview.staff_on_time}/{dailyPreview.shifts_scheduled}</strong>{" "}
-                        à l&apos;heure
+                        {tx("team2")} <strong>{dailyPreview.staff_on_time}/{dailyPreview.shifts_scheduled}</strong>{" "}
+                        {tx("onTime")}
                       </div>
                       <div className="rounded-lg bg-background p-2">
-                        Stocks bas : <strong>{dailyPreview.low_stock_count}</strong>
+                        {tx("lowStock3")} <strong>{dailyPreview.low_stock_count}</strong>
                       </div>
                     </div>
                     {dailyPreview.recommendations_fr.length > 0 ? (
@@ -1033,24 +1031,23 @@ export function OwnerProfileWorkspace() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Lock className="h-4 w-4 text-primary" aria-hidden="true" />
-                <span>Changer le mot de passe</span>
+                <span>{tx("changePassword")}</span>
               </CardTitle>
               <CardDescription>
-                Minimum 10 caractères. Les autres appareils connectés seront déconnectés
-                automatiquement.
+                {tx("atLeast10CharactersOtherConnected")}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleChangePassword} className="space-y-3">
                 <Input
-                  label="Mot de passe actuel"
+                  label={tx("currentPassword")}
                   type="password"
                   required
                   value={curPass}
                   onChange={(e) => setCurPass(e.target.value)}
                 />
                 <Input
-                  label="Nouveau mot de passe (10+ caractères)"
+                  label={tx("newPassword10Characters")}
                   type="password"
                   required
                   minLength={10}
@@ -1058,7 +1055,7 @@ export function OwnerProfileWorkspace() {
                   onChange={(e) => setNewPass(e.target.value)}
                 />
                 <Input
-                  label="Confirmer le nouveau mot de passe"
+                  label={tx("confirmTheNewPassword")}
                   type="password"
                   required
                   minLength={10}
@@ -1072,7 +1069,7 @@ export function OwnerProfileWorkspace() {
                   disabled={changingPass}
                   className="w-full"
                 >
-                  {changingPass ? "Mise à jour..." : "Mettre à jour le mot de passe"}
+                  {changingPass ? tx("updating") : tx("updatePassword")}
                 </Button>
               </form>
             </CardContent>
@@ -1198,7 +1195,7 @@ export function OwnerProfileWorkspace() {
                 <div className="space-y-2 border-t border-border pt-4">
                   <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                     <Laptop className="h-3.5 w-3.5 text-primary" />
-                    <span>Appareils connectés ({sessions.length})</span>
+                    <span>{tx("connectedDevices")}{sessions.length})</span>
                   </p>
                   <div className="space-y-1.5">
                     {sessions.slice(0, 5).map((s) => (
@@ -1208,22 +1205,22 @@ export function OwnerProfileWorkspace() {
                       >
                         <div className="min-w-0">
                           <p className="truncate font-medium text-foreground">
-                            {s.user_agent ? s.user_agent.slice(0, 62) : "Navigateur Web"}
+                            {s.user_agent ? s.user_agent.slice(0, 62) : tx("webBrowser")}
                           </p>
                           <p className="font-mono text-[10px] text-muted-foreground">
-                            {s.ip_address ?? "IP masquée"} ·{" "}
+                            {s.ip_address ?? tx("ipHidden")} ·{" "}
                             {new Date(s.created_at).toLocaleString()}
                           </p>
                         </div>
                         {s.is_current ? (
-                          <Badge variant="sage">Session actuelle</Badge>
+                          <Badge variant="sage">{tx("thisSession")}</Badge>
                         ) : (
                           <Button
                             size="sm"
                             variant="ghost"
                             onClick={() => void handleRevokeSession(s.id)}
                           >
-                            Déconnecter
+                            {tx("signOut")}
                           </Button>
                         )}
                       </div>
@@ -1396,11 +1393,10 @@ export function OwnerProfileWorkspace() {
                 <div className="rounded-2xl border border-terracotta/40 bg-terracotta/8 p-3.5 space-y-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-terracotta">
                     <AlertTriangle className="h-4 w-4" />
-                    <span>Zone de danger — Suppression du compte</span>
+                    <span>{tx("dangerZoneDeleteAccount")}</span>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Désactive définitivement votre compte, révoque toutes vos sessions et anonymise
-                    vos données personnelles (conformité Loi 09-08).
+                    {tx("permanentlyTurnsOffYourAccountCloses")}
                   </p>
                   <Button
                     type="button"
@@ -1410,7 +1406,7 @@ export function OwnerProfileWorkspace() {
                     className="w-full"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Supprimer mon compte</span>
+                    <span>{tx("deleteMyAccount")}</span>
                   </Button>
                 </div>
               </div>
@@ -1425,17 +1421,17 @@ export function OwnerProfileWorkspace() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/70 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Supprimer mon compte"
+          aria-label={tx("deleteMyAccount")}
         >
           <Card className="w-full max-w-md border-terracotta/55 shadow-2xl">
             <CardHeader className="flex-row items-start justify-between gap-2">
               <div className="space-y-1">
                 <CardTitle className="flex items-center gap-2 text-terracotta">
                   <AlertTriangle className="h-5 w-5" />
-                  <span>Supprimer définitivement mon compte</span>
+                  <span>{tx("permanentlyDeleteMyAccount")}</span>
                 </CardTitle>
                 <CardDescription>
-                  Action irréversible : toutes vos sessions seront immédiatement fermées.
+                  {tx("thisCannotBeUndoneAllYour")}
                 </CardDescription>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setDeleteOpen(false)}>
@@ -1445,7 +1441,7 @@ export function OwnerProfileWorkspace() {
             <CardContent>
               <form onSubmit={handleConfirmDeleteAccount} className="space-y-3.5">
                 <Input
-                  label="Confirmez votre mot de passe"
+                  label={tx("confirmYourPassword")}
                   type="password"
                   required
                   value={deletePass}
@@ -1453,7 +1449,7 @@ export function OwnerProfileWorkspace() {
                 />
                 {authMe.user.mfa_enabled ? (
                   <Input
-                    label="Code MFA (6 chiffres)"
+                    label={tx("mfaCode6Digits")}
                     required
                     value={deleteMfa}
                     onChange={(e) => setDeleteMfa(e.target.value)}
@@ -1461,7 +1457,7 @@ export function OwnerProfileWorkspace() {
                   />
                 ) : null}
                 <Input
-                  label='Tapez "SUPPRIMER" pour confirmer'
+                  label={tx("typeSupprimerToConfirm")}
                   required
                   value={deletePhrase}
                   onChange={(e) => setDeletePhrase(e.target.value)}
@@ -1469,7 +1465,7 @@ export function OwnerProfileWorkspace() {
                 />
                 <div className="flex justify-end gap-2 pt-2">
                   <Button type="button" variant="secondary" onClick={() => setDeleteOpen(false)}>
-                    Annuler
+                    {tx("cancel")}
                   </Button>
                   <Button
                     type="submit"
@@ -1479,7 +1475,7 @@ export function OwnerProfileWorkspace() {
                     }
                   >
                     <Trash2 className="h-4 w-4" />
-                    <span>{deleting ? "Suppression..." : "Confirmer la suppression"}</span>
+                    <span>{deleting ? tx("deleting") : tx("confirmDeletion")}</span>
                   </Button>
                 </div>
               </form>

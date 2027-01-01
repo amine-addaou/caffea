@@ -28,7 +28,6 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   fetchAIConversationDetail,
   fetchAIConversations,
   fetchAIUsageSummary,
@@ -38,6 +37,7 @@ import {
   type AIToolExecutionData,
   type AIUsageSummaryData,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 const QUICK_PROMPTS: Record<AppLocale, string[]> = {
@@ -72,6 +72,7 @@ const QUICK_PROMPTS: Record<AppLocale, string[]> = {
 };
 
 export function AIAssistantWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("aiAssistant");
   const tBrand = useTranslations("brand");
   const uiLocale = useLocale() as AppLocale;
@@ -116,9 +117,7 @@ export function AIAssistantWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Sign in with AI Assistant permission to query live business intelligence."
+          apiErrorText(err, tx, tx("signInWithAiAssistantPermission"))
         );
       }
     }
@@ -127,7 +126,7 @@ export function AIAssistantWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   const handleSelectConversation = async (convId: string) => {
     setError(null);
@@ -138,7 +137,7 @@ export function AIAssistantWorkspace() {
       setAiLocale(detail.conversation.response_locale as AppLocale);
       setMessages(detail.messages);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to load conversation.");
+      setError(apiErrorText(err, tx, tx("unableToLoadConversation")));
     } finally {
       setLoadingConversation(false);
     }
@@ -172,7 +171,7 @@ export function AIAssistantWorkspace() {
       setMessages(detail.messages);
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(err instanceof ApiClientError ? err.detail : "AI assistant request failed.");
+        setError(apiErrorText(err, tx, tx("aiAssistantRequestFailed")));
       }
     } finally {
       request.current = null;
@@ -212,7 +211,7 @@ export function AIAssistantWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              Dashboard
+              {tx("dashboard")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -249,11 +248,11 @@ export function AIAssistantWorkspace() {
 
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Conversations ({conversations.length})</CardTitle>
+                <CardTitle className="text-sm">{tx("conversations")}{conversations.length})</CardTitle>
               </CardHeader>
               <CardContent className="space-y-1.5">
                 {conversations.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No conversations yet.</p>
+                  <p className="text-xs text-muted-foreground">{tx("noConversationsYet")}</p>
                 ) : (
                   conversations.map((c) => (
                     <button
@@ -280,17 +279,17 @@ export function AIAssistantWorkspace() {
                 <CardHeader className="pb-2">
                   <CardTitle className="flex items-center gap-2 text-sm">
                     <Cpu className="h-4 w-4 text-brass" aria-hidden="true" />
-                    AI Gateway Metering
+                    {tx("aiGatewayMetering")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-1.5 font-mono text-xs text-muted-foreground">
                   <p>
-                    Quota: {usage.monthly_request_count} / {usage.monthly_request_quota} req
+                    {tx("quota")} {usage.monthly_request_count} / {usage.monthly_request_quota} {tx("req")}
                   </p>
                   <p>
                     Tokens: {usage.total_input_tokens} in · {usage.total_output_tokens} out
                   </p>
-                  <p>Est. Cost: ${usage.total_estimated_cost_usd}</p>
+                  <p>{tx("estCost")}{usage.total_estimated_cost_usd}</p>
                 </CardContent>
               </Card>
             )}
@@ -301,7 +300,7 @@ export function AIAssistantWorkspace() {
             <CardHeader className="border-b border-border pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <select
-                  aria-label="AI communication language"
+                  aria-label={tx("aiCommunicationLanguage")}
                   value={aiLocale}
                   onChange={(e) => setAiLocale(e.target.value as AppLocale)}
                   className="h-9 rounded-xl border border-input bg-background px-2.5 text-xs"
@@ -312,14 +311,14 @@ export function AIAssistantWorkspace() {
                   <option value="ary">AI: الدارجة المغربية</option>
                 </select>
                 <select
-                  aria-label="Analysis period"
+                  aria-label={tx("analysisPeriod")}
                   value={period}
                   onChange={(e) => setPeriod(e.target.value as "today" | "7d" | "30d")}
                   className="h-9 rounded-xl border border-input bg-background px-2.5 text-xs"
                 >
-                  <option value="today">Today</option>
-                  <option value="7d">Last 7 days</option>
-                  <option value="30d">Last 30 days</option>
+                  <option value="today">{tx("today")}</option>
+                  <option value="7d">{tx("last7Days")}</option>
+                  <option value="30d">{tx("last30Days")}</option>
                 </select>
               </div>
             </CardHeader>
@@ -329,7 +328,7 @@ export function AIAssistantWorkspace() {
                 {messages.length === 0 && !pending ? (
                   <div className="space-y-3 py-6">
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                      Suggested Questions ({aiLocale.toUpperCase()})
+                      {tx("suggestedQuestions")}{aiLocale.toUpperCase()})
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {QUICK_PROMPTS[aiLocale].map((q) => (
@@ -366,7 +365,7 @@ export function AIAssistantWorkspace() {
                           {m.security_flags.length > 0 && (
                             <Badge variant="terracotta">
                               <ShieldAlert className="me-1 h-3 w-3" aria-hidden="true" />
-                              Blocked
+                              {tx("blocked")}
                             </Badge>
                           )}
                         </div>
@@ -437,10 +436,10 @@ export function AIAssistantWorkspace() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
                 <ShieldCheck className="h-4 w-4 text-sage" aria-hidden="true" />
-                Verified Query History
+                {tx("verifiedQueryHistory")}
               </CardTitle>
               <CardDescription className="text-xs">
-                Every request respects your access level and is saved in your protected activity log.
+                {tx("everyRequestRespectsYourAccessLevel")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">

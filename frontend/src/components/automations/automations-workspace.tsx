@@ -29,7 +29,6 @@ import { Input } from "@/components/ui/input";
 import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import {
-  ApiClientError,
   createWorkflow,
   decideWorkflowExecution,
   fetchAuthMe,
@@ -50,11 +49,13 @@ import {
   type WorkflowData,
   type WorkflowExecutionData,
 } from "@/lib/api";
+import { apiErrorText } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 
 type TabKey = "workflows" | "executions" | "notifications";
 
 export function AutomationsWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("automations");
   const tBrand = useTranslations("brand");
 
@@ -129,9 +130,7 @@ export function AutomationsWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Sign in to manage automations and notifications."
+          apiErrorText(err, tx, tx("signInToManageAutomationsAnd"))
         );
       } finally {
         if (active) setLoading(false);
@@ -142,7 +141,7 @@ export function AutomationsWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [refreshTick]);
+  }, [refreshTick, tx]);
 
   const canManageAutomations = authMe?.permissions.includes("automation.manage") ?? false;
   let whatsAppTemplate: "daily_report" | "critical_stock" | "purchase_approval" | null = null;
@@ -177,10 +176,10 @@ export function AutomationsWorkspace() {
       });
       setWfName("");
       setWfWhatsApp(false);
-      setBanner("Controlled automation workflow created.");
+      setBanner(tx("controlledAutomationWorkflowCreated"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to create workflow.");
+      setError(apiErrorText(err, tx, tx("failedToCreateWorkflow")));
     }
   };
 
@@ -189,10 +188,10 @@ export function AutomationsWorkspace() {
     const next = wf.status === "active" ? "paused" : "active";
     try {
       await updateWorkflowStatus(wf.id, next);
-      setBanner(`Workflow '${wf.name}' set to ${next}.`);
+      setBanner(tx("workflowSetTo", { v0: wf.name, v1: next }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Unable to update workflow.");
+      setError(apiErrorText(err, tx, tx("unableToUpdateWorkflow")));
     }
   };
 
@@ -210,10 +209,10 @@ export function AutomationsWorkspace() {
         mode,
         trigger_payload: { severity: "warning" },
       });
-      setBanner(`Execution ${ex.status} (idempotency: ${ex.idempotency_key}).`);
+      setBanner(tx("executionIdempotency", { v0: ex.status, v1: ex.idempotency_key }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Workflow trigger failed.");
+      setError(apiErrorText(err, tx, tx("workflowTriggerFailed")));
     }
   };
 
@@ -221,10 +220,10 @@ export function AutomationsWorkspace() {
     setError(null);
     try {
       const ex = await decideWorkflowExecution(execId, decision);
-      setBanner(`Execution ${ex.status}.`);
+      setBanner(tx("execution", { v0: ex.status }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Decision failed.");
+      setError(apiErrorText(err, tx, tx("decisionFailed")));
     }
   };
 
@@ -241,7 +240,7 @@ export function AutomationsWorkspace() {
         setError(t("retryFailed"));
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : t("retryFailed"));
+      setError(apiErrorText(err, tx, t("retryFailed")));
       refresh();
     } finally {
       setRetryingId(null);
@@ -261,10 +260,10 @@ export function AutomationsWorkspace() {
         opted_out: prefOptOut,
         whatsapp_opt_in: prefWhatsApp === prefs?.whatsapp_opted_in ? undefined : prefWhatsApp,
       });
-      setBanner("Notification preferences saved.");
+      setBanner(tx("notificationPreferencesSaved"));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to save preferences.");
+      setError(apiErrorText(err, tx, tx("failedToSavePreferences")));
     }
   };
 
@@ -274,7 +273,7 @@ export function AutomationsWorkspace() {
       await markNotificationRead(id);
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to mark read.");
+      setError(apiErrorText(err, tx, tx("failedToMarkRead")));
     }
   };
 
@@ -308,7 +307,7 @@ export function AutomationsWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
-              Dashboard
+              {tx("dashboard")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -367,15 +366,14 @@ export function AutomationsWorkspace() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>Automation Workflows ({workflows.length})</CardTitle>
+                    <CardTitle>{tx("automationWorkflows")}{workflows.length})</CardTitle>
                     <CardDescription>
-                      Procurement drafts automatically enforce human approval gates; retries use
-                      unique idempotency keys.
+                      {tx("procurementDraftsAutomaticallyEnforceHumanApproval")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {workflows.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No workflows configured yet.</p>
+                      <p className="text-sm text-muted-foreground">{tx("noWorkflowsConfiguredYet")}</p>
                     ) : (
                       workflows.map((wf) => (
                         <div
@@ -386,7 +384,7 @@ export function AutomationsWorkspace() {
                             <div>
                               <span className="font-semibold">{wf.name}</span>
                               <p className="font-mono text-xs text-muted-foreground">
-                                Trigger: {wf.trigger_type} → Action: {wf.action_type}
+                                {tx("trigger")} {wf.trigger_type} {tx("action")} {wf.action_type}
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5">
@@ -394,7 +392,7 @@ export function AutomationsWorkspace() {
                                 {wf.status}
                               </Badge>
                               {wf.requires_approval && (
-                                <Badge variant="outline">Approval Gate</Badge>
+                                <Badge variant="outline">{tx("approvalGate")}</Badge>
                               )}
                             </div>
                           </div>
@@ -422,7 +420,7 @@ export function AutomationsWorkspace() {
                                 onClick={() => void handleToggleStatus(wf)}
                               >
                                 <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                                {wf.status === "active" ? "Pause" : "Resume"}
+                                {wf.status === "active" ? tx("pause") : tx("resume")}
                               </Button>
                             </div>
                           )}
@@ -437,19 +435,19 @@ export function AutomationsWorkspace() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
                         <Plus className="h-4 w-4 text-brass" aria-hidden="true" />
-                        New Workflow Rule
+                        {tx("newWorkflowRule")}
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleCreateWorkflow} className="space-y-3">
                         <Input
-                          placeholder="Workflow Name"
+                          placeholder={tx("workflowName")}
                           value={wfName}
                           onChange={(e) => setWfName(e.target.value)}
                           required
                         />
                         <select
-                          aria-label="Trigger type"
+                          aria-label={tx("triggerType")}
                           value={wfTrigger}
                           onChange={(e) => {
                             setWfTrigger(e.target.value);
@@ -457,15 +455,15 @@ export function AutomationsWorkspace() {
                           }}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="low_inventory">Low Inventory</option>
-                          <option value="scheduled">Scheduled Time</option>
-                          <option value="new_reservation">New Reservation</option>
-                          <option value="new_order">New Order</option>
-                          <option value="maintenance_due">Maintenance Due</option>
-                          <option value="unusual_activity">Unusual Activity</option>
+                          <option value="low_inventory">{tx("lowInventory")}</option>
+                          <option value="scheduled">{tx("scheduledTime")}</option>
+                          <option value="new_reservation">{tx("newReservation")}</option>
+                          <option value="new_order">{tx("newOrder")}</option>
+                          <option value="maintenance_due">{tx("maintenanceDue")}</option>
+                          <option value="unusual_activity">{tx("unusualActivity")}</option>
                         </select>
                         <select
-                          aria-label="Action type"
+                          aria-label={tx("actionType")}
                           value={wfAction}
                           onChange={(e) => {
                             setWfAction(e.target.value);
@@ -473,13 +471,13 @@ export function AutomationsWorkspace() {
                           }}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="notify_owner">Notify Owner</option>
-                          <option value="create_task">Create Operational Task</option>
-                          <option value="generate_report">Generate Report Snapshot</option>
+                          <option value="notify_owner">{tx("notifyOwner")}</option>
+                          <option value="create_task">{tx("createOperationalTask")}</option>
+                          <option value="generate_report">{tx("generateReportSnapshot")}</option>
                           <option value="draft_purchase_order">
-                            Draft Purchase Order (Approval Gate)
+                            {tx("draftPurchaseOrderApprovalGate")}
                           </option>
-                          <option value="request_approval">Request Owner Approval</option>
+                          <option value="request_approval">{tx("requestOwnerApproval")}</option>
                         </select>
                         {whatsAppTemplate && (
                           <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -492,12 +490,12 @@ export function AutomationsWorkspace() {
                           </label>
                         )}
                         <select
-                          aria-label="Scope branch"
+                          aria-label={tx("scopeBranch")}
                           value={wfBranchId}
                           onChange={(e) => setWfBranchId(e.target.value)}
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="">All Branches</option>
+                          <option value="">{tx("allBranches2")}</option>
                           {branches.map((b) => (
                             <option key={b.id} value={b.id}>
                               {b.name}
@@ -510,10 +508,10 @@ export function AutomationsWorkspace() {
                             checked={wfRequiresApproval}
                             onChange={(e) => setWfRequiresApproval(e.target.checked)}
                           />
-                          Require Owner approval before side effect executes
+                          {tx("requireOwnerApprovalBeforeSideEffect")}
                         </label>
                         <Button type="submit" className="w-full">
-                          Create Workflow
+                          {tx("createWorkflow")}
                         </Button>
                       </form>
                     </CardContent>
@@ -526,7 +524,7 @@ export function AutomationsWorkspace() {
             {tab === "executions" && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Execution History & Approval Queue ({executions.length})</CardTitle>
+                  <CardTitle>{tx("executionHistoryApprovalQueue")}{executions.length})</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {executions.map((ex) => (
@@ -551,7 +549,7 @@ export function AutomationsWorkspace() {
                           </Badge>
                           <Badge variant="outline">{ex.mode}</Badge>
                           <span className="font-mono text-xs text-muted-foreground">
-                            key: {ex.idempotency_key}
+                            {tx("key")} {ex.idempotency_key}
                           </span>
                         </div>
                         <p className="mt-1 font-mono text-xs text-muted-foreground">
@@ -605,15 +603,14 @@ export function AutomationsWorkspace() {
               <div className="grid gap-6 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                   <CardHeader>
-                    <CardTitle>In-App Notification Inbox ({notifications.length})</CardTitle>
+                    <CardTitle>{tx("inAppNotificationInbox")}{notifications.length})</CardTitle>
                     <CardDescription>
-                      Strictly scoped to your account; confidential business alerts never leak to
-                      unauthorized staff.
+                      {tx("strictlyScopedToYourAccountConfidential")}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2.5">
                     {notifications.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">Inbox is clear.</p>
+                      <p className="text-sm text-muted-foreground">{tx("inboxIsClear")}</p>
                     ) : (
                       notifications.map((n) => (
                         <div
@@ -648,7 +645,7 @@ export function AutomationsWorkspace() {
                               variant="ghost"
                               onClick={() => void handleReadNotif(n.id)}
                             >
-                              Mark Read
+                              {tx("markRead")}
                             </Button>
                           )}
                         </div>
@@ -660,12 +657,12 @@ export function AutomationsWorkspace() {
                 {prefs && (
                   <Card>
                     <CardHeader>
-                      <CardTitle>Delivery Preferences</CardTitle>
+                      <CardTitle>{tx("deliveryPreferences")}</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <form onSubmit={handleSavePrefs} className="space-y-3">
                         <select
-                          aria-label="Notification language"
+                          aria-label={tx("notificationLanguage")}
                           value={prefLang}
                           onChange={(e) =>
                             setPrefLang(e.target.value as "fr" | "en" | "ar" | "ary")
@@ -678,19 +675,19 @@ export function AutomationsWorkspace() {
                           <option value="ary">الدارجة المغربية</option>
                         </select>
                         <select
-                          aria-label="Minimum severity"
+                          aria-label={tx("minimumSeverity")}
                           value={prefSeverity}
                           onChange={(e) =>
                             setPrefSeverity(e.target.value as "info" | "warning" | "critical")
                           }
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="info">All (Info+)</option>
-                          <option value="warning">Warnings & Critical</option>
-                          <option value="critical">Critical Only</option>
+                          <option value="info">{tx("allInfo")}</option>
+                          <option value="warning">{tx("warningsCritical")}</option>
+                          <option value="critical">{tx("criticalOnly")}</option>
                         </select>
                         <select
-                          aria-label="Frequency"
+                          aria-label={tx("frequency")}
                           value={prefFreq}
                           onChange={(e) =>
                             setPrefFreq(
@@ -699,18 +696,18 @@ export function AutomationsWorkspace() {
                           }
                           className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                         >
-                          <option value="realtime">Real-Time</option>
-                          <option value="hourly_digest">Hourly Digest</option>
-                          <option value="daily_digest">Daily Digest</option>
+                          <option value="realtime">{tx("realTime")}</option>
+                          <option value="hourly_digest">{tx("hourlyDigest")}</option>
+                          <option value="daily_digest">{tx("dailyDigest")}</option>
                         </select>
                         <div className="grid grid-cols-2 gap-2">
                           <Input
-                            placeholder="Quiet start 22:00"
+                            placeholder={tx("quietStart2200")}
                             value={prefQuietStart}
                             onChange={(e) => setPrefQuietStart(e.target.value)}
                           />
                           <Input
-                            placeholder="Quiet end 07:00"
+                            placeholder={tx("quietEnd0700")}
                             value={prefQuietEnd}
                             onChange={(e) => setPrefQuietEnd(e.target.value)}
                           />
@@ -721,7 +718,7 @@ export function AutomationsWorkspace() {
                             checked={prefOptOut}
                             onChange={(e) => setPrefOptOut(e.target.checked)}
                           />
-                          Opt out of non-critical notifications
+                          {tx("optOutOfNonCriticalNotifications")}
                         </label>
                         <label className="flex items-center gap-2 text-xs text-muted-foreground">
                           <input
@@ -732,7 +729,7 @@ export function AutomationsWorkspace() {
                           {t("whatsappConsent")}
                         </label>
                         <Button type="submit" className="w-full">
-                          Save Preferences
+                          {tx("savePreferences")}
                         </Button>
                       </form>
                     </CardContent>

@@ -38,7 +38,6 @@ import { LocaleSwitcher } from "@/components/ui/locale-switcher";
 import { ThemeToggle } from "@/components/ui/theme-provider";
 import { WorkspacePhotoBanner } from "@/components/ui/workspace-hero";
 import {
-  ApiClientError,
   fetchAnalyticsOverview,
   fetchAuthMe,
   fetchBranchComparison,
@@ -54,11 +53,13 @@ import {
   type BusinessReportData,
   type FinancialSummaryData,
 } from "@/lib/api";
+import { apiErrorText, serverText } from "@/lib/ui-text";
 import { cn, formatCurrency } from "@/lib/utils";
 
 type PeriodPreset = "today" | "7d" | "30d" | "custom";
 
 export function AnalyticsWorkspace() {
+  const tx = useTranslations("ui");
   const t = useTranslations("analytics");
   const tBrand = useTranslations("brand");
   const locale = useLocale() as AppLocale;
@@ -136,9 +137,7 @@ export function AnalyticsWorkspace() {
       } catch (err) {
         if (!active) return;
         setError(
-          err instanceof ApiClientError
-            ? err.detail
-            : "Sign in with reporting permissions to view live analytics."
+          apiErrorText(err, tx, tx("signInWithReportingPermissionsTo"))
         );
       } finally {
         if (active) setLoading(false);
@@ -150,7 +149,7 @@ export function AnalyticsWorkspace() {
       active = false;
       controller.abort();
     };
-  }, [period, startDate, endDate, branchId, refreshTick]);
+  }, [period, startDate, endDate, branchId, refreshTick, tx]);
 
   const canFinancial = authMe?.permissions.includes("reports.financial.read") ?? false;
   const currency = overview?.provenance.currency ?? "MAD";
@@ -170,10 +169,10 @@ export function AnalyticsWorkspace() {
         locale,
       });
       setReportTitle("");
-      setBanner(`Snapshot '${created.title}' saved to historical archive.`);
+      setBanner(tx("snapshotSavedToHistoricalArchive", { v0: created.title }));
       refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.detail : "Failed to generate report.");
+      setError(apiErrorText(err, tx, tx("failedToGenerateReport")));
     }
   };
 
@@ -210,7 +209,7 @@ export function AnalyticsWorkspace() {
               href="/dashboard"
               className={buttonVariants({ variant: "secondary", size: "sm" })}
             >
-              Tableau de bord
+              {tx("dashboard")}
             </Link>
             <LocaleSwitcher />
             <ThemeToggle />
@@ -261,14 +260,14 @@ export function AnalyticsWorkspace() {
             <div className="flex items-center gap-2">
               <Input
                 type="date"
-                aria-label="Start date"
+                aria-label={tx("startDate")}
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="h-9 w-auto"
               />
               <Input
                 type="date"
-                aria-label="End date"
+                aria-label={tx("endDate")}
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="h-9 w-auto"
@@ -277,12 +276,12 @@ export function AnalyticsWorkspace() {
           )}
 
           <select
-            aria-label="Filter by branch"
+            aria-label={tx("filterByBranch")}
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
             className="ms-auto h-9 rounded-xl border border-input bg-card px-3 text-xs"
           >
-            <option value="">Tous les établissements</option>
+            <option value="">{tx("allBranches")}</option>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -313,7 +312,7 @@ export function AnalyticsWorkspace() {
               <Card className="animate-hero-enter">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Chiffre d&apos;affaires réel
+                    {tx("realSales")}
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {formatCurrency(Number(overview.total_revenue), locale, currency)}
@@ -324,20 +323,20 @@ export function AnalyticsWorkspace() {
                     })}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    QR : {overview.qr_orders_count} · Caisse : {overview.pos_orders_count}
+                    {tx("qr")} {overview.qr_orders_count} {tx("counter")} {overview.pos_orders_count}
                   </p>
                 </CardContent>
               </Card>
               <Card className="animate-hero-enter-delay-1">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Commandes &amp; panier moyen
+                    {tx("ordersAverageBasket")}
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {overview.orders_count}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Panier moyen :{" "}
+                    {tx("averageBasket")}{" "}
                     {formatCurrency(Number(overview.average_basket), locale, currency)}
                   </p>
                 </CardContent>
@@ -345,13 +344,13 @@ export function AnalyticsWorkspace() {
               <Card className="animate-hero-enter-delay-2">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Valeur stock &amp; pertes
+                    {tx("stockValueLosses")}
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {formatCurrency(Number(overview.inventory_estimated_value), locale, currency)}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Stock bas : {overview.low_stock_count} · Pertes :{" "}
+                    {tx("lowStock")} {overview.low_stock_count} {tx("losses")}{" "}
                     {formatCurrency(Number(overview.waste_estimated_cost), locale, currency)}
                   </p>
                 </CardContent>
@@ -359,7 +358,7 @@ export function AnalyticsWorkspace() {
               <Card className="animate-hero-enter-delay-3">
                 <CardContent className="pt-5">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    Alertes opérationnelles
+                    {tx("operationalAlerts")}
                   </p>
                   <p className="mt-1 font-serif text-3xl font-semibold">
                     {overview.pending_po_approvals_count +
@@ -367,7 +366,7 @@ export function AnalyticsWorkspace() {
                       overview.overdue_equipment_count}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Achats à valider : {overview.pending_po_approvals_count} · Entretiens :{" "}
+                    {tx("purchasesToApprove")} {overview.pending_po_approvals_count} {tx("maintenance")}{" "}
                     {overview.open_maintenance_incidents_count}
                   </p>
                 </CardContent>
@@ -377,9 +376,9 @@ export function AnalyticsWorkspace() {
             {/* Live Daily Revenue Chart */}
             <Card>
               <CardHeader>
-                <CardTitle>Évolution quotidienne des ventes ({currency})</CardTitle>
+                <CardTitle>{tx("dailySalesTrend")}{currency})</CardTitle>
                 <CardDescription>
-                  Chiffre d&apos;affaires vérifié sur les commandes encaissées de vos établissements.
+                  {tx("salesCheckedAgainstThePaidOrders")}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -410,13 +409,13 @@ export function AnalyticsWorkspace() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <TrendingUp className="h-4 w-4 text-sage" aria-hidden="true" />
-                    Top-Selling Products
+                    {tx("topSellingProducts")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {overview.top_products.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      No product sales recorded in this period.
+                      {tx("noProductSalesRecordedInThis")}
                     </p>
                   ) : (
                     overview.top_products.map((p) => (
@@ -427,7 +426,7 @@ export function AnalyticsWorkspace() {
                         <div>
                           <p className="font-medium">{p.product_name}</p>
                           <p className="text-xs text-muted-foreground">
-                            {p.units_sold} sold · {p.order_share_percent}% share
+                            {p.units_sold} {tx("sold")} {p.order_share_percent}{tx("share")}
                           </p>
                         </div>
                         <span className="font-mono font-semibold">
@@ -443,12 +442,12 @@ export function AnalyticsWorkspace() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <TrendingDown className="h-4 w-4 text-brass" aria-hidden="true" />
-                    Underperforming Active Menu Items
+                    {tx("underperformingActiveMenuItems")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {overview.underperforming_products.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No active products found.</p>
+                    <p className="text-sm text-muted-foreground">{tx("noActiveProductsFound")}</p>
                   ) : (
                     overview.underperforming_products.map((p) => (
                       <div
@@ -458,7 +457,7 @@ export function AnalyticsWorkspace() {
                         <div>
                           <p className="font-medium">{p.product_name}</p>
                           <p className="text-xs text-muted-foreground">
-                            {p.units_sold} sold in selected period
+                            {p.units_sold} {tx("soldInSelectedPeriod")}
                           </p>
                         </div>
                         <span className="font-mono text-muted-foreground">
@@ -475,35 +474,34 @@ export function AnalyticsWorkspace() {
             {financial && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Financial Summary & Tracked Operating Margin</CardTitle>
+                  <CardTitle>{tx("financialSummaryTrackedOperatingMargin")}</CardTitle>
                   <CardDescription>
-                    Basis: {financial.provenance.measurement_basis} · Restricted to authorized
-                    financial roles (<code>reports.financial.read</code>).
+                    {tx("basis")} {financial.provenance.measurement_basis} {tx("restrictedToAuthorizedFinancialRoles")}<code>reports.financial.read</code>).
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                     <div className="rounded-xl border border-border p-3">
-                      <p className="text-[11px] uppercase text-muted-foreground">Gross Sales</p>
+                      <p className="text-[11px] uppercase text-muted-foreground">{tx("grossSales")}</p>
                       <p className="font-mono text-base font-semibold">
                         {formatCurrency(Number(financial.gross_sales_revenue), locale, currency)}
                       </p>
                     </div>
                     <div className="rounded-xl border border-border p-3">
-                      <p className="text-[11px] uppercase text-muted-foreground">Net Ex-Tax</p>
+                      <p className="text-[11px] uppercase text-muted-foreground">{tx("netExTax")}</p>
                       <p className="font-mono text-base font-semibold">
                         {formatCurrency(Number(financial.net_sales_ex_tax), locale, currency)}
                       </p>
                     </div>
                     <div className="rounded-xl border border-border p-3">
-                      <p className="text-[11px] uppercase text-muted-foreground">Tax Collected</p>
+                      <p className="text-[11px] uppercase text-muted-foreground">{tx("taxCollected")}</p>
                       <p className="font-mono text-base font-semibold">
                         {formatCurrency(Number(financial.tax_collected), locale, currency)}
                       </p>
                     </div>
                     <div className="rounded-xl border border-border p-3">
                       <p className="text-[11px] uppercase text-muted-foreground">
-                        Procurement POs
+                        {tx("procurementPos")}
                       </p>
                       <p className="font-mono text-base font-semibold">
                         {formatCurrency(
@@ -515,7 +513,7 @@ export function AnalyticsWorkspace() {
                     </div>
                     <div className="rounded-xl border border-border p-3">
                       <p className="text-[11px] uppercase text-muted-foreground">
-                        Waste + Maint.
+                        {tx("wasteMaint")}
                       </p>
                       <p className="font-mono text-base font-semibold">
                         {formatCurrency(
@@ -527,7 +525,7 @@ export function AnalyticsWorkspace() {
                       </p>
                     </div>
                     <div className="rounded-xl border border-brass/40 bg-brass/5 p-3">
-                      <p className="text-[11px] uppercase text-brass">Est. Op. Margin</p>
+                      <p className="text-[11px] uppercase text-brass">{tx("estOpMargin")}</p>
                       <p className="font-mono text-base font-semibold">
                         {formatCurrency(
                           Number(financial.estimated_operating_margin_amount),
@@ -542,7 +540,7 @@ export function AnalyticsWorkspace() {
                   </div>
                   <ul className="list-disc space-y-1 ps-5 text-xs text-muted-foreground">
                     {financial.provenance.assumptions.map((a, idx) => (
-                      <li key={idx}>{a}</li>
+                      <li key={idx}>{serverText(tx, a)}</li>
                     ))}
                   </ul>
                 </CardContent>
@@ -555,20 +553,20 @@ export function AnalyticsWorkspace() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Building2 className="h-4 w-4 text-brass" aria-hidden="true" />
-                    Multi-Branch Performance Comparison
+                    {tx("multiBranchPerformanceComparison")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
                   <table className="w-full text-start text-sm">
                     <thead>
                       <tr className="border-b border-border text-xs uppercase text-muted-foreground">
-                        <th className="py-2 text-start">Branch</th>
-                        <th className="py-2 text-end">Orders</th>
-                        <th className="py-2 text-end">Revenue</th>
-                        <th className="py-2 text-end">Avg Basket</th>
-                        <th className="py-2 text-end">Low Stock</th>
-                        <th className="py-2 text-end">Open Incidents</th>
-                        <th className="py-2 text-end">Shifts</th>
+                        <th className="py-2 text-start">{tx("branch")}</th>
+                        <th className="py-2 text-end">{tx("orders")}</th>
+                        <th className="py-2 text-end">{tx("revenue")}</th>
+                        <th className="py-2 text-end">{tx("avgBasket")}</th>
+                        <th className="py-2 text-end">{tx("lowStock2")}</th>
+                        <th className="py-2 text-end">{tx("openIncidents")}</th>
+                        <th className="py-2 text-end">{tx("shifts")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -609,13 +607,13 @@ export function AnalyticsWorkspace() {
                     {t("generateReport")}
                   </CardTitle>
                   <CardDescription>
-                    Save a point-in-time verified snapshot for auditing or CSV export.
+                    {tx("saveAPointInTimeVerified")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleGenerateReport} className="space-y-3">
                     <select
-                      aria-label="Report type"
+                      aria-label={tx("reportType")}
                       value={reportType}
                       onChange={(e) =>
                         setReportType(
@@ -630,17 +628,17 @@ export function AnalyticsWorkspace() {
                       }
                       className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
                     >
-                      <option value="daily">Daily Operational Report</option>
-                      <option value="weekly">Weekly Operational Report</option>
-                      <option value="monthly">Monthly Operational Report</option>
-                      <option value="branch_comparison">Branch Comparison Report</option>
+                      <option value="daily">{tx("dailyOperationalReport")}</option>
+                      <option value="weekly">{tx("weeklyOperationalReport")}</option>
+                      <option value="monthly">{tx("monthlyOperationalReport")}</option>
+                      <option value="branch_comparison">{tx("branchComparisonReport")}</option>
                       {canFinancial && (
-                        <option value="financial_summary">Financial Summary Report</option>
+                        <option value="financial_summary">{tx("financialSummaryReport")}</option>
                       )}
-                      <option value="operational_summary">Custom Operational Summary</option>
+                      <option value="operational_summary">{tx("customOperationalSummary")}</option>
                     </select>
                     <Input
-                      placeholder="Optional report title"
+                      placeholder={tx("optionalReportTitle")}
                       value={reportTitle}
                       onChange={(e) => setReportTitle(e.target.value)}
                     />
@@ -653,12 +651,12 @@ export function AnalyticsWorkspace() {
 
               <Card className="lg:col-span-2">
                 <CardHeader>
-                  <CardTitle>Historical Report Archive ({reports.length})</CardTitle>
+                  <CardTitle>{tx("historicalReportArchive")}{reports.length})</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {reports.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                      No report snapshots saved yet.
+                      {tx("noReportSnapshotsSavedYet")}
                     </p>
                   ) : (
                     reports.map((rep) => (
