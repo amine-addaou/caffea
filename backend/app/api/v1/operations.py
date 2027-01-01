@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
 
 from app.api.dependencies import (
     AuthPrincipal,
@@ -14,10 +14,14 @@ from app.api.dependencies import (
 )
 from app.core.errors import AppError
 from app.schemas.phase4 import (
+    AiMenuImportApplyRequest,
+    AiMenuImportApplyResponse,
+    AiMenuImportExtractResponse,
     CategoryCreateRequest,
     CategoryResponse,
     CategoryUpdateRequest,
     CsvProductImportResponse,
+    DeleteResourceResponse,
     OrderResponse,
     OrderStatusUpdateRequest,
     PosConnectorConfigureRequest,
@@ -50,7 +54,7 @@ from app.schemas.phase4 import (
     TableResponse,
     TableUpdateRequest,
 )
-from app.services import operations_service
+from app.services import menu_ai_import_service, operations_service
 
 router = APIRouter(tags=["cafe_operations"])
 
@@ -82,6 +86,14 @@ async def update_category(
     return await operations_service.update_category(category_id, payload, principal=principal)
 
 
+@router.delete("/categories/{category_id}", response_model=DeleteResourceResponse)
+async def delete_category(
+    category_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> DeleteResourceResponse:
+    return await operations_service.delete_category(category_id, principal=principal)
+
+
 @router.get("/products", response_model=list[ProductResponse])
 async def list_products(
     principal: AuthPrincipal = Depends(require_permission("products.read")),
@@ -104,6 +116,42 @@ async def update_product(
     principal: AuthPrincipal = Depends(require_permission("products.manage")),
 ) -> ProductResponse:
     return await operations_service.update_product(product_id, payload, principal=principal)
+
+
+@router.delete("/products/{product_id}", response_model=DeleteResourceResponse)
+async def delete_product(
+    product_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> DeleteResourceResponse:
+    return await operations_service.delete_product(product_id, principal=principal)
+
+
+@router.post("/operations/menu/ai-import", response_model=AiMenuImportExtractResponse)
+async def ai_import_menu_document(
+    file: UploadFile | None = File(default=None),
+    raw_text: str | None = Form(default=None),
+    auto_apply: bool = Form(default=False),
+    overwrite_existing: bool = Form(default=True),
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> AiMenuImportExtractResponse:
+    file_bytes = await file.read() if file is not None else None
+    return await menu_ai_import_service.import_menu_with_ai(
+        data=file_bytes,
+        filename=file.filename if file is not None else None,
+        content_type=file.content_type if file is not None else None,
+        raw_text=raw_text,
+        auto_apply=auto_apply,
+        overwrite_existing=overwrite_existing,
+        principal=principal,
+    )
+
+
+@router.post("/operations/menu/ai-import/apply", response_model=AiMenuImportApplyResponse)
+async def apply_ai_menu_import(
+    payload: AiMenuImportApplyRequest,
+    principal: AuthPrincipal = Depends(require_permission("products.manage")),
+) -> AiMenuImportApplyResponse:
+    return await menu_ai_import_service.apply_ai_menu_import(payload, principal=principal)
 
 
 @router.post("/products/import-csv", response_model=CsvProductImportResponse)
@@ -150,6 +198,14 @@ async def update_table(
     return await operations_service.update_table(table_id, payload, principal=principal)
 
 
+@router.delete("/tables/{table_id}", response_model=DeleteResourceResponse)
+async def delete_table(
+    table_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("tables.manage")),
+) -> DeleteResourceResponse:
+    return await operations_service.delete_table(table_id, principal=principal)
+
+
 @router.get("/qr-codes", response_model=list[QRCodeResponse])
 async def list_qr_codes(
     principal: AuthPrincipal = Depends(require_permission("menus.manage")),
@@ -184,6 +240,14 @@ async def update_qr_code(
     principal: AuthPrincipal = Depends(require_permission("menus.manage")),
 ) -> QRCodeResponse:
     return await operations_service.update_qr_code(qr_id, payload, principal=principal)
+
+
+@router.delete("/qr-codes/{qr_id}", response_model=DeleteResourceResponse)
+async def delete_qr_code(
+    qr_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("menus.manage")),
+) -> DeleteResourceResponse:
+    return await operations_service.delete_qr_code(qr_id, principal=principal)
 
 
 # --- Staff Orders ---
@@ -243,6 +307,14 @@ async def update_reservation(
     principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
 ) -> ReservationResponse:
     return await operations_service.update_reservation(reservation_id, payload, principal=principal)
+
+
+@router.delete("/reservations/{reservation_id}", response_model=DeleteResourceResponse)
+async def delete_reservation(
+    reservation_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("reservations.manage")),
+) -> DeleteResourceResponse:
+    return await operations_service.delete_reservation(reservation_id, principal=principal)
 
 
 @router.post(

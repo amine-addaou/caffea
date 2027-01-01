@@ -981,6 +981,68 @@ export const updateCategory = (
     body: JSON.stringify(payload),
   });
 
+export interface DeleteResourceData {
+  status: string;
+  resource_type: string;
+  resource_id: string;
+  message: string;
+}
+
+export interface AiMenuCategoryDraft {
+  name: string;
+  description?: string | null;
+  display_order?: number;
+  ai_generated?: boolean;
+}
+
+export interface AiMenuProductDraft {
+  name: string;
+  category_name: string;
+  price: string | number;
+  currency?: string;
+  sku?: string | null;
+  description?: string | null;
+  ingredients: string[];
+  allergens: string[];
+  preparation_notes?: string | null;
+  promotion_label?: string | null;
+  promotion_price?: string | number | null;
+  ai_enriched_fields: string[];
+  confidence?: number;
+}
+
+export interface AiMenuImportExtractData {
+  source_format: string;
+  source_filename: string;
+  provider_used: string;
+  model_used: string;
+  detected_language: string;
+  summary_fr: string;
+  categories: AiMenuCategoryDraft[];
+  products: AiMenuProductDraft[];
+  ai_enriched_count: number;
+  applied: boolean;
+  categories_created: number;
+  categories_updated: number;
+  products_created: number;
+  products_updated: number;
+  stock_links_created: number;
+}
+
+export interface AiMenuImportApplyData {
+  categories_created: number;
+  categories_updated: number;
+  products_created: number;
+  products_updated: number;
+  stock_links_created: number;
+  summary_fr: string;
+}
+
+export const deleteCategory = (categoryId: string) =>
+  apiRequest<DeleteResourceData>(`/categories/${categoryId}`, {
+    method: "DELETE",
+  });
+
 export const fetchProducts = (signal?: AbortSignal) =>
   apiRequest<ProductData[]>("/products", { signal });
 
@@ -1029,6 +1091,55 @@ export const toggleProductAvailability = (productId: string, is_available: boole
   apiRequest<ProductData>(`/products/${productId}`, {
     method: "PATCH",
     body: JSON.stringify({ is_available }),
+  });
+
+export const deleteProduct = (productId: string) =>
+  apiRequest<DeleteResourceData>(`/products/${productId}`, {
+    method: "DELETE",
+  });
+
+export async function aiImportMenuDocument(params: {
+  file?: File | null;
+  rawText?: string;
+  autoApply?: boolean;
+  overwriteExisting?: boolean;
+}): Promise<AiMenuImportExtractData> {
+  const form = new FormData();
+  if (params.file) form.append("file", params.file);
+  if (params.rawText?.trim()) form.append("raw_text", params.rawText.trim());
+  form.append("auto_apply", String(Boolean(params.autoApply)));
+  form.append("overwrite_existing", String(params.overwriteExisting ?? true));
+  const headers = new Headers();
+  const csrf = readCsrfCookie();
+  if (csrf) headers.set("X-CSRF-Token", csrf);
+
+  const response = await fetch(`${API_BASE}/operations/menu/ai-import`, {
+    method: "POST",
+    body: form,
+    headers,
+    credentials: "include",
+  });
+  if (!response.ok) {
+    let problem: ApiProblemError | undefined;
+    try {
+      problem = (await response.json()) as ApiProblemError;
+    } catch {
+      problem = undefined;
+    }
+    throw new ApiClientError(response.status, problem);
+  }
+  return (await response.json()) as AiMenuImportExtractData;
+}
+
+export const applyAiMenuImport = (payload: {
+  categories: AiMenuCategoryDraft[];
+  products: AiMenuProductDraft[];
+  overwrite_existing?: boolean;
+  auto_link_stock?: boolean;
+}) =>
+  apiRequest<AiMenuImportApplyData>("/operations/menu/ai-import/apply", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 
 export async function importProductsCsv(file: File): Promise<CsvImportReport> {
@@ -1093,10 +1204,31 @@ export const createTable = (payload: {
     body: JSON.stringify(payload),
   });
 
+export const updateTable = (
+  tableId: string,
+  payload: {
+    table_number?: string;
+    capacity?: number;
+    zone?: string;
+    status?: TableStatus;
+    notes?: string | null;
+    is_active?: boolean;
+  }
+) =>
+  apiRequest<TableData>(`/tables/${tableId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export const updateTableStatus = (tableId: string, status: TableStatus) =>
   apiRequest<TableData>(`/tables/${tableId}`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
+  });
+
+export const deleteTable = (tableId: string) =>
+  apiRequest<DeleteResourceData>(`/tables/${tableId}`, {
+    method: "DELETE",
   });
 
 export const fetchQrCodes = (signal?: AbortSignal) =>
@@ -1132,6 +1264,11 @@ export const toggleQrCodeActive = (qrId: string, is_active: boolean) =>
     body: JSON.stringify({ is_active }),
   });
 
+export const deleteQrCode = (qrId: string) =>
+  apiRequest<DeleteResourceData>(`/qr-codes/${qrId}`, {
+    method: "DELETE",
+  });
+
 export const fetchOrders = (signal?: AbortSignal) =>
   apiRequest<OrderData[]>("/orders", { signal });
 
@@ -1165,11 +1302,25 @@ export const createReservation = (payload: {
 
 export const updateReservationStatus = (
   reservationId: string,
-  payload: { status?: string; table_id?: string | null; is_waitlist?: boolean }
+  payload: {
+    customer_name?: string;
+    customer_phone?: string | null;
+    party_size?: number;
+    reserved_for?: string;
+    status?: string;
+    table_id?: string | null;
+    is_waitlist?: boolean;
+    special_requests?: string | null;
+  }
 ) =>
   apiRequest<ReservationData>(`/reservations/${reservationId}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
+  });
+
+export const deleteReservation = (reservationId: string) =>
+  apiRequest<DeleteResourceData>(`/reservations/${reservationId}`, {
+    method: "DELETE",
   });
 
 export const alertLateReservation = (reservationId: string) =>
@@ -1473,6 +1624,11 @@ export const createInventoryItem = (payload: {
   apiRequest<InventoryItemData>("/inventory/items", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+
+export const deleteInventoryItem = (itemId: string) =>
+  apiRequest<DeleteResourceData>(`/inventory/items/${itemId}`, {
+    method: "DELETE",
   });
 
 export const fetchStockMovements = (limit = 40, signal?: AbortSignal) =>
@@ -2601,6 +2757,11 @@ export const createCustomer = (payload: {
   apiRequest<CustomerData>("/customers", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+
+export const deleteCustomer = (customerId: string) =>
+  apiRequest<DeleteResourceData>(`/customers/${customerId}`, {
+    method: "DELETE",
   });
 
 export const adjustCustomerLoyalty = (

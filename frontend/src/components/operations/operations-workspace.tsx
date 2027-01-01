@@ -24,10 +24,13 @@ import {
   Printer,
   QrCode,
   Sparkles,
+  Trash2,
   Upload,
   UtensilsCrossed,
   Wand2,
+  X,
 } from "lucide-react";
+import { AiMenuImporterCard } from "@/components/operations/ai-menu-importer";
 import {
   BatchQrPrintSheetModal,
   TableQrPrintModal,
@@ -62,6 +65,11 @@ import {
   createQrCode,
   createReservation,
   createTable,
+  deleteCategory,
+  deleteProduct,
+  deleteQrCode,
+  deleteReservation,
+  deleteTable,
   dispatchVisionDelayAlert,
   fetchAuthMe,
   fetchBranches,
@@ -85,6 +93,7 @@ import {
   updateOrderStatus,
   updateProduct,
   updateReservationStatus,
+  updateTable,
   updateTableStatus,
   type AuthMeResponse,
   type BranchData,
@@ -277,6 +286,8 @@ export function OperationsWorkspace() {
   const [catDesc, setCatDesc] = React.useState("");
 
   const [editingProdId, setEditingProdId] = React.useState<string | null>(null);
+  const [quickPriceId, setQuickPriceId] = React.useState<string | null>(null);
+  const [quickPriceVal, setQuickPriceVal] = React.useState("");
   const [prodSku, setProdSku] = React.useState("");
   const [prodName, setProdName] = React.useState("");
   const [prodPrice, setProdPrice] = React.useState("28.00");
@@ -290,6 +301,7 @@ export function OperationsWorkspace() {
 
   const [orderFilter, setOrderFilter] = React.useState<"all" | "active" | "qr" | "delayed">("all");
 
+  const [editingTableId, setEditingTableId] = React.useState<string | null>(null);
   const [tableNum, setTableNum] = React.useState("");
   const [tableCap, setTableCap] = React.useState("4");
   const [tableZone, setTableZone] = React.useState("Salle Principale");
@@ -298,6 +310,7 @@ export function OperationsWorkspace() {
   const [qrTableId, setQrTableId] = React.useState("");
   const [qrMode, setQrMode] = React.useState<"dine_in" | "takeaway" | "delivery">("dine_in");
 
+  const [editingResId, setEditingResId] = React.useState<string | null>(null);
   const [resName, setResName] = React.useState("");
   const [resPhone, setResPhone] = React.useState("");
   const [resParty, setResParty] = React.useState("2");
@@ -679,9 +692,23 @@ export function OperationsWorkspace() {
               </Link>
             </div>
 
-            {/* TAB 1: PRO CAFÉ MENU STUDIO & CSV */}
+            {/* TAB 1: PRO CAFÉ MENU STUDIO, AI MAGIC IMPORTER & CSV */}
             {tab === "catalogue" ? (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="lg:col-span-12">
+                  <AiMenuImporterCard
+                    currency={org?.currency ?? "MAD"}
+                    onSuccess={(m) => {
+                      setErr(null);
+                      setMsg(m);
+                      triggerRefresh();
+                    }}
+                    onError={(e) => {
+                      setMsg(null);
+                      setErr(e);
+                    }}
+                  />
+                </div>
                 <div className="lg:col-span-5 space-y-4">
                   <Card>
                     <CardHeader>
@@ -749,24 +776,53 @@ export function OperationsWorkspace() {
                       {categories.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {categories.map((c) => (
-                            <button
+                            <div
                               key={c.id}
-                              type="button"
-                              onClick={() => {
-                                setEditingCatId(c.id);
-                                setCatName(c.name);
-                                setCatDesc(c.description ?? "");
-                              }}
                               className={cn(
-                                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors",
+                                "inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-0.5 text-[11px] font-medium transition-colors",
                                 editingCatId === c.id
                                   ? "border-primary bg-primary/15 text-foreground"
                                   : "border-border bg-background text-muted-foreground hover:border-brass/60 hover:text-foreground"
                               )}
                             >
-                              <span>{c.name}</span>
-                              <Edit3 className="h-2.5 w-2.5 opacity-70" />
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCatId(c.id);
+                                  setCatName(c.name);
+                                  setCatDesc(c.description ?? "");
+                                }}
+                                className="inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <span>{c.name}</span>
+                                <Edit3 className="h-2.5 w-2.5 opacity-70" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Supprimer la catégorie ${c.name}`}
+                                onClick={() => {
+                                  if (
+                                    !window.confirm(
+                                      `Supprimer la catégorie « ${c.name} » ? Les produits resteront dans le menu.`
+                                    )
+                                  ) {
+                                    return;
+                                  }
+                                  void runAction(async () => {
+                                    const res = await deleteCategory(c.id);
+                                    if (editingCatId === c.id) {
+                                      setEditingCatId(null);
+                                      setCatName("");
+                                      setCatDesc("");
+                                    }
+                                    setMsg(res.message);
+                                  });
+                                }}
+                                className="rounded-full p-0.5 text-terracotta/80 hover:bg-terracotta/15 hover:text-terracotta cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
                           ))}
                         </div>
                       ) : null}
@@ -1120,6 +1176,14 @@ export function OperationsWorkspace() {
                                           `${p.price} ${p.currency}`
                                         )}
                                       </span>
+                                      <button
+                                        type="button"
+                                        title={`Modifier ${p.name}`}
+                                        onClick={() => startEditProduct(p)}
+                                        className="ml-1 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                                      >
+                                        <Edit3 className="h-3 w-3" />
+                                      </button>
                                     </div>
                                     {p.description ? (
                                       <p className="text-xs text-muted-foreground">
@@ -1187,11 +1251,59 @@ export function OperationsWorkspace() {
                               </p>
                             ) : null}
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <Badge variant="brass">
-                                {p.promotion_price
-                                  ? `${p.promotion_price} ${p.currency} (au lieu de ${p.price})`
-                                  : `${p.price} ${p.currency}`}
-                              </Badge>
+                              {quickPriceId === p.id ? (
+                                <form
+                                  className="inline-flex items-center gap-1"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const num = Number(quickPriceVal);
+                                    if (!Number.isFinite(num) || num < 0) return;
+                                    void runAction(async () => {
+                                      await updateProduct(p.id, { price: num });
+                                      setQuickPriceId(null);
+                                    }, `Prix de « ${p.name} » mis à jour (${num.toFixed(2)} ${p.currency}).`);
+                                  }}
+                                >
+                                  <input
+                                    type="number"
+                                    step="0.50"
+                                    min="0"
+                                    autoFocus
+                                    value={quickPriceVal}
+                                    onChange={(e) => setQuickPriceVal(e.target.value)}
+                                    className="h-7 w-24 rounded-lg border border-primary bg-background px-2 font-mono text-xs"
+                                  />
+                                  <Button size="sm" type="submit" variant="primary" className="h-7 px-2">
+                                    <Check className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    type="button"
+                                    variant="ghost"
+                                    className="h-7 px-1.5"
+                                    onClick={() => setQuickPriceId(null)}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                </form>
+                              ) : (
+                                <button
+                                  type="button"
+                                  title="Cliquer pour changer le prix rapidement"
+                                  onClick={() => {
+                                    setQuickPriceId(p.id);
+                                    setQuickPriceVal(String(p.price));
+                                  }}
+                                  className="cursor-pointer"
+                                >
+                                  <Badge variant="brass" className="hover:opacity-85">
+                                    {p.promotion_price
+                                      ? `${p.promotion_price} ${p.currency} (au lieu de ${p.price})`
+                                      : `${p.price} ${p.currency}`}{" "}
+                                    ✎
+                                  </Badge>
+                                </button>
+                              )}
                               {p.allergens.map((a) => (
                                 <Badge key={a} variant="default">
                                   {a}
@@ -1199,7 +1311,7 @@ export function OperationsWorkspace() {
                               ))}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Button
                               size="sm"
                               type="button"
@@ -1224,6 +1336,28 @@ export function OperationsWorkspace() {
                               }
                             >
                               {p.is_available ? "Disponible" : "Indisponible"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              type="button"
+                              variant="ghost"
+                              aria-label={`Supprimer ${p.name}`}
+                              onClick={() => {
+                                if (
+                                  !window.confirm(
+                                    `Supprimer définitivement « ${p.name} » du menu ?`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                void runAction(async () => {
+                                  const res = await deleteProduct(p.id);
+                                  if (editingProdId === p.id) resetProductForm();
+                                  setMsg(res.message);
+                                });
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
                             </Button>
                           </div>
                         </Card>
@@ -1439,27 +1573,50 @@ export function OperationsWorkspace() {
                               </Button>
                             ) : null}
                             {!["served", "completed", "cancelled"].includes(ord.status) ? (
-                              <Button
-                                size="sm"
-                                type="button"
-                                variant={isDelayed ? "destructive" : "secondary"}
-                                onClick={() =>
-                                  void runAction(async () => {
-                                    const res = await dispatchVisionDelayAlert({
-                                      table_number: ord.table_number ?? null,
-                                      order_number: ord.order_number,
-                                      wait_minutes: waitMin,
-                                      server_name: matchedLive?.assigned_server_name ?? null,
-                                      server_phone: matchedLive?.assigned_server_phone ?? null,
-                                    });
-                                    setLastWhatsappUrl(res.whatsapp_url);
-                                    setMsg(res.alert_message_fr);
-                                  })
-                                }
-                              >
-                                <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Alerter serveur</span>
-                              </Button>
+                              <>
+                                <Button
+                                  size="sm"
+                                  type="button"
+                                  variant={isDelayed ? "destructive" : "secondary"}
+                                  onClick={() =>
+                                    void runAction(async () => {
+                                      const res = await dispatchVisionDelayAlert({
+                                        table_number: ord.table_number ?? null,
+                                        order_number: ord.order_number,
+                                        wait_minutes: waitMin,
+                                        server_name: matchedLive?.assigned_server_name ?? null,
+                                        server_phone: matchedLive?.assigned_server_phone ?? null,
+                                      });
+                                      setLastWhatsappUrl(res.whatsapp_url);
+                                      setMsg(res.alert_message_fr);
+                                    })
+                                  }
+                                >
+                                  <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Alerter serveur</span>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  type="button"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    if (
+                                      !window.confirm(
+                                        `Annuler la commande ${ord.order_number} ?`
+                                      )
+                                    ) {
+                                      return;
+                                    }
+                                    void runAction(
+                                      () => updateOrderStatus(ord.id, "cancelled").then(() => {}),
+                                      `Commande ${ord.order_number} annulée.`
+                                    );
+                                  }}
+                                >
+                                  <X className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+                                  <span className="text-terracotta">Annuler</span>
+                                </Button>
+                              </>
                             ) : null}
                           </div>
                         </CardContent>
@@ -1574,7 +1731,26 @@ export function OperationsWorkspace() {
                 <div className="lg:col-span-5 space-y-4">
                   <Card>
                     <CardHeader>
-                      <CardTitle className="text-base">Ajouter une table manuellement</CardTitle>
+                      <CardTitle className="flex items-center justify-between gap-2 text-base">
+                        <span>
+                          {editingTableId ? "Modifier la table" : "Ajouter une table manuellement"}
+                        </span>
+                        {editingTableId ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            type="button"
+                            onClick={() => {
+                              setEditingTableId(null);
+                              setTableNum("");
+                              setTableCap("4");
+                              setTableZone("Salle Principale");
+                            }}
+                          >
+                            Annuler
+                          </Button>
+                        ) : null}
+                      </CardTitle>
                       <CardDescription>
                         Un code QR imprimable est généré automatiquement à la création.
                       </CardDescription>
@@ -1586,14 +1762,23 @@ export function OperationsWorkspace() {
                           e.preventDefault();
                           if (!primaryBranchId) return;
                           void runAction(async () => {
-                            await createTable({
-                              branch_id: primaryBranchId,
-                              table_number: tableNum,
-                              capacity: Number(tableCap) || 2,
-                              zone: tableZone,
-                            });
+                            if (editingTableId) {
+                              await updateTable(editingTableId, {
+                                table_number: tableNum,
+                                capacity: Number(tableCap) || 2,
+                                zone: tableZone,
+                              });
+                              setEditingTableId(null);
+                            } else {
+                              await createTable({
+                                branch_id: primaryBranchId,
+                                table_number: tableNum,
+                                capacity: Number(tableCap) || 2,
+                                zone: tableZone,
+                              });
+                            }
                             setTableNum("");
-                          }, "Table ajoutée au plan avec son QR Code prêt à imprimer.");
+                          }, editingTableId ? "Table mise à jour." : "Table ajoutée au plan avec son QR Code prêt à imprimer.");
                         }}
                       >
                         <div className="grid grid-cols-2 gap-2.5">
@@ -1617,7 +1802,7 @@ export function OperationsWorkspace() {
                           onChange={(e) => setTableZone(e.target.value)}
                         />
                         <Button type="submit" variant="primary" className="w-full">
-                          Créer la table + QR auto
+                          {editingTableId ? "Enregistrer la table" : "Créer la table + QR auto"}
                         </Button>
                       </form>
                     </CardContent>
@@ -1776,17 +1961,58 @@ export function OperationsWorkspace() {
                               </button>
                             ))}
                           </div>
-                          {org ? (
+                          <div className="flex items-center gap-1">
                             <Button
                               size="sm"
-                              variant="secondary"
+                              variant="ghost"
                               type="button"
-                              onClick={() => openTableQrModal(tb.id, tb.table_number, tb.zone)}
+                              aria-label={`Modifier Table ${tb.table_number}`}
+                              onClick={() => {
+                                setEditingTableId(tb.id);
+                                setTableNum(tb.table_number);
+                                setTableCap(String(tb.capacity));
+                                setTableZone(tb.zone);
+                              }}
                             >
-                              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>{t("printQr")}</span>
+                              <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                             </Button>
-                          ) : null}
+                            {org ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                type="button"
+                                onClick={() => openTableQrModal(tb.id, tb.table_number, tb.zone)}
+                              >
+                                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{t("printQr")}</span>
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              type="button"
+                              aria-label={`Supprimer Table ${tb.table_number}`}
+                              onClick={() => {
+                                if (
+                                  !window.confirm(
+                                    `Supprimer la Table ${tb.table_number} et ses QR codes associés ?`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                void runAction(async () => {
+                                  const res = await deleteTable(tb.id);
+                                  if (editingTableId === tb.id) {
+                                    setEditingTableId(null);
+                                    setTableNum("");
+                                  }
+                                  setMsg(res.message);
+                                });
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+                            </Button>
+                          </div>
                         </div>
                       </Card>
                     ))}
@@ -1814,18 +2040,39 @@ export function OperationsWorkspace() {
                                 /{locale}/menu/{org.slug}?qr={qr.public_code.slice(0, 12)}…
                               </a>
                             </div>
-                            <Button
-                              size="sm"
-                              type="button"
-                              variant={qr.is_active ? "secondary" : "primary"}
-                              onClick={() =>
-                                void runAction(() =>
-                                  toggleQrCodeActive(qr.id, !qr.is_active).then(() => {})
-                                )
-                              }
-                            >
-                              {qr.is_active ? "Actif" : "Désactivé"}
-                            </Button>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant={qr.is_active ? "secondary" : "primary"}
+                                onClick={() =>
+                                  void runAction(() =>
+                                    toggleQrCodeActive(qr.id, !qr.is_active).then(() => {})
+                                  )
+                                }
+                              >
+                                {qr.is_active ? "Actif" : "Désactivé"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="ghost"
+                                aria-label={`Supprimer QR ${qr.label}`}
+                                onClick={() => {
+                                  if (
+                                    !window.confirm(`Supprimer le QR Code « ${qr.label} » ?`)
+                                  ) {
+                                    return;
+                                  }
+                                  void runAction(async () => {
+                                    const res = await deleteQrCode(qr.id);
+                                    setMsg(res.message);
+                                  });
+                                }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+                              </Button>
+                            </div>
                           </div>
                         ))}
                       </CardContent>
@@ -1840,8 +2087,30 @@ export function OperationsWorkspace() {
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <Card className="lg:col-span-5">
                   <CardHeader>
-                    <CardTitle className="text-base">
-                      Nouvelle réservation / Liste d&apos;attente
+                    <CardTitle className="flex items-center justify-between gap-2 text-base">
+                      <span>
+                        {editingResId
+                          ? "Modifier la réservation"
+                          : "Nouvelle réservation / Liste d'attente"}
+                      </span>
+                      {editingResId ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          onClick={() => {
+                            setEditingResId(null);
+                            setResName("");
+                            setResPhone("");
+                            setResParty("2");
+                            setResTableId("");
+                            setResNotes("");
+                            setResWaitlist(false);
+                          }}
+                        >
+                          Annuler
+                        </Button>
+                      ) : null}
                     </CardTitle>
                     <CardDescription>
                       Choisissez le créneau, la table et le nombre de personnes. Les retards
@@ -1858,21 +2127,34 @@ export function OperationsWorkspace() {
                           ? new Date(resSlot).toISOString()
                           : new Date(Date.now() + 3600_000).toISOString();
                         void runAction(async () => {
-                          await createReservation({
-                            branch_id: primaryBranchId,
-                            table_id: resTableId || null,
-                            customer_name: resName,
-                            customer_phone: resPhone || undefined,
-                            party_size: Number(resParty) || 2,
-                            reserved_for: isoSlot,
-                            is_waitlist: resWaitlist,
-                            special_requests: resNotes.trim() || undefined,
-                          });
+                          if (editingResId) {
+                            await updateReservationStatus(editingResId, {
+                              customer_name: resName,
+                              customer_phone: resPhone.trim() || null,
+                              party_size: Number(resParty) || 2,
+                              reserved_for: isoSlot,
+                              table_id: resTableId || null,
+                              is_waitlist: resWaitlist,
+                              special_requests: resNotes.trim() || null,
+                            });
+                            setEditingResId(null);
+                          } else {
+                            await createReservation({
+                              branch_id: primaryBranchId,
+                              table_id: resTableId || null,
+                              customer_name: resName,
+                              customer_phone: resPhone || undefined,
+                              party_size: Number(resParty) || 2,
+                              reserved_for: isoSlot,
+                              is_waitlist: resWaitlist,
+                              special_requests: resNotes.trim() || undefined,
+                            });
+                          }
                           setResName("");
                           setResPhone("");
                           setResNotes("");
                           setResTableId("");
-                        }, resWaitlist ? "Client ajouté à la liste d'attente." : "Réservation confirmée !");
+                        }, editingResId ? "Réservation mise à jour." : resWaitlist ? "Client ajouté à la liste d'attente." : "Réservation confirmée !");
                       }}
                     >
                       <Input
@@ -1939,7 +2221,9 @@ export function OperationsWorkspace() {
                         <span>Placer en liste d&apos;attente (si salle complète)</span>
                       </label>
                       <Button type="submit" variant="gold" className="w-full">
-                        Enregistrer la réservation
+                        {editingResId
+                          ? "Mettre à jour la réservation"
+                          : "Enregistrer la réservation"}
                       </Button>
                     </form>
                   </CardContent>
@@ -2153,6 +2437,55 @@ export function OperationsWorkspace() {
                               </Button>
                             </>
                           ) : null}
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              setEditingResId(r.id);
+                              setResName(r.customer_name);
+                              setResPhone(r.customer_phone ?? "");
+                              setResParty(String(r.party_size));
+                              setResTableId(r.table_id ?? "");
+                              setResNotes(r.special_requests ?? "");
+                              setResWaitlist(r.is_waitlist);
+                              const dt = new Date(r.reserved_for);
+                              if (!Number.isNaN(dt.getTime())) {
+                                const pad = (n: number) => String(n).padStart(2, "0");
+                                setResSlot(
+                                  `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+                                );
+                              }
+                            }}
+                          >
+                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Modifier</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="ghost"
+                            aria-label={`Supprimer réservation ${r.customer_name}`}
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  `Supprimer la réservation de ${r.customer_name} (${r.confirmation_code}) ?`
+                                )
+                              ) {
+                                return;
+                              }
+                              void runAction(async () => {
+                                const res = await deleteReservation(r.id);
+                                if (editingResId === r.id) {
+                                  setEditingResId(null);
+                                  setResName("");
+                                }
+                                setMsg(res.message);
+                              });
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+                          </Button>
                         </div>
                       </Card>
                     );

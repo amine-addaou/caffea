@@ -13,6 +13,7 @@ import {
   Sparkles,
   Star,
   Target,
+  Trash2,
   TrendingUp,
   Wand2,
   XCircle,
@@ -38,6 +39,7 @@ import {
   createCustomer,
   createMarketingCampaign,
   decideMarketingCampaign,
+  deleteCustomer,
   draftCampaignCopy,
   draftFeedbackReply,
   fetchAuthMe,
@@ -569,13 +571,45 @@ export function CustomersWorkspace() {
                           </p>
                         </div>
                         {canCreateCustomer && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void handleAwardPoints(c.id, 50)}
-                          >
-                            +50 pts
-                          </Button>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => void handleAwardPoints(c.id, 50)}
+                            >
+                              +50 pts
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              type="button"
+                              aria-label={`Supprimer ${c.full_name}`}
+                              onClick={() => {
+                                if (
+                                  !window.confirm(
+                                    `Supprimer ou archiver le client « ${c.full_name} » ?`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                setError(null);
+                                void deleteCustomer(c.id)
+                                  .then((res) => {
+                                    setBanner(res.message);
+                                    refresh();
+                                  })
+                                  .catch((err) =>
+                                    setError(
+                                      err instanceof ApiClientError
+                                        ? err.detail
+                                        : "Suppression impossible."
+                                    )
+                                  );
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4 text-terracotta" aria-hidden="true" />
+                            </Button>
+                          </div>
                         )}
                       </div>
                     ))}

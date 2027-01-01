@@ -38,6 +38,7 @@ from app.schemas.phase4 import (
     CategoryUpdateRequest,
     CsvImportErrorRow,
     CsvProductImportResponse,
+    DeleteResourceResponse,
     OrderItemInput,
     OrderItemResponse,
     OrderResponse,
@@ -373,6 +374,51 @@ async def update_category(
         return CategoryResponse.model_validate(cat)
 
 
+async def delete_category(
+    category_id: uuid.UUID,
+    *,
+    principal: AuthPrincipal,
+) -> DeleteResourceResponse:
+    """Delete a product category cleanly while preserving its products (category_id -> NULL)."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        cat = (
+            await db.execute(select(ProductCategory).where(ProductCategory.id == category_id))
+        ).scalar_one_or_none()
+        if cat is None:
+            raise AppError(
+                code="category_not_found",
+                title="Category Not Found",
+                detail="Product category not found in your organization.",
+                status_code=404,
+            )
+        cat_name = cat.name
+        prods = list(
+            (await db.execute(select(Product).where(Product.category_id == category_id)))
+            .scalars()
+            .all()
+        )
+        for p in prods:
+            p.category_id = None
+        await db.delete(cat)
+        await record_audit_event(
+            db,
+            action="category.deleted",
+            resource_type="product_category",
+            resource_id=str(category_id),
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={"name": cat_name, "detached_products": len(prods)},
+        )
+        await db.flush()
+        return DeleteResourceResponse(
+            status="deleted",
+            resource_type="product_category",
+            resource_id=category_id,
+            message=f"Catégorie « {cat_name} » supprimée ({len(prods)} produit(s) détaché(s)).",
+        )
+
+
 async def list_products(principal: AuthPrincipal) -> list[ProductResponse]:
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         rows = (
@@ -475,6 +521,45 @@ async def update_product(
             setattr(prod, k, v)
         await db.flush()
         return ProductResponse.model_validate(prod)
+
+
+async def delete_product(
+    product_id: uuid.UUID,
+    *,
+    principal: AuthPrincipal,
+) -> DeleteResourceResponse:
+    """Delete a menu product safely (historical order snapshots & stock items are preserved)."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        prod = (
+            await db.execute(select(Product).where(Product.id == product_id))
+        ).scalar_one_or_none()
+        if prod is None:
+            raise AppError(
+                code="product_not_found",
+                title="Product Not Found",
+                detail="Product does not exist in your organization.",
+                status_code=404,
+            )
+        prod_name = prod.name
+        prod_sku = prod.sku
+        await db.delete(prod)
+        await record_audit_event(
+            db,
+            action="product.deleted",
+            resource_type="product",
+            resource_id=str(product_id),
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={"name": prod_name, "sku": prod_sku},
+        )
+        await db.flush()
+        return DeleteResourceResponse(
+            status="deleted",
+            resource_type="product",
+            resource_id=product_id,
+            message=f"Produit « {prod_name} » supprimé de la carte.",
+        )
 
 
 async def import_products_csv(
@@ -709,10 +794,77 @@ async def update_table(
                 status_code=404,
             )
         _ensure_branch_scope(principal, tbl.branch_id)
+        if "table_number" in updates and isinstance(updates["table_number"], str):
+            new_num = updates["table_number"].strip()
+            if new_num != tbl.table_number:
+                dup = (
+                    await db.execute(
+                        select(CafeTable).where(
+                            CafeTable.branch_id == tbl.branch_id,
+                            CafeTable.table_number == new_num,
+                            CafeTable.id != tbl.id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if dup is not None:
+                    raise AppError(
+                        code="table_number_exists",
+                        title="Duplicate Table Number",
+                        detail=f"Table '{new_num}' already exists in this branch.",
+                        status_code=409,
+                    )
+            updates["table_number"] = new_num
+        if "zone" in updates and isinstance(updates["zone"], str):
+            updates["zone"] = updates["zone"].strip()
         for k, v in updates.items():
             setattr(tbl, k, v)
         await db.flush()
         return TableResponse.model_validate(tbl)
+
+
+async def delete_table(
+    table_id: uuid.UUID,
+    *,
+    principal: AuthPrincipal,
+) -> DeleteResourceResponse:
+    """Delete a cafe table and its linked QR codes while preserving historical orders/bookings."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        tbl = (
+            await db.execute(select(CafeTable).where(CafeTable.id == table_id))
+        ).scalar_one_or_none()
+        if tbl is None:
+            raise AppError(
+                code="table_not_found",
+                title="Table Not Found",
+                detail="Table does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, tbl.branch_id)
+        tbl_num = tbl.table_number
+        linked_qrs = list(
+            (await db.execute(select(QRCode).where(QRCode.table_id == table_id))).scalars().all()
+        )
+        for qr in linked_qrs:
+            await db.delete(qr)
+        await db.delete(tbl)
+        await record_audit_event(
+            db,
+            action="table.deleted",
+            resource_type="cafe_table",
+            resource_id=str(table_id),
+            organization_id=principal.organization_id,
+            branch_id=tbl.branch_id,
+            actor_user_id=principal.user_id,
+            details={"table_number": tbl_num, "qr_codes_deleted": len(linked_qrs)},
+        )
+        await db.flush()
+        return DeleteResourceResponse(
+            status="deleted",
+            resource_type="cafe_table",
+            resource_id=table_id,
+            message=f"Table {tbl_num} et ses QR codes associés supprimés.",
+        )
 
 
 async def list_qr_codes(principal: AuthPrincipal) -> list[QRCodeResponse]:
@@ -793,6 +945,42 @@ async def update_qr_code(
             setattr(qr, k, v)
         await db.flush()
         return QRCodeResponse.model_validate(qr)
+
+
+async def delete_qr_code(
+    qr_id: uuid.UUID, *, principal: AuthPrincipal
+) -> DeleteResourceResponse:
+    """Delete a QR code safely (orders preserve snapshots with qr_code_id -> NULL)."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        qr = (await db.execute(select(QRCode).where(QRCode.id == qr_id))).scalar_one_or_none()
+        if qr is None:
+            raise AppError(
+                code="qr_not_found",
+                title="QR Code Not Found",
+                detail="QR code does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, qr.branch_id)
+        qr_label = qr.label
+        await db.delete(qr)
+        await record_audit_event(
+            db,
+            action="qr_code.deleted",
+            resource_type="qr_code",
+            resource_id=str(qr_id),
+            organization_id=principal.organization_id,
+            branch_id=qr.branch_id,
+            actor_user_id=principal.user_id,
+            details={"label": qr_label},
+        )
+        await db.flush()
+        return DeleteResourceResponse(
+            status="deleted",
+            resource_type="qr_code",
+            resource_id=qr_id,
+            message=f"QR Code « {qr_label} » supprimé.",
+        )
 
 
 async def batch_generate_qr_codes(
@@ -1237,6 +1425,8 @@ async def update_reservation(
                 status_code=404,
             )
         _ensure_branch_scope(principal, res.branch_id)
+        if "customer_name" in updates and isinstance(updates["customer_name"], str):
+            updates["customer_name"] = updates["customer_name"].strip()
         for k, v in updates.items():
             setattr(res, k, v)
         tbl_num: str | None = None
@@ -1255,6 +1445,50 @@ async def update_reservation(
                     tbl.status = "available"
         await db.flush()
         return _to_reservation_response(res, table_number=tbl_num)
+
+
+async def delete_reservation(
+    reservation_id: uuid.UUID, *, principal: AuthPrincipal
+) -> DeleteResourceResponse:
+    """Delete a reservation cleanly and release its reserved table if applicable."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        res = (
+            await db.execute(select(Reservation).where(Reservation.id == reservation_id))
+        ).scalar_one_or_none()
+        if res is None:
+            raise AppError(
+                code="reservation_not_found",
+                title="Reservation Not Found",
+                detail="Reservation does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, res.branch_id)
+        cust_name = res.customer_name
+        if res.table_id is not None:
+            tbl = (
+                await db.execute(select(CafeTable).where(CafeTable.id == res.table_id))
+            ).scalar_one_or_none()
+            if tbl is not None and tbl.status == "reserved":
+                tbl.status = "available"
+        await db.delete(res)
+        await record_audit_event(
+            db,
+            action="reservation.deleted",
+            resource_type="reservation",
+            resource_id=str(reservation_id),
+            organization_id=principal.organization_id,
+            branch_id=res.branch_id,
+            actor_user_id=principal.user_id,
+            details={"customer_name": cust_name, "confirmation_code": res.confirmation_code},
+        )
+        await db.flush()
+        return DeleteResourceResponse(
+            status="deleted",
+            resource_type="reservation",
+            resource_id=reservation_id,
+            message=f"Réservation de « {cust_name} » supprimée.",
+        )
 
 
 # ---------------------------------------------------------------------------

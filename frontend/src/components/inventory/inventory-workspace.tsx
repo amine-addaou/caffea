@@ -19,6 +19,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Truck,
   XCircle,
 } from "lucide-react";
@@ -44,6 +45,7 @@ import {
   createSupplier,
   createSupplierCatalogueItem,
   decidePurchaseOrder,
+  deleteInventoryItem,
   fetchAuthMe,
   fetchBranches,
   fetchDeliveries,
@@ -779,10 +781,42 @@ export function InventoryWorkspace() {
                               {it.expiration_date ? ` · Exp: ${it.expiration_date}` : ""}
                             </p>
                           </div>
-                          <div className="text-end">
+                          <div className="flex items-center gap-3 text-end">
                             <p className="font-mono text-lg font-semibold">
                               {it.current_quantity} {it.unit}
                             </p>
+                            {canUpdateInventory && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                type="button"
+                                aria-label={`Supprimer ${it.name}`}
+                                onClick={() => {
+                                  if (
+                                    !window.confirm(
+                                      `Supprimer ou archiver « ${it.name} » du stock ?`
+                                    )
+                                  ) {
+                                    return;
+                                  }
+                                  setError(null);
+                                  void deleteInventoryItem(it.id)
+                                    .then((res) => {
+                                      setBanner(res.message);
+                                      refresh();
+                                    })
+                                    .catch((err) =>
+                                      setError(
+                                        err instanceof ApiClientError
+                                          ? err.detail
+                                          : "Suppression impossible."
+                                      )
+                                    );
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4 text-terracotta" aria-hidden="true" />
+                              </Button>
+                            )}
                           </div>
                         </div>
                       ))

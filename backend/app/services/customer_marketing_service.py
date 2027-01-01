@@ -171,6 +171,59 @@ async def update_customer(
         return CustomerResponse.model_validate(cust)
 
 
+async def delete_customer(
+    customer_id: uuid.UUID,
+    *,
+    principal: AuthPrincipal,
+) -> dict[str, str]:
+    """Archive or delete a customer profile cleanly while preserving loyalty ledger integrity."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        cust = (
+            await db.execute(select(Customer).where(Customer.id == customer_id))
+        ).scalar_one_or_none()
+        if cust is None:
+            raise AppError(
+                code="customer_not_found",
+                title="Customer Not Found",
+                detail="Customer does not exist in your organization.",
+                status_code=404,
+            )
+        cust_name = cust.full_name
+        has_tx = (
+            await db.execute(
+                select(LoyaltyTransaction.id)
+                .where(LoyaltyTransaction.customer_id == customer_id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if has_tx is not None:
+            cust.is_active = False
+            cust.marketing_opt_in = False
+            status_val = "archived"
+            msg = f"Client « {cust_name} » archivé (historique de fidélité préservé)."
+        else:
+            await db.delete(cust)
+            status_val = "deleted"
+            msg = f"Client « {cust_name} » supprimé."
+        await record_audit_event(
+            db,
+            action=f"customer.{status_val}",
+            resource_type="customer",
+            resource_id=str(customer_id),
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            details={"full_name": cust_name},
+        )
+        await db.flush()
+        return {
+            "status": status_val,
+            "resource_type": "customer",
+            "resource_id": str(customer_id),
+            "message": msg,
+        }
+
+
 async def adjust_loyalty_points(
     customer_id: uuid.UUID,
     payload: LoyaltyAdjustRequest,

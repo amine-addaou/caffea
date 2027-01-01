@@ -137,6 +137,7 @@ class TableCreateRequest(BaseModel):
 
 
 class TableUpdateRequest(BaseModel):
+    table_number: str | None = Field(default=None, min_length=1, max_length=32)
     capacity: int | None = Field(default=None, ge=1, le=50)
     zone: str | None = Field(default=None, min_length=1, max_length=64)
     status: TableStatus | None = None
@@ -376,6 +377,8 @@ class PublicReservationCreateRequest(BaseModel):
 
 class ReservationUpdateRequest(BaseModel):
     table_id: uuid.UUID | None = None
+    customer_name: str | None = Field(default=None, min_length=2, max_length=160)
+    customer_phone: str | None = Field(default=None, max_length=40)
     status: ReservationStatus | None = None
     party_size: int | None = Field(default=None, ge=1, le=50)
     reserved_for: datetime | None = None
@@ -481,3 +484,72 @@ class PosCsvImportResponse(BaseModel):
     items_imported: int
     stock_items_updated: int
     skipped_rows: int
+
+
+class DeleteResourceResponse(BaseModel):
+    status: Literal["deleted", "archived"]
+    resource_type: str
+    resource_id: uuid.UUID
+    message: str
+
+
+# ---------------------------------------------------------------------------
+# Universal AI Menu Importer (PDF, Images, Word .docx, Excel .xlsx, CSV, Text)
+# ---------------------------------------------------------------------------
+
+
+class AiMenuCategoryDraft(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=400)
+    display_order: int = Field(default=0, ge=0, le=9999)
+    ai_generated: bool = False
+
+
+class AiMenuProductDraft(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    category_name: str = Field(default="Sélection Maison", min_length=1, max_length=120)
+    price: Decimal = Field(ge=Decimal("0.00"), le=Decimal("100000.00"))
+    currency: str = Field(default="MAD", min_length=3, max_length=3)
+    sku: str | None = Field(default=None, max_length=48)
+    description: str | None = Field(default=None, max_length=1000)
+    ingredients: list[str] = Field(default_factory=list)
+    allergens: list[str] = Field(default_factory=list)
+    preparation_notes: str | None = Field(default=None, max_length=400)
+    promotion_label: str | None = Field(default=None, max_length=80)
+    promotion_price: Decimal | None = Field(default=None, ge=Decimal("0.00"))
+    ai_enriched_fields: list[str] = Field(default_factory=list)
+    confidence: float = Field(default=0.92, ge=0.0, le=1.0)
+
+
+class AiMenuImportExtractResponse(BaseModel):
+    source_format: str
+    source_filename: str
+    provider_used: str
+    model_used: str
+    detected_language: str = "fr"
+    summary_fr: str
+    categories: list[AiMenuCategoryDraft]
+    products: list[AiMenuProductDraft]
+    ai_enriched_count: int = 0
+    applied: bool = False
+    categories_created: int = 0
+    categories_updated: int = 0
+    products_created: int = 0
+    products_updated: int = 0
+    stock_links_created: int = 0
+
+
+class AiMenuImportApplyRequest(BaseModel):
+    categories: list[AiMenuCategoryDraft] = Field(default_factory=list, max_length=80)
+    products: list[AiMenuProductDraft] = Field(min_length=1, max_length=300)
+    overwrite_existing: bool = True
+    auto_link_stock: bool = True
+
+
+class AiMenuImportApplyResponse(BaseModel):
+    categories_created: int
+    categories_updated: int
+    products_created: int
+    products_updated: int
+    stock_links_created: int
+    summary_fr: str

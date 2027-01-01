@@ -17,6 +17,9 @@ MAX_EMPLOYEE_PHOTO_BYTES = 2 * 1024 * 1024  # 2 MiB strict ceiling
 MAX_INVOICE_DOCUMENT_BYTES = 5 * 1024 * 1024  # 5 MiB strict ceiling
 INVOICE_OCR_ROUTE = "/inventory/invoices/extract"
 MAX_INVOICE_OCR_REQUEST_BYTES = MAX_INVOICE_DOCUMENT_BYTES + 16 * 1024
+MAX_MENU_IMPORT_BYTES = 10 * 1024 * 1024  # 10 MiB ceiling for PDF/Word/Excel/Photo menus
+MENU_AI_IMPORT_ROUTE = "/operations/menu/ai-import"
+MAX_MENU_IMPORT_REQUEST_BYTES = MAX_MENU_IMPORT_BYTES + 64 * 1024
 
 _ALLOWED_IMAGE_SIGNATURES: dict[str, tuple[str, str]] = {
     "jpeg": ("image/jpeg", ".jpg"),

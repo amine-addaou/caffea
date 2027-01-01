@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import os
 import secrets
+import zipfile
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -20,6 +23,10 @@ from app.schemas.phase2 import (
     UpdateOrganizationRequest,
 )
 from app.services.cafe_hours import get_cafe_hours_status
+from app.services.menu_ai_import_service import (
+    _deterministic_parse_menu_text,
+    extract_source_payload,
+)
 
 requires_live_pg = pytest.mark.skipif(
     os.environ.get("RUN_PG_TESTS") != "1",
@@ -102,6 +109,69 @@ def test_cafe_opening_hours_evaluation() -> None:
     assert tue_closed.closed_today is True
 
 
+def test_universal_menu_importer_word_excel_and_auto_enrichment() -> None:
+    """Verify Word (.docx), Excel (.xlsx), text extraction & automatic missing-field enrichment."""
+    # Build minimal real .docx in memory
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr(
+            "word/document.xml",
+            (
+                "<w:document><w:body>"
+                "<w:p><w:r><w:t>BOISSONS CHAUDES</w:t></w:r></w:p>"
+                "<w:p><w:r><w:t>Spanish Latte - 32 MAD</w:t></w:r></w:p>"
+                "<w:p><w:r><w:t>Croissant Beurre - 16 MAD</w:t></w:r></w:p>"
+                "</w:body></w:document>"
+            ),
+        )
+    fmt, mm_mime, mm_bytes, txt = extract_source_payload(
+        data=docx_buf.getvalue(),
+        filename="carte-cafe.docx",
+        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        raw_text=None,
+    )
+    assert fmt == "word (.docx)"
+    assert mm_mime is None and mm_bytes is None
+    assert txt is not None and "Spanish Latte" in txt
+
+    cats, prods = _deterministic_parse_menu_text(txt, currency="MAD")
+    assert len(cats) >= 1
+    assert len(prods) == 2
+    latte = next(p for p in prods if "Spanish Latte" in p.name)
+    assert latte.price == Decimal("32.00")
+    assert len(latte.ingredients) >= 2
+    assert "lait" in latte.allergens
+    assert "ingredients" in latte.ai_enriched_fields
+    assert "description" in latte.ai_enriched_fields
+
+    # Build minimal real .xlsx in memory
+    xlsx_buf = io.BytesIO()
+    with zipfile.ZipFile(xlsx_buf, "w") as zf:
+        zf.writestr(
+            "xl/sharedStrings.xml",
+            "<sst><si><t>Cappuccino</t></si><si><t>Cafés</t></si></sst>",
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            (
+                "<worksheet><sheetData><row>"
+                '<c t="s"><v>0</v></c><c t="s"><v>1</v></c><c><v>26</v></c>'
+                "</row></sheetData></worksheet>"
+            ),
+        )
+    x_fmt, _, _, x_txt = extract_source_payload(
+        data=xlsx_buf.getvalue(),
+        filename="menu.xlsx",
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        raw_text=None,
+    )
+    assert x_fmt == "excel (.xlsx)"
+    assert x_txt is not None and "Cappuccino" in x_txt
+    _, x_prods = _deterministic_parse_menu_text(x_txt, currency="MAD")
+    assert len(x_prods) == 1
+    assert x_prods[0].price == Decimal("26.00")
+
+
 # ---------------------------------------------------------------------------
 # 2. Live PostgreSQL 18 Cross-Tenant IDOR, Batch QR, RFM, Daily Report & Account Deletion
 # ---------------------------------------------------------------------------
@@ -145,6 +215,7 @@ async def test_appsec_batch_qr_rfm_daily_report_and_account_deletion(
     monkeypatch.setattr("app.api.v1.employees.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.api.v1.health.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.services.daily_report_service.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.services.menu_ai_import_service.get_settings", lambda: test_settings)
 
     app = create_app(test_settings)
     app.dependency_overrides[get_settings] = lambda: test_settings
@@ -218,7 +289,55 @@ async def test_appsec_batch_qr_rfm_daily_report_and_account_deletion(
             json={"locale": "fr"},
             headers={"X-CSRF-Token": csrf_b},
         )
-        assert draft_idor.status_code == 404
+        assert draft_idor.status_code == 404, draft_idor.text
+
+        # 4b. Universal AI Menu Importer (.docx -> auto-enrichment -> apply) + Full Edit/Delete CRUD
+        docx_buf = io.BytesIO()
+        with zipfile.ZipFile(docx_buf, "w") as zf:
+            zf.writestr(
+                "word/document.xml",
+                (
+                    "<w:document><w:body>"
+                    "<w:p><w:r><w:t>CAFÉS SPÉCIALITÉ</w:t></w:r></w:p>"
+                    "<w:p><w:r><w:t>Spanish Latte - 34 MAD</w:t></w:r></w:p>"
+                    "</w:body></w:document>"
+                ),
+            )
+        ai_imp = await client_a.post(
+            "/api/v1/operations/menu/ai-import",
+            files={
+                "file": (
+                    "menu.docx",
+                    docx_buf.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+            data={"auto_apply": "true", "overwrite_existing": "true"},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        assert ai_imp.status_code == 200, ai_imp.text
+        assert ai_imp.json()["applied"] is True
+        assert ai_imp.json()["products_created"] >= 1
+
+        prods_a = (await client_a.get("/api/v1/products")).json()
+        assert len(prods_a) >= 1
+        prod_id = prods_a[0]["id"]
+        # Cross-tenant delete IDOR blocked
+        del_prod_idor = await client_b.delete(
+            f"/api/v1/products/{prod_id}", headers={"X-CSRF-Token": csrf_b}
+        )
+        assert del_prod_idor.status_code == 404, del_prod_idor.text
+        # Owner updates price & deletes cleanly
+        upd_prod = await client_a.patch(
+            f"/api/v1/products/{prod_id}",
+            json={"price": "36.00"},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        assert upd_prod.status_code == 200, upd_prod.text
+        del_prod = await client_a.delete(
+            f"/api/v1/products/{prod_id}", headers={"X-CSRF-Token": csrf_a}
+        )
+        assert del_prod.status_code == 200, del_prod.text
 
         # 5. Password change & secure account deletion on Cafe A
         chg = await client_a.post(

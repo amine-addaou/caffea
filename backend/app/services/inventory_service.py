@@ -174,8 +174,10 @@ async def list_inventory_items(
     if branch_id is not None:
         _ensure_branch_scope(principal, branch_id)
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
-        stmt = select(InventoryItem).order_by(
-            InventoryItem.category.asc(), InventoryItem.name.asc()
+        stmt = (
+            select(InventoryItem)
+            .where(InventoryItem.is_active.is_(True))
+            .order_by(InventoryItem.category.asc(), InventoryItem.name.asc())
         )
         if branch_id is not None:
             stmt = stmt.where(InventoryItem.branch_id == branch_id)
@@ -291,6 +293,60 @@ async def update_inventory_item(
             setattr(item, k, v)
         await db.flush()
         return _to_inventory_response(item)
+
+
+async def delete_inventory_item(
+    item_id: uuid.UUID,
+    *,
+    principal: AuthPrincipal,
+) -> dict[str, str]:
+    """Delete an inventory item, or archive it cleanly if immutable stock movements exist."""
+    assert principal.organization_id is not None
+    async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
+        item = (
+            await db.execute(select(InventoryItem).where(InventoryItem.id == item_id))
+        ).scalar_one_or_none()
+        if item is None:
+            raise AppError(
+                code="inventory_item_not_found",
+                title="Inventory Item Not Found",
+                detail="Inventory item does not exist in your organization.",
+                status_code=404,
+            )
+        _ensure_branch_scope(principal, item.branch_id)
+        item_name = item.name
+        has_movements = (
+            await db.execute(
+                select(StockMovement.id)
+                .where(StockMovement.inventory_item_id == item_id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if has_movements is not None:
+            item.is_active = False
+            status_val = "archived"
+            msg = f"Article stock « {item_name} » archivé (historique des mouvements conservé)."
+        else:
+            await db.delete(item)
+            status_val = "deleted"
+            msg = f"Article stock « {item_name} » supprimé."
+        await record_audit_event(
+            db,
+            action=f"inventory.item_{status_val}",
+            resource_type="inventory_item",
+            resource_id=str(item_id),
+            organization_id=principal.organization_id,
+            branch_id=item.branch_id,
+            actor_user_id=principal.user_id,
+            details={"name": item_name, "sku": item.sku},
+        )
+        await db.flush()
+        return {
+            "status": status_val,
+            "resource_type": "inventory_item",
+            "resource_id": str(item_id),
+            "message": msg,
+        }
 
 
 async def record_stock_movement(

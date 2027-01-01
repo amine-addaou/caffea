@@ -63,6 +63,14 @@ async def update_customer(
     return await svc.update_customer(customer_id, payload, principal=principal)
 
 
+@router.delete("/customers/{customer_id}")
+async def delete_customer(
+    customer_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("orders.create")),
+) -> dict[str, str]:
+    return await svc.delete_customer(customer_id, principal=principal)
+
+
 @router.post(
     "/customers/{customer_id}/loyalty",
     response_model=LoyaltyTransactionResponse,

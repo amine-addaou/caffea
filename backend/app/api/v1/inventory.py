@@ -144,6 +144,14 @@ async def update_inventory_item(
     return await inventory_service.update_inventory_item(item_id, payload, principal=principal)
 
 
+@router.delete("/inventory/items/{item_id}")
+async def delete_inventory_item(
+    item_id: uuid.UUID,
+    principal: AuthPrincipal = Depends(require_permission("inventory.update")),
+) -> dict[str, str]:
+    return await inventory_service.delete_inventory_item(item_id, principal=principal)
+
+
 @router.get("/inventory/movements", response_model=list[StockMovementResponse])
 async def list_stock_movements(
     inventory_item_id: uuid.UUID | None = Query(default=None),
