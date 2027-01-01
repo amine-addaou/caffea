@@ -56,13 +56,14 @@ async def build_daily_cafe_report(
     )
     active_orders = [o for o in orders if o.status != "cancelled"]
     cancelled_orders = [o for o in orders if o.status == "cancelled"]
-    total_rev = sum((Decimal(o.total_amount) for o in active_orders), Decimal("0.00"))
+    paid_orders = [o for o in active_orders if o.payment_status == "paid"]
+    total_rev = sum((Decimal(o.total_amount) for o in paid_orders), Decimal("0.00"))
     avg_ticket = (
-        (total_rev / Decimal(len(active_orders))).quantize(Decimal("0.01"))
-        if active_orders
+        (total_rev / Decimal(len(paid_orders))).quantize(Decimal("0.01"))
+        if paid_orders
         else Decimal("0.00")
     )
-    qr_orders = sum(1 for o in active_orders if o.source == "qr_customer")
+    qr_orders = sum(1 for o in active_orders if o.source == "qr_menu")
     pos_orders = len(active_orders) - qr_orders
 
     order_ids = [o.id for o in active_orders]

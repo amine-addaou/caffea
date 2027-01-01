@@ -104,7 +104,7 @@ async def test_phase7_deterministic_bi_financial_rbac_reports_and_isolation(
         p1 = (
             await owner_a.post(
                 "/api/v1/products",
-                json={"sku": "LATTE-BI", "name": "Cinnamon Latte", "price": "40.00"},
+                json={"sku": "LATTE-BI", "name": "Cinnamon Latte", "price": "48.00"},
                 headers={"X-CSRF-Token": csrf_a},
             )
         ).json()
@@ -116,7 +116,7 @@ async def test_phase7_deterministic_bi_financial_rbac_reports_and_isolation(
             )
         ).json()
 
-        # Staff order: 3 x 40 = 120.00 subtotal + 24.00 VAT = 144.00 total
+        # Staff order, paid: 3 x 48 = 144.00 tax included (120.00 net + 24.00 VAT)
         ord_resp = await owner_a.post(
             "/api/v1/orders",
             json={
@@ -127,6 +127,13 @@ async def test_phase7_deterministic_bi_financial_rbac_reports_and_isolation(
             headers={"X-CSRF-Token": csrf_a},
         )
         assert ord_resp.status_code == 201
+        assert (
+            await owner_a.patch(
+                f"/api/v1/orders/{ord_resp.json()['id']}/status",
+                json={"status": "completed", "payment_status": "paid"},
+                headers={"X-CSRF-Token": csrf_a},
+            )
+        ).status_code == 200
 
         # Inventory item + waste: 2 kg * 15.00 = 30.00 MAD waste cost
         inv_item = (

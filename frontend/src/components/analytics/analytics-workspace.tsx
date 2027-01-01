@@ -319,6 +319,11 @@ export function AnalyticsWorkspace() {
                     {formatCurrency(Number(overview.total_revenue), locale, currency)}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
+                    {t("unpaidHint", {
+                      amount: formatCurrency(Number(overview.unpaid_revenue ?? 0), locale, currency),
+                    })}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
                     QR : {overview.qr_orders_count} · Caisse : {overview.pos_orders_count}
                   </p>
                 </CardContent>

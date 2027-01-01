@@ -2219,6 +2219,7 @@ export interface ProductPerformanceRowData {
 export interface AnalyticsOverviewData {
   provenance: ReportProvenanceData;
   total_revenue: string;
+  unpaid_revenue: string;
   orders_count: number;
   completed_orders_count: number;
   cancelled_orders_count: number;

@@ -531,6 +531,9 @@
       "rowError": "Ligne {row} · Ticket {sale} · {detail}"
     },
     "publicMenu": {
+      "totalTaxIncluded": "Total (TVA incluse)",
+      "pointsAfterPayment": "après paiement",
+      "takeawayOnly": "Pour commander à table, scannez le QR code posé sur votre table. Ici, la commande est à emporter.",
       "allCategories": "Toute la carte",
       "addToOrder": "Ajouter",
       "cartTitle": "Votre commande",
@@ -648,6 +651,7 @@
     "dashboardLink": "Tableau de bord"
   },
   "analytics": {
+    "unpaidHint": "Payé uniquement · À encaisser : {amount}",
     "eyebrow": "PILOTAGE & RAPPORTS",
     "title": "Ventes, Marges & Rapports Financiers",
     "subtitle": "Des chiffres précis calculés en temps réel sur l'activité réelle de vos établissements, exportables à tout moment.",

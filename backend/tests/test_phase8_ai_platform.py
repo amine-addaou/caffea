@@ -694,25 +694,31 @@ async def test_phase8_ai_agents_rbac_injection_forecast_darija_and_rls(
             )
         ).status_code == 403
 
-        # Seed real business data: 1 order (144 MAD total), 2 suppliers, 1 pending PO
+        # Seed real business data: 1 paid order (144 MAD total), 2 suppliers, 1 pending PO
         prod = (
             await owner_a.post(
                 "/api/v1/products",
-                json={"sku": "ESP-AI", "name": "Espresso Atlas", "price": "30.00"},
+                json={"sku": "ESP-AI", "name": "Espresso Atlas", "price": "36.00"},
                 headers={"X-CSRF-Token": csrf_a},
             )
         ).json()
+        seeded = await owner_a.post(
+            "/api/v1/orders",
+            json={
+                "branch_id": branch_a,
+                "order_mode": "dine_in",
+                "items": [{"product_id": prod["id"], "quantity": 4}],
+            },
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        assert seeded.status_code == 201
         assert (
-            await owner_a.post(
-                "/api/v1/orders",
-                json={
-                    "branch_id": branch_a,
-                    "order_mode": "dine_in",
-                    "items": [{"product_id": prod["id"], "quantity": 4}],
-                },
+            await owner_a.patch(
+                f"/api/v1/orders/{seeded.json()['id']}/status",
+                json={"status": "completed", "payment_status": "paid"},
                 headers={"X-CSRF-Token": csrf_a},
             )
-        ).status_code == 201
+        ).status_code == 200
 
         sup_expensive = (
             await owner_a.post(

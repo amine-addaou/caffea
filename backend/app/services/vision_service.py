@@ -3863,7 +3863,7 @@ async def generate_ai_cafe_floorplan(
                     tables_created += 1
 
                 if payload.auto_create_qr and target_tbl.id not in tables_with_qr:
-                    public_code = generate_opaque_token(12)
+                    public_code = generate_opaque_token(18)
                     db.add(
                         QRCode(
                             organization_id=principal.organization_id,

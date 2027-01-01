@@ -20,8 +20,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_context, db_session, tenant_scoped_session
-from app.models.customers import Customer, LoyaltyTransaction
-from app.models.inventory import InventoryItem, StockMovement
+from app.models.customers import Customer
 from app.models.operations import (
     CafeTable,
     Order,
@@ -80,8 +79,20 @@ from app.security.tokens import generate_opaque_token, hash_token
 from app.services.audit_service import record_audit_event
 from app.services.automation_service import create_notification_row, emit_business_event
 from app.services.cafe_hours import get_cafe_hours_status, normalize_opening_hours
+from app.services.order_effects import (
+    deduct_order_stock,
+    ensure_payment_transition,
+    ensure_status_transition,
+    ensure_stock_available,
+    points_for_total,
+    reserve_loyalty,
+    restore_order_stock,
+    settle_loyalty,
+    split_tax_inclusive,
+)
 
 TWO_DP = Decimal("0.01")
+MAX_PUBLIC_ORDER_UNITS = 30
 
 
 def _slugify(value: str) -> str:
@@ -103,16 +114,6 @@ def _quantize(val: Decimal) -> Decimal:
 def _generate_order_number() -> str:
     stamp = datetime.now(UTC).strftime("%Y%m%d")
     return f"ORD-{stamp}-{secrets.token_hex(3).upper()}"
-
-
-def _compute_loyalty_tier(points: int) -> str:
-    if points >= 700:
-        return "vip"
-    if points >= 300:
-        return "gold"
-    if points >= 100:
-        return "silver"
-    return "bronze"
 
 
 def _loyalty_discount_pct(tier: str) -> int:
@@ -300,10 +301,10 @@ async def _build_verified_order_items(
             )
         )
 
-    subtotal = _quantize(subtotal)
-    tax_amount = _quantize(subtotal * (tax_rate_percent / Decimal("100")))
-    total_amount = _quantize(subtotal + tax_amount)
-    return built_items, subtotal, tax_amount, total_amount
+    # Menu prices already include tax: what the customer reads is what the customer pays.
+    total_amount = _quantize(subtotal)
+    net_amount, tax_amount = split_tax_inclusive(total_amount, tax_rate_percent)
+    return built_items, net_amount, tax_amount, total_amount
 
 
 # ---------------------------------------------------------------------------
@@ -1038,7 +1039,7 @@ async def batch_generate_qr_codes(
                 else:
                     skipped += 1
                     continue
-            code = generate_opaque_token(12)
+            code = generate_opaque_token(18)
             row = QRCode(
                 organization_id=principal.organization_id,
                 branch_id=payload.branch_id,
@@ -1052,7 +1053,7 @@ async def batch_generate_qr_codes(
             created_rows.append(row)
 
         if payload.include_takeaway and (not has_takeaway or payload.regenerate_existing):
-            code = generate_opaque_token(12)
+            code = generate_opaque_token(18)
             tk_row = QRCode(
                 organization_id=principal.organization_id,
                 branch_id=payload.branch_id,
@@ -1184,6 +1185,14 @@ async def create_staff_order(
                 if payload.order_mode == "dine_in":
                     tbl.status = "occupied"
         await db.flush()
+        await deduct_order_stock(
+            db,
+            order,
+            items,
+            reference_type="staff_order",
+            reason=f"Commande {order.order_number}",
+            actor_user_id=principal.user_id,
+        )
         await emit_business_event(
             db,
             organization_id=principal.organization_id,
@@ -1211,7 +1220,10 @@ async def update_order_status(
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         order = (
             await db.execute(
-                select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+                select(Order)
+                .options(selectinload(Order.items))
+                .where(Order.id == order_id)
+                .with_for_update()
             )
         ).scalar_one_or_none()
         if order is None:
@@ -1229,9 +1241,36 @@ async def update_order_status(
                 detail="This settled sale is maintained by its original cash register.",
                 status_code=409,
             )
+        previous_status = order.status
+        previous_payment = order.payment_status
+        target_payment = payload.payment_status or previous_payment
+        ensure_status_transition(previous_status, payload.status)
+        ensure_payment_transition(previous_payment, target_payment, order_status=payload.status)
+        if (
+            target_payment == "refunded"
+            and previous_payment != "refunded"
+            and "orders.refund" not in principal.permissions
+        ):
+            raise ForbiddenError("Refunding an order requires orders.refund.")
         order.status = payload.status
-        if payload.payment_status is not None:
-            order.payment_status = payload.payment_status
+        order.payment_status = target_payment
+
+        if payload.status == "cancelled":
+            await restore_order_stock(db, order, actor_user_id=principal.user_id)
+        elif previous_status == "pending" and payload.status != "pending":
+            # A customer order only touches stock once the team has accepted it.
+            await deduct_order_stock(
+                db,
+                order,
+                order.items,
+                reference_type="qr_order",
+                reason=f"Commande QR {order.order_number}",
+                actor_user_id=principal.user_id,
+            )
+        if payload.status == "cancelled" or target_payment == "refunded":
+            await settle_loyalty(db, order, credit=False, actor_user_id=principal.user_id)
+        elif target_payment == "paid" and previous_payment != "paid":
+            await settle_loyalty(db, order, credit=True, actor_user_id=principal.user_id)
         tbl_num: str | None = None
         if order.table_id is not None:
             tbl = (
@@ -1239,7 +1278,7 @@ async def update_order_status(
             ).scalar_one_or_none()
             if tbl is not None:
                 tbl_num = tbl.table_number
-                if payload.status == "completed":
+                if payload.status == "completed" and previous_status != "completed":
                     tbl.status = "needs_cleaning"
         await db.flush()
         return _to_order_response(order, table_number=tbl_num)
@@ -1600,20 +1639,8 @@ async def get_public_menu(
                     table_number = tbl_match.table_number
                     order_mode = "dine_in"
                     filter_branch_id = tbl_match.branch_id
-                    linked_qr = (
-                        await db.execute(
-                            select(QRCode)
-                            .where(
-                                QRCode.table_id == tbl_match.id,
-                                QRCode.is_active.is_(True),
-                            )
-                            .limit(1)
-                        )
-                    ).scalar_one_or_none()
-                    if linked_qr is not None:
-                        linked_qr.scan_count += 1
-                        resolved_qr_code = linked_qr.public_code
-                        qr_label = linked_qr.label
+                    # The signed code stays on the printed QR: a guessed table number only
+                    # shows the menu, it never unlocks on-site ordering.
 
         active_tables = list(
             (
@@ -1791,6 +1818,21 @@ async def place_public_qr_order(
                 ).scalar_one_or_none()
                 if tbl_row is not None:
                     table_number = tbl_row.table_number
+            elif order_mode == "dine_in" and payload.table_number:
+                chosen = (
+                    await db.execute(
+                        select(CafeTable)
+                        .where(
+                            CafeTable.branch_id == branch_id,
+                            CafeTable.is_active.is_(True),
+                            CafeTable.table_number == payload.table_number.strip(),
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if chosen is not None:
+                    table_id = chosen.id
+                    table_number = chosen.table_number
         elif payload.org_slug and payload.org_slug.strip():
             slug_clean = payload.org_slug.strip().lower()
             await db.execute(
@@ -1813,38 +1855,29 @@ async def place_public_qr_order(
                     status_code=404,
                 )
             await apply_rls_context(db, organization_id=org.id)
-            if payload.table_number and payload.table_number.strip():
-                tbl_match = (
-                    await db.execute(
-                        select(CafeTable)
-                        .where(
-                            CafeTable.is_active.is_(True),
-                            CafeTable.table_number.ilike(payload.table_number.strip()),
-                        )
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
-                if tbl_match is not None:
-                    table_id = tbl_match.id
-                    table_number = tbl_match.table_number
-                    branch_id = tbl_match.branch_id
-            if branch_id is None:
-                br = (
-                    await db.execute(
-                        select(Branch)
-                        .where(Branch.is_active.is_(True))
-                        .order_by(Branch.is_primary.desc(), Branch.created_at.asc())
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
-                if br is None:
-                    raise AppError(
-                        code="no_active_branch",
-                        title="Ordering Unavailable",
-                        detail="No active branch is accepting orders.",
-                        status_code=400,
-                    )
-                branch_id = br.id
+            if order_mode == "dine_in":
+                raise AppError(
+                    code="table_qr_required",
+                    title="Table QR Code Required",
+                    detail="Scan the QR code on your table to order on site.",
+                    status_code=422,
+                )
+            br = (
+                await db.execute(
+                    select(Branch)
+                    .where(Branch.is_active.is_(True))
+                    .order_by(Branch.is_primary.desc(), Branch.created_at.asc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if br is None:
+                raise AppError(
+                    code="no_active_branch",
+                    title="Ordering Unavailable",
+                    detail="No active branch is accepting orders.",
+                    status_code=400,
+                )
+            branch_id = br.id
         else:
             raise AppError(
                 code="invalid_qr_code",
@@ -1855,13 +1888,25 @@ async def place_public_qr_order(
 
         assert org is not None and branch_id is not None
 
-        items, raw_subtotal, _, _ = await _build_verified_order_items(
+        if sum(i.quantity for i in payload.items) > MAX_PUBLIC_ORDER_UNITS:
+            raise AppError(
+                code="order_too_large",
+                title="Order Too Large",
+                detail=(
+                    f"Online orders are limited to {MAX_PUBLIC_ORDER_UNITS} items. "
+                    "Please ask the staff for larger orders."
+                ),
+                status_code=422,
+            )
+
+        items, _, _, menu_total = await _build_verified_order_items(
             db,
             organization_id=org.id,
             branch_id=branch_id,
             item_inputs=payload.items,
             tax_rate_percent=org.tax_rate_percent,
         )
+        await ensure_stock_available(db, branch_id=branch_id, items=items)
 
         # Server-verified Loyalty discount & points earning (zero client-side price trust!)
         loyalty_cust: Customer | None = None
@@ -1869,7 +1914,6 @@ async def place_public_qr_order(
         loyalty_applied = False
         loyalty_tier: str | None = None
         points_earned = 0
-        new_points_balance: int | None = None
 
         if payload.loyalty_identifier and payload.loyalty_identifier.strip():
             ident = payload.loyalty_identifier.strip()
@@ -1898,12 +1942,11 @@ async def place_public_qr_order(
             disc_pct = _loyalty_discount_pct(loyalty_cust.loyalty_tier)
             if disc_pct > 0:
                 discount_amount = _quantize(
-                    raw_subtotal * Decimal(disc_pct) / Decimal("100")
+                    menu_total * Decimal(disc_pct) / Decimal("100")
                 )
 
-        effective_subtotal = max(Decimal("0.00"), raw_subtotal - discount_amount)
-        tax_amount = _quantize(effective_subtotal * (org.tax_rate_percent / Decimal("100")))
-        total_amount = _quantize(effective_subtotal + tax_amount)
+        total_amount = max(Decimal("0.00"), menu_total - discount_amount)
+        net_amount, tax_amount = split_tax_inclusive(total_amount, org.tax_rate_percent)
 
         notes_combined = (payload.customer_notes or "").strip()
         if loyalty_applied and loyalty_tier:
@@ -1930,7 +1973,7 @@ async def place_public_qr_order(
                 or (loyalty_cust.full_name if loyalty_cust else None)
             ),
             customer_notes=notes_combined or None,
-            subtotal_amount=effective_subtotal,
+            subtotal_amount=net_amount,
             tax_amount=tax_amount,
             total_amount=total_amount,
             currency=org.currency,
@@ -1948,75 +1991,11 @@ async def place_public_qr_order(
 
         await db.flush()
 
-        # Credit loyalty points & visit stats directly in CRM (/customers)
+        # Points are only credited once the order is paid, so unpaid or fake orders earn nothing.
         if loyalty_cust is not None:
-            points_earned = max(1, int(total_amount // Decimal("10")))
-            before_pts = loyalty_cust.loyalty_points
-            after_pts = before_pts + points_earned
-            loyalty_cust.loyalty_points = after_pts
-            loyalty_cust.loyalty_tier = _compute_loyalty_tier(after_pts)
-            loyalty_cust.visits_count += 1
-            loyalty_cust.total_spent = _quantize(loyalty_cust.total_spent + total_amount)
-            loyalty_tier = loyalty_cust.loyalty_tier
-            new_points_balance = after_pts
-            db.add(
-                LoyaltyTransaction(
-                    organization_id=org.id,
-                    customer_id=loyalty_cust.id,
-                    order_id=order.id,
-                    transaction_type="earn",
-                    points_delta=points_earned,
-                    balance_before=before_pts,
-                    balance_after=after_pts,
-                    reason=f"Commande QR {order.order_number}",
-                )
-            )
-
-        # Auto-deduct linked inventory stock for QR orders just like POS tickets
-        qty_by_prod: dict[uuid.UUID, int] = {}
-        for it in order.items:
-            if it.product_id is not None:
-                qty_by_prod[it.product_id] = qty_by_prod.get(it.product_id, 0) + it.quantity
-        if qty_by_prod:
-            inv_rows = list(
-                (
-                    await db.execute(
-                        select(InventoryItem).where(
-                            InventoryItem.branch_id == branch_id,
-                            InventoryItem.is_active.is_(True),
-                            InventoryItem.linked_product_id.in_(list(qty_by_prod.keys())),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            for inv in inv_rows:
-                if inv.linked_product_id is None:
-                    continue
-                sold_qty = Decimal(qty_by_prod.get(inv.linked_product_id, 0))
-                if sold_qty <= 0:
-                    continue
-                before_q = inv.current_quantity
-                after_q = max(Decimal("0.000"), before_q - sold_qty)
-                inv.current_quantity = after_q
-                db.add(
-                    StockMovement(
-                        organization_id=org.id,
-                        branch_id=branch_id,
-                        inventory_item_id=inv.id,
-                        movement_type="sale_consumption",
-                        quantity_delta=-sold_qty,
-                        quantity_before=before_q,
-                        quantity_after=after_q,
-                        unit_cost_snapshot=inv.unit_cost,
-                        reason=f"Commande QR {order.order_number}",
-                        reference_type="qr_order",
-                        reference_id=order.id,
-                    )
-                )
-
-        await db.flush()
+            points_earned = points_for_total(total_amount)
+            reserve_loyalty(db, order, loyalty_cust)
+            await db.flush()
         await record_audit_event(
             db,
             action="order.qr_placed",
@@ -2064,7 +2043,6 @@ async def place_public_qr_order(
             loyalty_applied=loyalty_applied,
             loyalty_tier=loyalty_tier,
             points_earned=points_earned,
-            new_points_balance=new_points_balance,
             items=[OrderItemResponse.model_validate(it) for it in order.items],
             created_at=order.created_at,
         )
@@ -2355,7 +2333,6 @@ async def _persist_pos_ticket(
 
     subtotal = Decimal("0.00")
     order_items: list[OrderItem] = []
-    matched_product_qty: dict[uuid.UUID, int] = {}
 
     for line in payload.items:
         line_total = (line.unit_price * Decimal(line.quantity)).quantize(
@@ -2363,10 +2340,6 @@ async def _persist_pos_ticket(
         )
         subtotal += line_total
         matched_prod = prod_by_name.get(line.name.strip().lower())
-        if matched_prod is not None:
-            matched_product_qty[matched_prod.id] = (
-                matched_product_qty.get(matched_prod.id, 0) + line.quantity
-            )
         order_items.append(
             OrderItem(
                 organization_id=org.id,
@@ -2379,9 +2352,9 @@ async def _persist_pos_ticket(
             )
         )
 
-    tax_rate = org.tax_rate_percent / Decimal("100")
-    tax_amount = (subtotal * tax_rate).quantize(TWO_DP, rounding=ROUND_HALF_UP)
-    total_amount = (subtotal + tax_amount).quantize(TWO_DP, rounding=ROUND_HALF_UP)
+    # Register tickets carry shelf prices, tax included, exactly like the digital menu.
+    total_amount = _quantize(subtotal)
+    net_amount, tax_amount = split_tax_inclusive(total_amount, org.tax_rate_percent)
 
     order_num = (
         payload.external_order_id.strip()[:40]
@@ -2400,7 +2373,7 @@ async def _persist_pos_ticket(
         payment_method="cash",
         payment_status="paid" if payload.status in ("served", "completed") else "unpaid",
         customer_name=payload.customer_name,
-        subtotal_amount=subtotal,
+        subtotal_amount=net_amount,
         tax_amount=tax_amount,
         total_amount=total_amount,
         currency=payload.currency.upper(),
@@ -2411,46 +2384,15 @@ async def _persist_pos_ticket(
     await db.flush()
 
     stock_updated = 0
-    if auto_deduct_stock and matched_product_qty:
-        inv_rows = list(
-            (
-                await db.execute(
-                    select(InventoryItem).where(
-                        InventoryItem.branch_id == branch_id,
-                        InventoryItem.is_active.is_(True),
-                        InventoryItem.linked_product_id.in_(list(matched_product_qty.keys())),
-                    )
-                )
-            )
-            .scalars()
-            .all()
+    if auto_deduct_stock:
+        stock_updated = await deduct_order_stock(
+            db,
+            order,
+            order_items,
+            reference_type="pos_order",
+            reason=f"Synchro POS {order.order_number}",
+            actor_user_id=actor_user_id,
         )
-        for inv in inv_rows:
-            if inv.linked_product_id is None:
-                continue
-            qty_sold = Decimal(matched_product_qty.get(inv.linked_product_id, 0))
-            if qty_sold <= 0:
-                continue
-            before = inv.current_quantity
-            after = max(Decimal("0.000"), before - qty_sold)
-            inv.current_quantity = after
-            db.add(
-                StockMovement(
-                    organization_id=org.id,
-                    branch_id=branch_id,
-                    inventory_item_id=inv.id,
-                    movement_type="sale_consumption",
-                    quantity_delta=-qty_sold,
-                    quantity_before=before,
-                    quantity_after=after,
-                    unit_cost_snapshot=inv.unit_cost,
-                    reason=f"Synchro POS {order.order_number}",
-                    reference_type="pos_order",
-                    reference_id=order.id,
-                    recorded_by_user_id=actor_user_id,
-                )
-            )
-            stock_updated += 1
 
     prefs: dict[str, Any] = dict(org.business_preferences)
     cfg = _get_pos_cfg(org)

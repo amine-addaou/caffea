@@ -580,7 +580,8 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
     lines = {
         "fr": (
             f"Bilan opérationnel ({ov.get('period_start', '')} → {ov.get('period_end', '')}) :\n"
-            f"• Chiffre d'affaires : {ov.get('total_revenue', '0.00')} {cur} sur "
+            f"• Encaissé : {ov.get('total_revenue', '0.00')} {cur} (à encaisser : "
+            f"{ov.get('unpaid_revenue', '0.00')} {cur}) sur "
             f"{ov.get('orders_count', 0)} commande(s) (panier moyen : "
             f"{ov.get('average_basket', '0.00')} {cur}).\n"
             f"• Meilleur produit : {top_p} | Produit le moins vendu : {under_p}.\n"
@@ -590,7 +591,8 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
         ),
         "en": (
             f"Operational brief ({ov.get('period_start', '')} → {ov.get('period_end', '')}):\n"
-            f"• Revenue: {ov.get('total_revenue', '0.00')} {cur} across "
+            f"• Paid revenue: {ov.get('total_revenue', '0.00')} {cur} (unpaid: "
+            f"{ov.get('unpaid_revenue', '0.00')} {cur}) across "
             f"{ov.get('orders_count', 0)} order(s) (average basket: "
             f"{ov.get('average_basket', '0.00')} {cur}).\n"
             f"• Best-selling item: {top_p} | Slowest active item: {under_p}.\n"
@@ -600,7 +602,8 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
         ),
         "ar": (
             f"التقرير التشغيلي ({ov.get('period_start', '')} ← {ov.get('period_end', '')}):\n"
-            f"• المبيعات: {ov.get('total_revenue', '0.00')} {cur} عبر "
+            f"• المبيعات المدفوعة: {ov.get('total_revenue', '0.00')} {cur} (غير مدفوع: "
+            f"{ov.get('unpaid_revenue', '0.00')} {cur}) عبر "
             f"{ov.get('orders_count', 0)} طلب (متوسط السلة: "
             f"{ov.get('average_basket', '0.00')} {cur}).\n"
             f"• الأكثر مبيعاً: {top_p} | الأقل مبيعاً: {under_p}.\n"
@@ -610,7 +613,8 @@ def render_deterministic_grounded_reply(req: GatewaySynthesisRequest) -> str:
         ),
         "ary": (
             f"الخلاصة ديال القهوة ({ov.get('period_start', '')} ← {ov.get('period_end', '')}):\n"
-            f"• المدخول: {ov.get('total_revenue', '0.00')} {cur} من "
+            f"• المدخول اللي تخلص: {ov.get('total_revenue', '0.00')} {cur} (باقي ما تخلص: "
+            f"{ov.get('unpaid_revenue', '0.00')} {cur}) من "
             f"{ov.get('orders_count', 0)} طلبية (معدل الطلبية: "
             f"{ov.get('average_basket', '0.00')} {cur}).\n"
             f"• المنتوج اللي كيتمشى مزيان: {top_p} | اللي ناقص ف البيع: {under_p}.\n"

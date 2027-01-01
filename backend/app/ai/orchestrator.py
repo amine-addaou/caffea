@@ -817,6 +817,7 @@ async def _collect_agent_facts(
                 "period_start": ov.provenance.period_start.isoformat(),
                 "period_end": ov.provenance.period_end.isoformat(),
                 "total_revenue": str(ov.total_revenue),
+                "unpaid_revenue": str(ov.unpaid_revenue),
                 "orders_count": ov.orders_count,
                 "average_basket": str(ov.average_basket),
                 "top_product_name": (

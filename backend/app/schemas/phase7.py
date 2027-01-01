@@ -53,6 +53,7 @@ class ProductPerformanceRow(BaseModel):
 class AnalyticsOverviewResponse(BaseModel):
     provenance: ReportProvenance
     total_revenue: Decimal
+    unpaid_revenue: Decimal = Decimal("0.00")
     orders_count: int
     completed_orders_count: int
     cancelled_orders_count: int

@@ -119,11 +119,11 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
       .then((data) => {
         if (!active) return;
         setMenu(data);
-        if (data.cafe.table_number) {
+        if (!data.cafe.qr_code || data.cafe.order_mode === "takeaway") {
+          setChosenMode("takeaway");
+        } else if (data.cafe.table_number) {
           setChosenTable(data.cafe.table_number);
           setChosenMode("dine_in");
-        } else if (data.cafe.order_mode === "takeaway") {
-          setChosenMode("takeaway");
         }
       })
       .catch((e) => {
@@ -155,6 +155,8 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
 
   const effectiveQrCode = menu?.cafe.qr_code ?? qrParam ?? null;
   const lockedTableNumber = menu?.cafe.table_number ?? null;
+  // On-site orders need the signed QR code of the café; without it only takeaway is offered.
+  const canOrderOnSite = Boolean(menu?.cafe.qr_code) && menu?.cafe.order_mode !== "takeaway";
 
   const adjustCart = (product: ProductData, delta: number) => {
     setCart((prev) => {
@@ -219,8 +221,9 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
     setError(null);
     setSubmitting(true);
     try {
-      const targetTable =
-        lockedTableNumber || (chosenMode === "dine_in" && chosenTable ? chosenTable : null);
+      const targetTable = !canOrderOnSite
+        ? null
+        : lockedTableNumber || (chosenMode === "dine_in" && chosenTable ? chosenTable : null);
       const created = await placePublicQrOrder({
         qr_code: effectiveQrCode,
         org_slug: effectiveQrCode ? undefined : slug,
@@ -482,9 +485,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     ? `-${lastCreatedOrder.discount_amount} ${lastCreatedOrder.currency} · `
                     : ""}
                   <strong>+{lastCreatedOrder.points_earned ?? 0} points</strong>
-                  {lastCreatedOrder.new_points_balance != null
-                    ? ` (solde : ${lastCreatedOrder.new_points_balance} pts)`
-                    : ""}
+                  {` ${t("pointsAfterPayment")}`}
                 </span>
               </div>
             ) : null}
@@ -790,7 +791,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   </div>
                 ) : null}
                 <div className="flex items-center justify-between border-t border-border pt-2 font-mono text-sm font-bold">
-                  <span>Sous-total estimé</span>
+                  <span>{t("totalTaxIncluded")}</span>
                   <span>
                     {estimatedNetTotal.toFixed(2)} {menu?.cafe.currency ?? "MAD"}
                   </span>
@@ -798,7 +799,12 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
               </div>
 
               {/* Table selector when opened via global QR (no locked table) */}
-              {!lockedTableNumber ? (
+              {!canOrderOnSite ? (
+                <p className="rounded-xl border border-border p-3 text-xs text-muted-foreground">
+                  {t("takeawayOnly")}
+                </p>
+              ) : null}
+              {canOrderOnSite && !lockedTableNumber ? (
                 <div className="space-y-2 rounded-xl border border-border p-3">
                   <div className="flex gap-2">
                     <Button
