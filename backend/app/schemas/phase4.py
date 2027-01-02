@@ -472,6 +472,8 @@ class PosTicketLineItem(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     quantity: int = Field(default=1, ge=1, le=200)
     unit_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+    # Set when the till only gives the amount of the whole line: kept exact, never multiplied.
+    line_total: Decimal | None = Field(default=None, ge=Decimal("0"))
 
 
 class PosTicketIngestRequest(BaseModel):
@@ -491,10 +493,19 @@ class PosTicketIngestResponse(BaseModel):
     stock_items_updated: int
     total_amount: Decimal
     currency: str
+    already_imported: bool = False
+
+
+class PosWebhookIgnoredResponse(BaseModel):
+    """Accepted so the till stops retrying, but nothing was recorded as a sale."""
+
+    status: Literal["ignored"] = "ignored"
+    reason: Literal["not_a_sale"] = "not_a_sale"
 
 
 class PosCsvImportResponse(BaseModel):
     orders_imported: int
+    orders_already_imported: int = 0
     items_imported: int
     stock_items_updated: int
     skipped_rows: int

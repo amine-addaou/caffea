@@ -30,6 +30,7 @@ from app.schemas.phase4 import (
     PosCsvImportResponse,
     PosTicketIngestRequest,
     PosTicketIngestResponse,
+    PosWebhookIgnoredResponse,
     ProductCreateRequest,
     ProductResponse,
     ProductUpdateRequest,
@@ -476,7 +477,7 @@ async def import_pos_orders_csv(
 
 @router.post(
     "/operations/pos-connector/webhook/{org_slug}",
-    response_model=PosTicketIngestResponse,
+    response_model=PosTicketIngestResponse | PosWebhookIgnoredResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def ingest_pos_webhook_ticket(
@@ -484,7 +485,7 @@ async def ingest_pos_webhook_ticket(
     raw_payload: dict[str, Any],
     secret: str | None = Query(default=None),
     x_pos_webhook_secret: str | None = Header(default=None, alias="X-POS-Webhook-Secret"),
-) -> PosTicketIngestResponse:
+) -> PosTicketIngestResponse | PosWebhookIgnoredResponse:
     return await operations_service.ingest_pos_webhook_raw(
         org_slug,
         raw_payload,

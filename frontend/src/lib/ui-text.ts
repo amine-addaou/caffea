@@ -7,6 +7,7 @@ export interface UiTranslator {
 }
 
 const ERROR_KEYS: Record<string, string> = {
+  pos_import_too_many_tickets: "posImportTooManyTickets",
   table_qr_required: "scanTheQrCodeOnYour",
   order_too_large: "thisOrderIsTooLargePlease",
   insufficient_stock: "oneProductDoesNotHaveEnough",

@@ -3677,6 +3677,7 @@ export interface PosTicketIngestData {
 
 export interface PosCsvImportData {
   orders_imported: number;
+  orders_already_imported: number;
   items_imported: number;
   stock_items_updated: number;
   skipped_rows: number;
