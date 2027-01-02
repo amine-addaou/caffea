@@ -90,8 +90,10 @@ async def test_telegram_dispatch_send_text_and_daily_report_format(
         sent_payloads.append(dict(request.headers))
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
 
+    real_async_client = httpx.AsyncClient
+
     def client_factory(*, timeout: float, follow_redirects: bool) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+        return real_async_client(
             transport=httpx.MockTransport(handler),
             timeout=timeout,
             follow_redirects=follow_redirects,
