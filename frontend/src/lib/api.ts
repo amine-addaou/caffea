@@ -945,6 +945,7 @@ export interface PublicLoyaltyLookupData {
   loyalty_points: number;
   visits_count: number;
   discount_percent: number;
+  offer_segments?: string[];
   perk_label: string | null;
 }
 

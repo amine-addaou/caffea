@@ -44,6 +44,13 @@ import {
 } from "@/lib/api";
 import { apiErrorText, cafeStatusText, labelText } from "@/lib/ui-text";
 import { cartKey, hasChoices, unitPrice, type CartLine } from "@/lib/product-choices";
+import {
+  bestOffer,
+  isNewCustomerOffer,
+  isOpenToEveryone,
+  needsCounter,
+  offerPercent,
+} from "@/lib/public-offers";
 import { ProductChoiceSheet } from "@/components/operations/product-choice-sheet";
 import { cn } from "@/lib/utils";
 
@@ -186,45 +193,11 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
   const loyaltyPct = loyaltyResult?.found ? loyaltyResult.discount_percent : 0;
   const activeOffers = menu?.active_offers ?? [];
   const trimmedPromo = promoCode.trim().toUpperCase();
-  const isOfferEligible = (seg: string, hasCode: boolean): boolean => {
-    const s = (seg || "all_opted_in").toLowerCase();
-    if (s === "all_opted_in" || s === "all") return true;
-    if (s === "vip_gold") {
-      const tier = (loyaltyResult?.loyalty_tier ?? "").toLowerCase();
-      return Boolean(loyaltyResult?.found) && (tier === "gold" || tier === "vip");
-    }
-    if (s === "new_customers") {
-      return !loyaltyResult?.found || (loyaltyResult.visits_count ?? 0) <= 1;
-    }
-    if (s === "inactive_30d") {
-      return hasCode || (Boolean(loyaltyResult?.found) && (loyaltyResult?.visits_count ?? 0) >= 1);
-    }
-    return true;
-  };
-  let matchedOfferName: string | null = null;
-  let offerDiscountPct = 0;
-  if (trimmedPromo) {
-    const foundOffer = activeOffers.find(
-      (o) => (o.promo_code ?? "").trim().toUpperCase() === trimmedPromo
-    );
-    if (foundOffer && isOfferEligible(foundOffer.target_segment, true)) {
-      offerDiscountPct = Math.max(
-        0,
-        Math.min(100, Math.round(Number(foundOffer.discount_percent ?? 0)))
-      );
-      matchedOfferName = foundOffer.name;
-    }
-  } else {
-    for (const o of activeOffers) {
-      if ((o.promo_code ?? "").trim()) continue;
-      if (!isOfferEligible(o.target_segment, false)) continue;
-      const pct = Math.max(0, Math.min(100, Math.round(Number(o.discount_percent ?? 0))));
-      if (pct > offerDiscountPct) {
-        offerDiscountPct = pct;
-        matchedOfferName = o.name;
-      }
-    }
-  }
+  const { name: matchedOfferName, percent: offerDiscountPct } = bestOffer(
+    activeOffers,
+    promoCode,
+    { loyalty: loyaltyResult, identifier: loyaltyIdentifier, joinLoyalty }
+  );
   const offerWins = offerDiscountPct > loyaltyPct;
   const discountPct = offerWins ? offerDiscountPct : loyaltyPct;
   const estimatedDiscount = (estimatedSubtotal * discountPct) / 100;
@@ -585,7 +558,9 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                         </span>
                       ) : null}
                     </div>
-                    {offer.promo_code ? (
+                    {needsCounter(offer) ? (
+                      <Badge variant="outline">{tx("offerAskAtCounter")}</Badge>
+                    ) : offer.promo_code ? (
                       <Button
                         type="button"
                         size="sm"
@@ -603,13 +578,15 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                           ? tx("promoAppliedBtn")
                           : tx("applyPromoBtn")}
                       </Button>
-                    ) : Number(offer.discount_percent ?? 0) > 0 &&
-                      ["all_opted_in", "all"].includes(
-                        (offer.target_segment || "all_opted_in").toLowerCase()
-                      ) ? (
+                    ) : offerPercent(offer) > 0 && isOpenToEveryone(offer) ? (
                       <Badge variant="sage">{tx("offerAutoAppliedBadge")}</Badge>
                     ) : null}
                   </div>
+                  {isNewCustomerOffer(offer) && !needsCounter(offer) ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      {tx("offerNewCustomerHint")}
+                    </p>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -1026,7 +1003,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     </span>
                   </div>
                 ) : null}
-                {offerDiscountPct > 0 && loyaltyPct > 0 ? (
+                {offerDiscountPct > 0 && (loyaltyPct > 0 || trimmedPromo) ? (
                   <p className="text-[11px] text-muted-foreground">
                     {tx("bestSingleDiscountRuleNote")}
                   </p>

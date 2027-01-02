@@ -10,6 +10,7 @@ const ERROR_KEYS: Record<string, string> = {
   pos_import_too_many_tickets: "posImportTooManyTickets",
   invalid_promo_code: "invalidPromoCodeErr",
   offer_segment_ineligible: "offerSegmentIneligibleErr",
+  offer_needs_counter: "offerNeedsCounterErr",
   invalid_telegram_chat_id: "invalidTelegramChatIdErr",
   invalid_telegram_username: "invalidTelegramUsernameErr",
   table_qr_required: "scanTheQrCodeOnYour",
