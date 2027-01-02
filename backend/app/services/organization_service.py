@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import AuthPrincipal
 from app.core.errors import AppError, ForbiddenError
 from app.database.session import db_session, tenant_scoped_session
+from app.integrations.telegram_dispatch import normalize_telegram_username, parse_chat_id
 from app.models.audit import AuditLog
 from app.models.employees import FileMetadata
 from app.models.identity import Session
@@ -78,6 +79,15 @@ def _to_org_response(org: Organization) -> OrganizationResponse:
     rep_email = prefs.get("daily_report_email")
     resp.daily_report_email = (
         rep_email if isinstance(rep_email, str) and rep_email.strip() else None
+    )
+    resp.daily_report_telegram_enabled = bool(prefs.get("daily_report_telegram_enabled", True))
+    tg_chat = prefs.get("daily_report_telegram_chat_id")
+    resp.daily_report_telegram_chat_id = (
+        str(tg_chat).strip() if tg_chat is not None and str(tg_chat).strip() else None
+    )
+    tg_user = prefs.get("owner_telegram_username")
+    resp.owner_telegram_username = (
+        tg_user if isinstance(tg_user, str) and tg_user.strip() else None
     )
     resp.opening_hours = normalize_opening_hours(org.opening_hours)
     return resp
@@ -288,6 +298,42 @@ async def update_current_organization(
                     prefs["daily_report_email"] = str(value).lower()
                 else:
                     prefs.pop("daily_report_email", None)
+                prefs_changed = True
+                continue
+            if field == "daily_report_telegram_enabled":
+                prefs["daily_report_telegram_enabled"] = bool(value)
+                prefs_changed = True
+                continue
+            if field == "daily_report_telegram_chat_id":
+                raw_cid = str(value).strip() if value is not None else ""
+                if not raw_cid:
+                    prefs.pop("daily_report_telegram_chat_id", None)
+                else:
+                    parsed_cid = parse_chat_id(raw_cid)
+                    if parsed_cid is None:
+                        raise AppError(
+                            code="invalid_telegram_chat_id",
+                            title="Invalid Telegram Chat ID",
+                            detail="Telegram chat ID must be a valid integer (e.g. 123456789).",
+                            status_code=422,
+                        )
+                    prefs["daily_report_telegram_chat_id"] = str(parsed_cid)
+                prefs_changed = True
+                continue
+            if field == "owner_telegram_username":
+                raw_u = str(value).strip() if value is not None else ""
+                if not raw_u:
+                    prefs.pop("owner_telegram_username", None)
+                else:
+                    norm_u = normalize_telegram_username(raw_u)
+                    if norm_u is None:
+                        raise AppError(
+                            code="invalid_telegram_username",
+                            title="Invalid Telegram Username",
+                            detail="Telegram username must be 5 to 32 letters, digits, or _.",
+                            status_code=422,
+                        )
+                    prefs["owner_telegram_username"] = norm_u
                 prefs_changed = True
                 continue
             if field == "opening_hours" and isinstance(value, dict):

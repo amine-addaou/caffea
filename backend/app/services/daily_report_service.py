@@ -13,6 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import AuthPrincipal
 from app.core.config import Settings, get_settings
 from app.database.session import tenant_scoped_session
+from app.integrations.telegram_dispatch import (
+    format_daily_report_telegram_text,
+    is_bot_push_configured,
+    resolve_owner_telegram_chat_ids,
+    send_telegram_text,
+)
 from app.models.customers import Customer, CustomerFeedback, LoyaltyTransaction
 from app.models.identity import User
 from app.models.inventory import InventoryItem
@@ -618,6 +624,26 @@ async def send_daily_report_for_org(
     report.html_preview = html_body
 
     prefs = dict(org.business_preferences or {})
+    tg_enabled = bool(prefs.get("daily_report_telegram_enabled", True))
+    tg_status = "disabled"
+    if tg_enabled:
+        if not is_bot_push_configured(settings):
+            tg_status = "not_configured"
+        else:
+            chat_ids = await resolve_owner_telegram_chat_ids(
+                db, organization_id=org.id, org_prefs=prefs
+            )
+            if not chat_ids:
+                tg_status = "not_linked"
+            else:
+                tg_text = format_daily_report_telegram_text(report, dashboard_url=dashboard_url)
+                sent_any = False
+                for cid in chat_ids:
+                    if await send_telegram_text(settings, cid, tg_text):
+                        sent_any = True
+                tg_status = "sent" if sent_any else "failed"
+    report.telegram_delivery_status = tg_status
+
     prefs["daily_digest_last_sent_date"] = report.report_date
     org.business_preferences = prefs
 
@@ -632,6 +658,7 @@ async def send_daily_report_for_org(
             "report_date": report.report_date,
             "trigger_source": trigger_source,
             "delivery_status": delivery_status,
+            "telegram_delivery_status": tg_status,
             "orders_count": report.orders_count,
             "total_revenue": report.total_revenue,
         },

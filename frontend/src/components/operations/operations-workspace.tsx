@@ -342,7 +342,7 @@ export function OperationsWorkspace() {
     menuPath: string;
   } | null>(null);
   const [batchQrPrintOpen, setBatchQrPrintOpen] = React.useState(false);
-  const [lastWhatsappUrl, setLastWhatsappUrl] = React.useState<string | null>(null);
+  const [lastTelegramUrl, setLastTelegramUrl] = React.useState<string | null>(null);
   const [nowTickMs, setNowTickMs] = React.useState<number>(() => Date.now());
 
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -506,7 +506,7 @@ export function OperationsWorkspace() {
   const runAction = async (fn: () => Promise<void>, successMessage?: string) => {
     setErr(null);
     setMsg(null);
-    setLastWhatsappUrl(null);
+    setLastTelegramUrl(null);
     try {
       await fn();
       if (successMessage) setMsg(successMessage);
@@ -797,9 +797,9 @@ export function OperationsWorkspace() {
             {msg ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
                 <span>{msg}</span>
-                {lastWhatsappUrl ? (
+                {lastTelegramUrl ? (
                   <a
-                    href={lastWhatsappUrl}
+                    href={lastTelegramUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
@@ -1780,12 +1780,18 @@ export function OperationsWorkspace() {
                                   }
                                   className="h-7 rounded-lg border border-border bg-background px-2 text-[11px] text-foreground"
                                 >
-                                  {activeEmployees.map((emp) => (
-                                    <option key={emp.id} value={emp.id}>
-                                      {emp.full_name} · {presetText(tx, getEmployeeZone(emp))}
-                                      {emp.phone_number ? " (WhatsApp)" : ""}
-                                    </option>
-                                  ))}
+                                  {activeEmployees.map((emp) => {
+                                    const s = (emp.schedule ?? {}) as Record<string, unknown>;
+                                    const hasTg = Boolean(
+                                      s.telegram_chat_id || s.telegram_username || emp.phone_number
+                                    );
+                                    return (
+                                      <option key={emp.id} value={emp.id}>
+                                        {emp.full_name} · {presetText(tx, getEmployeeZone(emp))}
+                                        {hasTg ? " (Telegram)" : ""}
+                                      </option>
+                                    );
+                                  })}
                                 </select>
                               ) : (
                                 <Link
@@ -1863,15 +1869,35 @@ export function OperationsWorkspace() {
                                     setBusyOrderId(ord.id);
                                     try {
                                       await runAction(async () => {
+                                        const empRec = activeEmployees.find(
+                                          (e) => e.id === targetServer.empId
+                                        );
+                                        const empSched = (empRec?.schedule ?? {}) as Record<
+                                          string,
+                                          unknown
+                                        >;
                                         const res = await dispatchVisionDelayAlert({
                                           table_number: ord.table_number ?? null,
                                           order_number: ord.order_number,
                                           wait_minutes: waitMin,
                                           server_name: targetServer.name,
                                           server_phone: targetServer.phone,
+                                          server_telegram_username:
+                                            typeof empSched.telegram_username === "string"
+                                              ? empSched.telegram_username
+                                              : null,
+                                          server_telegram_chat_id:
+                                            typeof empSched.telegram_chat_id === "string" ||
+                                            typeof empSched.telegram_chat_id === "number"
+                                              ? String(empSched.telegram_chat_id)
+                                              : null,
                                         });
-                                        setLastWhatsappUrl(res.whatsapp_url);
-                                        setMsg(res.alert_message_fr);
+                                        setLastTelegramUrl(res.telegram_url ?? null);
+                                        setMsg(
+                                          res.telegram_api_sent
+                                            ? `${tx("telegramBotPushConfirmed")} ${res.alert_message_fr}`
+                                            : res.alert_message_fr
+                                        );
                                       });
                                     } finally {
                                       setBusyOrderId(null);
@@ -2046,8 +2072,12 @@ export function OperationsWorkspace() {
                             server_name: node.assignedServerName ?? null,
                             server_phone: node.assignedServerPhone ?? null,
                           });
-                          setLastWhatsappUrl(res.whatsapp_url);
-                          setMsg(res.alert_message_fr);
+                          setLastTelegramUrl(res.telegram_url ?? null);
+                          setMsg(
+                            res.telegram_api_sent
+                              ? `${tx("telegramBotPushConfirmed")} ${res.alert_message_fr}`
+                              : res.alert_message_fr
+                          );
                         })
                       }
                     />
@@ -2835,8 +2865,12 @@ export function OperationsWorkspace() {
                               onClick={() =>
                                 void runAction(async () => {
                                   const res = await alertLateReservation(r.id);
-                                  setLastWhatsappUrl(res.whatsapp_url);
-                                  setMsg(res.alert_message_fr);
+                                  setLastTelegramUrl(res.telegram_url ?? null);
+                                  setMsg(
+                                    res.telegram_api_sent
+                                      ? `${tx("telegramBotPushConfirmed")} ${res.alert_message_fr}`
+                                      : res.alert_message_fr
+                                  );
                                 })
                               }
                             >
@@ -3318,9 +3352,9 @@ export function OperationsWorkspace() {
             )}
             <div className="flex-1 space-y-2">
               <p className="font-medium leading-relaxed">{err ?? msg}</p>
-              {lastWhatsappUrl && !err ? (
+              {lastTelegramUrl && !err ? (
                 <a
-                  href={lastWhatsappUrl}
+                  href={lastTelegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
@@ -3336,7 +3370,7 @@ export function OperationsWorkspace() {
               onClick={() => {
                 setMsg(null);
                 setErr(null);
-                setLastWhatsappUrl(null);
+                setLastTelegramUrl(null);
               }}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
             >

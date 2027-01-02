@@ -313,6 +313,8 @@ class EquipmentAlertResponse(BaseModel):
     equipment_name: str
     alert_message_fr: str
     recommended_steps_fr: list[str]
+    telegram_url: str | None = None
+    telegram_api_sent: bool = False
     whatsapp_url: str | None = None
     provider_name: str | None = None
     provider_phone: str | None = None

@@ -33,6 +33,14 @@ from app.api.dependencies import AuthPrincipal
 from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_tenant_scope, db_session, tenant_scoped_session
+from app.integrations.telegram_dispatch import (
+    build_telegram_url,
+    is_bot_push_configured,
+    normalize_telegram_username,
+    parse_chat_id,
+    resolve_owner_telegram_chat_ids,
+    send_telegram_text,
+)
 from app.models.employees import EmployeeProfile
 from app.models.inventory import InventoryItem
 from app.models.operations import CafeTable, Order, OrderItem, QRCode, Reservation
@@ -1479,7 +1487,11 @@ def _match_zone_server_and_replacement(
         if e.employment_status == "active"
         and (
             not isinstance(e.schedule, dict)
-            or e.schedule.get("whatsapp_alerts_enabled", True) is not False
+            or e.schedule.get(
+                "telegram_alerts_enabled",
+                e.schedule.get("whatsapp_alerts_enabled", True),
+            )
+            is not False
         )
     ]
     if not candidates:
@@ -1505,9 +1517,20 @@ def _match_zone_server_and_replacement(
     on_duty_any = [e for e in candidates if _employee_on_duty_now(e, now)]
     ordered = on_duty_zone or zone_emps or on_duty_any or candidates
 
-    # Prefer someone with a WhatsApp phone number
-    with_phone = [e for e in ordered if e.phone_number and e.phone_number.strip()]
-    primary = with_phone[0] if with_phone else ordered[0]
+    # Prefer someone with a Telegram contact or phone number
+    with_contact = [
+        e
+        for e in ordered
+        if (e.phone_number and e.phone_number.strip())
+        or (
+            isinstance(e.schedule, dict)
+            and (
+                str(e.schedule.get("telegram_username") or "").strip()
+                or str(e.schedule.get("telegram_chat_id") or "").strip()
+            )
+        )
+    ]
+    primary = with_contact[0] if with_contact else ordered[0]
     backup = next((e for e in ordered if e.id != primary.id), None)
     return primary.full_name, primary.phone_number, (backup.full_name if backup else None)
 
@@ -2536,15 +2559,14 @@ async def calibrate_camera_with_ai(
         )
 
 
-def _format_whatsapp_phone(phone: str | None) -> str | None:
-    if not phone:
-        return None
-    digits = "".join(ch for ch in phone if ch.isdigit())
-    if not digits:
-        return None
-    if digits.startswith("0") and len(digits) == 10:
-        return f"212{digits[1:]}"
-    return digits
+def _extract_employee_telegram(emp: EmployeeProfile | None) -> tuple[str | None, int | None]:
+    if emp is None or not isinstance(emp.schedule, dict):
+        return None, None
+    tg_user = normalize_telegram_username(
+        str(emp.schedule.get("telegram_username") or "").strip() or None
+    )
+    tg_chat = parse_chat_id(emp.schedule.get("telegram_chat_id"))
+    return tg_user, tg_chat
 
 
 async def dispatch_delay_alert(
@@ -2552,15 +2574,17 @@ async def dispatch_delay_alert(
     *,
     principal: AuthPrincipal,
 ) -> DelayAlertDispatchResponse:
-    """Resolve on-duty zone server by schedule, alert owner in-app & dispatch via WhatsApp."""
+    """Resolve on-duty zone server by schedule, alert owner in-app & dispatch via Telegram."""
     assert principal.organization_id is not None
     settings = get_settings()
     now = datetime.now(UTC)
 
     resolved_name = payload.server_name
     resolved_phone = payload.server_phone
+    resolved_tg_user = normalize_telegram_username(payload.server_telegram_username)
+    resolved_tg_chat = parse_chat_id(payload.server_telegram_chat_id)
     cafe_is_open = True
-    whatsapp_api_sent = False
+    telegram_api_sent = False
 
     async with tenant_scoped_session(principal.organization_id, user_id=principal.user_id) as db:
         org = (
@@ -2575,8 +2599,34 @@ async def dispatch_delay_alert(
         )
         cafe_is_open = hours_st.is_open
 
-        # Auto-resolve on-duty server & WhatsApp phone by table zone + schedule when omitted
-        if not resolved_phone:
+        active_emps = list(
+            (
+                await db.execute(
+                    select(EmployeeProfile).where(EmployeeProfile.employment_status == "active")
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        # Match explicit server_name to enrich Telegram handle & chat_id from EmployeeProfile
+        if resolved_name and (
+            not resolved_tg_user or resolved_tg_chat is None or not resolved_phone
+        ):
+            norm_target = resolved_name.strip().lower()
+            matched_emp = next(
+                (e for e in active_emps if e.full_name.strip().lower() == norm_target),
+                None,
+            )
+            if matched_emp is not None:
+                emp_u, emp_cid = _extract_employee_telegram(matched_emp)
+                resolved_tg_user = resolved_tg_user or emp_u
+                resolved_tg_chat = resolved_tg_chat if resolved_tg_chat is not None else emp_cid
+                if not resolved_phone and matched_emp.phone_number:
+                    resolved_phone = matched_emp.phone_number
+
+        # Auto-resolve on-duty server & Telegram contact by table zone + schedule when omitted
+        if not resolved_phone and not resolved_tg_user and resolved_tg_chat is None:
             zone_hint = "Comptoir"
             if payload.table_number:
                 tbl = (
@@ -2598,15 +2648,6 @@ async def dispatch_delay_alert(
                 .scalars()
                 .all()
             )
-            active_emps = list(
-                (
-                    await db.execute(
-                        select(EmployeeProfile).where(EmployeeProfile.employment_status == "active")
-                    )
-                )
-                .scalars()
-                .all()
-            )
             emp_map = {e.id: e for e in active_emps}
             auto_name, auto_phone, _ = _match_zone_server_and_replacement(
                 zone_hint, today_shifts, emp_map, hours_st.local_now, active_emps
@@ -2615,6 +2656,14 @@ async def dispatch_delay_alert(
                 resolved_name = auto_name
             if auto_phone:
                 resolved_phone = auto_phone
+            if auto_name:
+                matched_auto = next(
+                    (e for e in active_emps if e.full_name == auto_name),
+                    None,
+                )
+                emp_u, emp_cid = _extract_employee_telegram(matched_auto)
+                resolved_tg_user = resolved_tg_user or emp_u
+                resolved_tg_chat = resolved_tg_chat if resolved_tg_chat is not None else emp_cid
 
         table_part = (
             f"Table {payload.table_number}"
@@ -2635,32 +2684,31 @@ async def dispatch_delay_alert(
             f"{server_part}. Merci de prendre en charge rapidement.{note_part}"
         )
 
-        wa_digits = _format_whatsapp_phone(resolved_phone)
-        whatsapp_url = (
-            f"https://wa.me/{wa_digits}?text={quote(alert_msg)}" if wa_digits else None
+        telegram_url = build_telegram_url(
+            message=alert_msg,
+            username=resolved_tg_user,
+            phone=resolved_phone,
         )
 
-        # If Meta WhatsApp Cloud API is configured, attempt direct API delivery to server phone
-        if wa_digits and settings.whatsapp_phone_number_id and settings.whatsapp_access_token:
-            token_val = settings.whatsapp_access_token.get_secret_value().strip()
-            if token_val:
-                try:
-                    async with httpx.AsyncClient(timeout=6.0) as client:
-                        wa_resp = await client.post(
-                            f"https://graph.facebook.com/{settings.whatsapp_graph_version}/"
-                            f"{settings.whatsapp_phone_number_id}/messages",
-                            headers={"Authorization": f"Bearer {token_val}"},
-                            json={
-                                "messaging_product": "whatsapp",
-                                "recipient_type": "individual",
-                                "to": wa_digits,
-                                "type": "text",
-                                "text": {"body": alert_msg},
-                            },
-                        )
-                    whatsapp_api_sent = wa_resp.is_success
-                except httpx.HTTPError:
-                    whatsapp_api_sent = False
+        # Direct Telegram Bot API push to server chat_id (and linked owner/manager on real delays)
+        if is_bot_push_configured(settings):
+            target_chat_ids: list[int] = []
+            if resolved_tg_chat is not None:
+                target_chat_ids.append(resolved_tg_chat)
+            if payload.wait_minutes >= 10 or not target_chat_ids:
+                org_prefs = (
+                    org.business_preferences
+                    if org and isinstance(org.business_preferences, dict)
+                    else {}
+                )
+                for owner_cid in await resolve_owner_telegram_chat_ids(
+                    db, organization_id=principal.organization_id, org_prefs=org_prefs
+                ):
+                    if owner_cid not in target_chat_ids:
+                        target_chat_ids.append(owner_cid)
+            for cid in target_chat_ids:
+                if await send_telegram_text(settings, cid, alert_msg):
+                    telegram_api_sent = True
 
         await create_notification_row(
             db,
@@ -2687,8 +2735,8 @@ async def dispatch_delay_alert(
                 "order_number": payload.order_number,
                 "wait_minutes": payload.wait_minutes,
                 "server_name": resolved_name,
-                "whatsapp_ready": bool(whatsapp_url),
-                "whatsapp_api_sent": whatsapp_api_sent,
+                "telegram_ready": bool(telegram_url),
+                "telegram_api_sent": telegram_api_sent,
                 "cafe_is_open": cafe_is_open,
             },
         )
@@ -2696,10 +2744,13 @@ async def dispatch_delay_alert(
     return DelayAlertDispatchResponse(
         status="dispatched",
         alert_message_fr=alert_msg,
-        whatsapp_url=whatsapp_url,
+        telegram_url=telegram_url,
+        telegram_api_sent=telegram_api_sent,
+        resolved_server_telegram=f"@{resolved_tg_user}" if resolved_tg_user else None,
+        whatsapp_url=None,
         resolved_server_name=resolved_name,
         resolved_server_phone=resolved_phone,
-        whatsapp_api_sent=whatsapp_api_sent,
+        whatsapp_api_sent=False,
         cafe_is_open=cafe_is_open,
     )
 

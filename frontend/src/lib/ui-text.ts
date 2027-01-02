@@ -8,6 +8,10 @@ export interface UiTranslator {
 
 const ERROR_KEYS: Record<string, string> = {
   pos_import_too_many_tickets: "posImportTooManyTickets",
+  invalid_promo_code: "invalidPromoCodeErr",
+  offer_segment_ineligible: "offerSegmentIneligibleErr",
+  invalid_telegram_chat_id: "invalidTelegramChatIdErr",
+  invalid_telegram_username: "invalidTelegramUsernameErr",
   table_qr_required: "scanTheQrCodeOnYour",
   order_too_large: "thisOrderIsTooLargePlease",
   insufficient_stock: "oneProductDoesNotHaveEnough",

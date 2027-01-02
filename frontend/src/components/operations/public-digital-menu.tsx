@@ -87,6 +87,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
   const [loyaltyLoading, setLoyaltyLoading] = React.useState(false);
   const [loyaltyResult, setLoyaltyResult] = React.useState<PublicLoyaltyLookupData | null>(null);
   const [joinLoyalty, setJoinLoyalty] = React.useState(false);
+  const [promoCode, setPromoCode] = React.useState("");
 
   // Order confirmation & live tracking
   const [lastCreatedOrder, setLastCreatedOrder] =
@@ -182,7 +183,50 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
     (acc, l) => acc + unitPrice(l.product, l.variant, l.options) * l.quantity,
     0
   );
-  const discountPct = loyaltyResult?.found ? loyaltyResult.discount_percent : 0;
+  const loyaltyPct = loyaltyResult?.found ? loyaltyResult.discount_percent : 0;
+  const activeOffers = menu?.active_offers ?? [];
+  const trimmedPromo = promoCode.trim().toUpperCase();
+  const isOfferEligible = (seg: string, hasCode: boolean): boolean => {
+    const s = (seg || "all_opted_in").toLowerCase();
+    if (s === "all_opted_in" || s === "all") return true;
+    if (s === "vip_gold") {
+      const tier = (loyaltyResult?.loyalty_tier ?? "").toLowerCase();
+      return Boolean(loyaltyResult?.found) && (tier === "gold" || tier === "vip");
+    }
+    if (s === "new_customers") {
+      return !loyaltyResult?.found || (loyaltyResult.visits_count ?? 0) <= 1;
+    }
+    if (s === "inactive_30d") {
+      return hasCode || (Boolean(loyaltyResult?.found) && (loyaltyResult?.visits_count ?? 0) >= 1);
+    }
+    return true;
+  };
+  let matchedOfferName: string | null = null;
+  let offerDiscountPct = 0;
+  if (trimmedPromo) {
+    const foundOffer = activeOffers.find(
+      (o) => (o.promo_code ?? "").trim().toUpperCase() === trimmedPromo
+    );
+    if (foundOffer && isOfferEligible(foundOffer.target_segment, true)) {
+      offerDiscountPct = Math.max(
+        0,
+        Math.min(100, Math.round(Number(foundOffer.discount_percent ?? 0)))
+      );
+      matchedOfferName = foundOffer.name;
+    }
+  } else {
+    for (const o of activeOffers) {
+      if ((o.promo_code ?? "").trim()) continue;
+      if (!isOfferEligible(o.target_segment, false)) continue;
+      const pct = Math.max(0, Math.min(100, Math.round(Number(o.discount_percent ?? 0))));
+      if (pct > offerDiscountPct) {
+        offerDiscountPct = pct;
+        matchedOfferName = o.name;
+      }
+    }
+  }
+  const offerWins = offerDiscountPct > loyaltyPct;
+  const discountPct = offerWins ? offerDiscountPct : loyaltyPct;
   const estimatedDiscount = (estimatedSubtotal * discountPct) / 100;
   const estimatedNetTotal = Math.max(0, estimatedSubtotal - estimatedDiscount);
 
@@ -239,6 +283,7 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
         customer_notes: customerNotes.trim() || undefined,
         loyalty_identifier: loyaltyIdentifier.trim() || undefined,
         join_loyalty: joinLoyalty,
+        promo_code: promoCode.trim() || undefined,
         items: cartLines.map((l) => ({
           product_id: l.product.id,
           quantity: l.quantity,
@@ -525,18 +570,44 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground">{offer.message_body}</p>
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
-                    {offer.conditions_note ? <span>{offer.conditions_note}</span> : null}
-                    {offer.ends_at ? (
-                      <span className="font-mono text-brass">
-                        ·{" "}
-                        {tx("validUntilDate", {
-                          v0: new Date(offer.ends_at).toLocaleDateString(undefined, {
-                            day: "2-digit",
-                            month: "short",
-                          }),
-                        })}
-                      </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {offer.conditions_note ? <span>{offer.conditions_note}</span> : null}
+                      {offer.ends_at ? (
+                        <span className="font-mono text-brass">
+                          ·{" "}
+                          {tx("validUntilDate", {
+                            v0: new Date(offer.ends_at).toLocaleDateString(undefined, {
+                              day: "2-digit",
+                              month: "short",
+                            }),
+                          })}
+                        </span>
+                      ) : null}
+                    </div>
+                    {offer.promo_code ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={
+                          trimmedPromo === offer.promo_code.trim().toUpperCase()
+                            ? "primary"
+                            : "secondary"
+                        }
+                        onClick={() => {
+                          const code = offer.promo_code?.trim().toUpperCase() ?? "";
+                          setPromoCode((prev) => (prev.trim().toUpperCase() === code ? "" : code));
+                        }}
+                      >
+                        {trimmedPromo === offer.promo_code.trim().toUpperCase()
+                          ? tx("promoAppliedBtn")
+                          : tx("applyPromoBtn")}
+                      </Button>
+                    ) : Number(offer.discount_percent ?? 0) > 0 &&
+                      ["all_opted_in", "all"].includes(
+                        (offer.target_segment || "all_opted_in").toLowerCase()
+                      ) ? (
+                      <Badge variant="sage">{tx("offerAutoAppliedBadge")}</Badge>
                     ) : null}
                   </div>
                 </div>
@@ -942,11 +1013,23 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                 ))}
                 {estimatedDiscount > 0 ? (
                   <div className="flex items-center justify-between border-t border-border/70 pt-2 text-xs font-semibold text-sage">
-                    <span>{tx("loyaltyDiscount")}{discountPct}%)</span>
+                    <span>
+                      {offerWins && matchedOfferName
+                        ? tx("offerDiscountAppliedLine", {
+                            v0: matchedOfferName,
+                            v1: String(discountPct),
+                          })
+                        : `${tx("loyaltyDiscount")}${discountPct}%)`}
+                    </span>
                     <span className="font-mono">
                       -{estimatedDiscount.toFixed(2)} {menu?.cafe.currency ?? "MAD"}
                     </span>
                   </div>
+                ) : null}
+                {offerDiscountPct > 0 && loyaltyPct > 0 ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    {tx("bestSingleDiscountRuleNote")}
+                  </p>
                 ) : null}
                 <div className="flex items-center justify-between border-t border-border pt-2 font-mono text-sm font-bold">
                   <span>{t("totalTaxIncluded")}</span>
@@ -955,6 +1038,29 @@ export function PublicDigitalMenu({ slug }: { slug: string }) {
                   </span>
                 </div>
               </div>
+
+              {activeOffers.length > 0 ? (
+                <div className="flex items-end gap-2 rounded-xl border border-brass/35 bg-brass/5 p-3">
+                  <div className="flex-1">
+                    <Input
+                      label={tx("promoCodeOptionalLabel")}
+                      placeholder={tx("promoCodePlaceholder")}
+                      value={promoCode}
+                      onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                    />
+                  </div>
+                  {promoCode.trim() ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setPromoCode("")}
+                    >
+                      {tx("clearBtn")}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
 
               {/* Table selector when opened via global QR (no locked table) */}
               {!canOrderOnSite ? (

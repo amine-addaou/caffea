@@ -313,6 +313,9 @@ class UpdateOrganizationRequest(BaseModel):
     logo_data_url: str | None = None
     daily_report_enabled: bool | None = None
     daily_report_email: EmailStr | None = None
+    daily_report_telegram_enabled: bool | None = None
+    daily_report_telegram_chat_id: str | None = Field(default=None, max_length=32)
+    owner_telegram_username: str | None = Field(default=None, max_length=64)
 
     @field_validator("logo_data_url")
     @classmethod
@@ -335,6 +338,9 @@ class OrganizationResponse(BaseModel):
     logo_data_url: str | None = None
     daily_report_enabled: bool = True
     daily_report_email: str | None = None
+    daily_report_telegram_enabled: bool = True
+    daily_report_telegram_chat_id: str | None = None
+    owner_telegram_username: str | None = None
     description: str | None
     business_category: str
     address: str | None

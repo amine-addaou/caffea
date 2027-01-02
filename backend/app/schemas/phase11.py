@@ -552,12 +552,17 @@ class DelayAlertDispatchRequest(BaseModel):
     wait_minutes: int = Field(default=10, ge=0, le=600)
     server_name: str | None = Field(default=None, max_length=120)
     server_phone: str | None = Field(default=None, max_length=40)
+    server_telegram_username: str | None = Field(default=None, max_length=64)
+    server_telegram_chat_id: str | None = Field(default=None, max_length=32)
     custom_note: str | None = Field(default=None, max_length=300)
 
 
 class DelayAlertDispatchResponse(BaseModel):
     status: Literal["dispatched"]
     alert_message_fr: str
+    telegram_url: str | None = None
+    telegram_api_sent: bool = False
+    resolved_server_telegram: str | None = None
     whatsapp_url: str | None = None
     resolved_server_name: str | None = None
     resolved_server_phone: str | None = None

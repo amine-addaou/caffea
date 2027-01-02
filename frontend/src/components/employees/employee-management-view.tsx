@@ -109,7 +109,9 @@ function readScheduleField(emp: EmployeeData): {
   workStart: string;
   workEnd: string;
   workDays: string[];
-  whatsappEnabled: boolean;
+  telegramEnabled: boolean;
+  telegramUsername: string;
+  telegramChatId: string;
 } {
   const s = (emp.schedule ?? {}) as Record<string, unknown>;
   const rawDays = Array.isArray(s.work_days) ? (s.work_days as string[]) : [];
@@ -122,7 +124,13 @@ function readScheduleField(emp: EmployeeData): {
     workEnd: typeof s.work_end === "string" && s.work_end ? s.work_end : "16:00",
     workDays:
       rawDays.length > 0 ? rawDays : ["mon", "tue", "wed", "thu", "fri", "sat"],
-    whatsappEnabled: s.whatsapp_alerts_enabled !== false,
+    telegramEnabled: s.telegram_alerts_enabled !== false && s.whatsapp_alerts_enabled !== false,
+    telegramUsername:
+      typeof s.telegram_username === "string" ? s.telegram_username.trim() : "",
+    telegramChatId:
+      typeof s.telegram_chat_id === "string" || typeof s.telegram_chat_id === "number"
+        ? String(s.telegram_chat_id).trim()
+        : "",
   };
 }
 
@@ -170,7 +178,7 @@ export function EmployeeManagementView() {
   const [zoneFilter, setZoneFilter] = React.useState<string>("all");
 
   const [bannerMsg, setBannerMsg] = React.useState<string | null>(null);
-  const [whatsappTestUrl, setWhatsappTestUrl] = React.useState<string | null>(null);
+  const [telegramTestUrl, setTelegramTestUrl] = React.useState<string | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   // Add / Edit Employee modal state
@@ -190,7 +198,9 @@ export function EmployeeManagementView() {
     "fri",
     "sat",
   ]);
-  const [empWhatsappAlerts, setEmpWhatsappAlerts] = React.useState(true);
+  const [empTelegramAlerts, setEmpTelegramAlerts] = React.useState(true);
+  const [empTelegramUser, setEmpTelegramUser] = React.useState("");
+  const [empTelegramChatId, setEmpTelegramChatId] = React.useState("");
   const [empEmail, setEmpEmail] = React.useState("");
   const [empPhone, setEmpPhone] = React.useState("");
   const [empBranchId, setEmpBranchId] = React.useState("");
@@ -268,7 +278,9 @@ export function EmployeeManagementView() {
     setEmpWorkStart("08:00");
     setEmpWorkEnd("16:00");
     setEmpWorkDays(["mon", "tue", "wed", "thu", "fri", "sat"]);
-    setEmpWhatsappAlerts(true);
+    setEmpTelegramAlerts(true);
+    setEmpTelegramUser("");
+    setEmpTelegramChatId("");
     setEmpEmail("");
     setEmpPhone("");
     setEmpBranchId(branches[0]?.id ?? "");
@@ -285,7 +297,9 @@ export function EmployeeManagementView() {
     setEmpWorkStart(sched.workStart);
     setEmpWorkEnd(sched.workEnd);
     setEmpWorkDays(sched.workDays);
-    setEmpWhatsappAlerts(sched.whatsappEnabled);
+    setEmpTelegramAlerts(sched.telegramEnabled);
+    setEmpTelegramUser(sched.telegramUsername);
+    setEmpTelegramChatId(sched.telegramChatId);
     setEmpEmail(emp.email ?? "");
     setEmpPhone(emp.phone_number ?? "");
     setEmpBranchId(emp.branch_id ?? "");
@@ -302,14 +316,17 @@ export function EmployeeManagementView() {
     e.preventDefault();
     setErrorMsg(null);
     setBannerMsg(null);
-    setWhatsappTestUrl(null);
+    setTelegramTestUrl(null);
     setSubmitting(true);
-    const schedulePayload = {
+    const schedulePayload: Record<string, unknown> = {
       assigned_zone: empZone.trim() || "Salle Principale",
       work_start: empWorkStart,
       work_end: empWorkEnd,
       work_days: empWorkDays,
-      whatsapp_alerts_enabled: empWhatsappAlerts,
+      telegram_alerts_enabled: empTelegramAlerts,
+      whatsapp_alerts_enabled: empTelegramAlerts,
+      telegram_username: empTelegramUser.trim().replace(/^@+/, "") || null,
+      telegram_chat_id: empTelegramChatId.trim() || null,
     };
     try {
       if (editingEmp) {
@@ -350,23 +367,29 @@ export function EmployeeManagementView() {
     }
   };
 
-  const handleTestWhatsappAlert = async (emp: EmployeeData) => {
+  const handleTestTelegramAlert = async (emp: EmployeeData) => {
     const sched = readScheduleField(emp);
     setErrorMsg(null);
     setBannerMsg(null);
-    setWhatsappTestUrl(null);
+    setTelegramTestUrl(null);
     try {
       const res = await dispatchVisionDelayAlert({
         table_number: sched.assignedZone,
         wait_minutes: 10,
         server_name: emp.full_name,
         server_phone: emp.phone_number ?? null,
+        server_telegram_username: sched.telegramUsername || null,
+        server_telegram_chat_id: sched.telegramChatId || null,
         custom_note: tx("caffeaAutomaticAlertTest", { v0: sched.assignedZone, v1: sched.workStart, v2: sched.workEnd }),
       });
-      setWhatsappTestUrl(res.whatsapp_url);
+      setTelegramTestUrl(res.telegram_url ?? null);
+      const targetHandle =
+        sched.telegramUsername
+          ? `@${sched.telegramUsername}`
+          : sched.telegramChatId || emp.phone_number || "";
       setBannerMsg(
-        res.whatsapp_api_sent
-          ? tx("whatsappAlertSentTo", { v0: emp.full_name, v1: emp.phone_number ?? "" })
+        res.telegram_api_sent
+          ? tx("whatsappAlertSentTo", { v0: emp.full_name, v1: targetHandle })
           : tx("alertSavedForClickOpenWhatsapp", { v0: emp.full_name })
       );
     } catch (err) {
@@ -465,9 +488,12 @@ export function EmployeeManagementView() {
     trimmedJustification.split(/\s+/).filter(Boolean).length >= 2;
 
   const activeEmps = employees.filter((e) => e.employment_status === "active");
-  const whatsappReadyCount = activeEmps.filter((e) => {
+  const telegramReadyCount = activeEmps.filter((e) => {
     const s = readScheduleField(e);
-    return Boolean(e.phone_number?.trim()) && s.whatsappEnabled;
+    return (
+      s.telegramEnabled &&
+      Boolean(s.telegramChatId || s.telegramUsername || e.phone_number?.trim())
+    );
   }).length;
 
   const filteredEmployees = employees.filter((emp) => {
@@ -477,7 +503,14 @@ export function EmployeeManagementView() {
     }
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
-    return [emp.full_name, emp.employee_code, emp.job_title, sched.assignedZone, emp.phone_number ?? ""]
+    return [
+      emp.full_name,
+      emp.employee_code,
+      emp.job_title,
+      sched.assignedZone,
+      sched.telegramUsername,
+      emp.phone_number ?? "",
+    ]
       .join(" ")
       .toLowerCase()
       .includes(q);
@@ -541,7 +574,7 @@ export function EmployeeManagementView() {
                 {tx("aiWhatsappAlertsReady")}
               </p>
               <p className="mt-1 font-mono text-2xl font-bold text-sage">
-                {whatsappReadyCount}
+                {telegramReadyCount}
               </p>
             </Card>
             <Card className="p-4">
@@ -592,9 +625,9 @@ export function EmployeeManagementView() {
         {bannerMsg ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sage/40 bg-sage/10 px-4 py-3 text-sm text-sage">
             <span>{bannerMsg}</span>
-            {whatsappTestUrl ? (
+            {telegramTestUrl ? (
               <a
-                href={whatsappTestUrl}
+                href={telegramTestUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(buttonVariants({ variant: "primary", size: "sm" }))}
@@ -699,7 +732,11 @@ export function EmployeeManagementView() {
                   const isRemoved = emp.employment_status === "removed";
                   const isSuspended = emp.employment_status === "suspended";
                   const sched = readScheduleField(emp);
-                  const hasWhatsapp = Boolean(emp.phone_number?.trim()) && sched.whatsappEnabled;
+                  const hasTelegram =
+                    sched.telegramEnabled &&
+                    Boolean(
+                      sched.telegramChatId || sched.telegramUsername || emp.phone_number?.trim()
+                    );
                   const onDutyNow = !isRemoved && !isSuspended && isEmployeeOnDutyNow(sched);
                   return (
                     <Card key={emp.id} className={cn(isRemoved && "opacity-70")}>
@@ -752,12 +789,19 @@ export function EmployeeManagementView() {
                           <div className="flex items-center gap-2 sm:col-span-2">
                             <Phone className="h-3.5 w-3.5 text-sage shrink-0" />
                             <span className="font-mono">
-                              {emp.phone_number || tx("noWhatsappNumber")}
+                              {sched.telegramUsername
+                                ? `@${sched.telegramUsername}`
+                                : emp.phone_number || tx("noWhatsappNumber")}
+                              {sched.telegramUsername && emp.phone_number
+                                ? ` · ${emp.phone_number}`
+                                : ""}
                             </span>
-                            {hasWhatsapp ? (
+                            {hasTelegram ? (
                               <Badge variant="sage" className="ms-auto">
                                 <BellRing className="h-2.5 w-2.5" />
-                                {tx("aiWhatsappAlerts")}
+                                {sched.telegramChatId
+                                  ? tx("telegramBotDirectBadge")
+                                  : tx("aiWhatsappAlerts")}
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="ms-auto">
@@ -784,11 +828,11 @@ export function EmployeeManagementView() {
                               </Button>
                             ) : null}
 
-                            {hasWhatsapp && perms.has("vision.manage") ? (
+                            {hasTelegram && perms.has("vision.manage") ? (
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                onClick={() => void handleTestWhatsappAlert(emp)}
+                                onClick={() => void handleTestTelegramAlert(emp)}
                               >
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>{tx("testWhatsapp")}</span>
@@ -1076,7 +1120,7 @@ export function EmployeeManagementView() {
                   </div>
                 </div>
 
-                {/* WhatsApp Phone + Auto Alert Toggle */}
+                {/* Telegram Contact + Bot Push + Auto Alert Toggle */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Input
                     label={tx("whatsappPhoneEG2126")}
@@ -1085,18 +1129,35 @@ export function EmployeeManagementView() {
                     placeholder="+212 6 12 34 56 78"
                   />
                   <Input
+                    label={tx("telegramUsernameOptional")}
+                    value={empTelegramUser}
+                    onChange={(e) => setEmpTelegramUser(e.target.value)}
+                    placeholder="@serveur_ahmed"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    label={tx("telegramChatIdOptional")}
+                    value={empTelegramChatId}
+                    onChange={(e) => setEmpTelegramChatId(e.target.value)}
+                    placeholder="123456789"
+                  />
+                  <Input
                     label={tx("emailOptional")}
                     type="email"
                     value={empEmail}
                     onChange={(e) => setEmpEmail(e.target.value)}
                   />
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {tx("telegramChatIdHelper")}
+                </p>
 
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sage/40 bg-sage/8 p-3 text-xs">
                   <input
                     type="checkbox"
-                    checked={empWhatsappAlerts}
-                    onChange={(e) => setEmpWhatsappAlerts(e.target.checked)}
+                    checked={empTelegramAlerts}
+                    onChange={(e) => setEmpTelegramAlerts(e.target.checked)}
                     className="mt-0.5"
                   />
                   <span>

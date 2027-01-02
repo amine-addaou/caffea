@@ -129,6 +129,9 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("EMAIL_REPLY_TO", "MAIL_REPLY_TO"),
     )
 
+    telegram_bot_token: SecretStr | None = None
+    telegram_bot_username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{5,32}$")
+    telegram_webhook_secret: SecretStr | None = None
     whatsapp_graph_version: str = Field(default="v27.0", pattern=r"^v[0-9]+\.[0-9]+$")
     whatsapp_business_account_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
     whatsapp_phone_number_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")

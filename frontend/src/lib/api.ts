@@ -108,6 +108,9 @@ export interface OrganizationData {
   logo_data_url?: string | null;
   daily_report_enabled?: boolean;
   daily_report_email?: string | null;
+  daily_report_telegram_enabled?: boolean;
+  daily_report_telegram_chat_id?: string | null;
+  owner_telegram_username?: string | null;
   description: string | null;
   business_category: string;
   address: string | null;
@@ -186,6 +189,7 @@ export interface DailyCafeReportData {
   recommendations_fr: string[];
   recipient_email?: string | null;
   email_delivery_status?: string | null;
+  telegram_delivery_status?: string | null;
   html_preview?: string | null;
 }
 
@@ -484,6 +488,9 @@ export const updateCurrentOrganization = (payload: {
   logo_data_url?: string | null;
   daily_report_enabled?: boolean;
   daily_report_email?: string | null;
+  daily_report_telegram_enabled?: boolean;
+  daily_report_telegram_chat_id?: string | null;
+  owner_telegram_username?: string | null;
 }) =>
   apiRequest<OrganizationData>("/organizations/current", {
     method: "PATCH",
@@ -889,6 +896,8 @@ export interface ReservationData {
 export interface ReservationLateAlertData {
   status: string;
   alert_message_fr: string;
+  telegram_url?: string | null;
+  telegram_api_sent?: boolean;
   whatsapp_url: string | null;
 }
 
@@ -946,6 +955,8 @@ export interface PublicOrderCreatedData {
   table_number?: string | null;
   subtotal_amount: string;
   discount_amount?: string;
+  applied_offer_name?: string | null;
+  applied_discount_percent?: number;
   tax_amount: string;
   total_amount: string;
   currency: string;
@@ -1391,6 +1402,7 @@ export const placePublicQrOrder = (payload: {
   customer_notes?: string;
   loyalty_identifier?: string;
   join_loyalty?: boolean;
+  promo_code?: string;
   items: Array<{
     product_id: string;
     quantity: number;
@@ -2170,6 +2182,8 @@ export interface EquipmentAlertData {
   equipment_name: string;
   alert_message_fr: string;
   recommended_steps_fr: string[];
+  telegram_url?: string | null;
+  telegram_api_sent?: boolean;
   whatsapp_url: string | null;
   provider_name: string | null;
   provider_phone: string | null;
@@ -3485,6 +3499,9 @@ export interface CameraAiCalibrateData {
 export interface DelayAlertDispatchData {
   status: "dispatched";
   alert_message_fr: string;
+  telegram_url?: string | null;
+  telegram_api_sent?: boolean;
+  resolved_server_telegram?: string | null;
   whatsapp_url: string | null;
   resolved_server_name?: string | null;
   resolved_server_phone?: string | null;
@@ -3627,6 +3644,8 @@ export const dispatchVisionDelayAlert = (payload: {
   wait_minutes?: number;
   server_name?: string | null;
   server_phone?: string | null;
+  server_telegram_username?: string | null;
+  server_telegram_chat_id?: string | null;
   custom_note?: string | null;
 }) =>
   apiRequest<DelayAlertDispatchData>("/vision/alerts/notify-delay", {

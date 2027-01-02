@@ -230,6 +230,7 @@ class PublicOrderCreateRequest(BaseModel):
     customer_notes: str | None = Field(default=None, max_length=500)
     loyalty_identifier: str | None = Field(default=None, max_length=160)
     join_loyalty: bool = False
+    promo_code: str | None = Field(default=None, max_length=60)
     items: list[OrderItemInput] = Field(min_length=1, max_length=30)
 
 
@@ -284,6 +285,8 @@ class PublicOrderCreatedResponse(BaseModel):
     table_number: str | None = None
     subtotal_amount: Decimal
     discount_amount: Decimal = Decimal("0.00")
+    applied_offer_name: str | None = None
+    applied_discount_percent: int = 0
     tax_amount: Decimal
     total_amount: Decimal
     currency: str
@@ -429,6 +432,8 @@ class PublicReservationConfirmedResponse(BaseModel):
 class ReservationLateAlertResponse(BaseModel):
     status: Literal["dispatched"]
     alert_message_fr: str
+    telegram_url: str | None = None
+    telegram_api_sent: bool = False
     whatsapp_url: str | None = None
 
 

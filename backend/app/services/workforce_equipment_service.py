@@ -5,16 +5,22 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import AuthPrincipal
+from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError
 from app.database.session import tenant_scoped_session
+from app.integrations.telegram_dispatch import (
+    build_telegram_url,
+    is_bot_push_configured,
+    resolve_owner_telegram_chat_ids,
+    send_telegram_text,
+)
 from app.models.employees import EmployeeProfile, FileMetadata
-from app.models.tenant import Branch
+from app.models.tenant import Branch, Organization
 from app.models.workforce_equipment import (
     AttendanceRecord,
     EquipmentAsset,
@@ -1161,10 +1167,25 @@ async def dispatch_equipment_alert(
             f"Alerte matériel CAFFÉA : {asset.name}{brand_part} [{asset.asset_code}]"
             f"{due_note}{inc_note}{provider_part}. Merci de planifier une intervention."
         )
-        digits = "".join(ch for ch in (asset.service_provider_phone or "") if ch.isdigit())
-        if digits.startswith("0") and len(digits) == 10:
-            digits = f"212{digits[1:]}"
-        wa_url = f"https://wa.me/{digits}?text={quote(msg)}" if digits else None
+        tg_url = build_telegram_url(message=msg, phone=asset.service_provider_phone)
+        tg_api_sent = False
+        settings = get_settings()
+        if is_bot_push_configured(settings):
+            org_row = (
+                await db.execute(
+                    select(Organization).where(Organization.id == principal.organization_id)
+                )
+            ).scalar_one_or_none()
+            org_prefs = (
+                org_row.business_preferences
+                if org_row and isinstance(org_row.business_preferences, dict)
+                else {}
+            )
+            for cid in await resolve_owner_telegram_chat_ids(
+                db, organization_id=principal.organization_id, org_prefs=org_prefs
+            ):
+                if await send_telegram_text(settings, cid, msg):
+                    tg_api_sent = True
 
         await create_notification_row(
             db,
@@ -1187,7 +1208,11 @@ async def dispatch_equipment_alert(
             organization_id=principal.organization_id,
             branch_id=asset.branch_id,
             actor_user_id=principal.user_id,
-            details={"asset_code": asset.asset_code, "whatsapp_ready": bool(wa_url)},
+            details={
+                "asset_code": asset.asset_code,
+                "telegram_ready": bool(tg_url),
+                "telegram_api_sent": tg_api_sent,
+            },
         )
         await db.flush()
         return EquipmentAlertResponse(
@@ -1196,7 +1221,9 @@ async def dispatch_equipment_alert(
             equipment_name=asset.name,
             alert_message_fr=msg,
             recommended_steps_fr=_equipment_checklist(asset.equipment_type),
-            whatsapp_url=wa_url,
+            telegram_url=tg_url,
+            telegram_api_sent=tg_api_sent,
+            whatsapp_url=None,
             provider_name=asset.service_provider_name,
             provider_phone=asset.service_provider_phone,
         )

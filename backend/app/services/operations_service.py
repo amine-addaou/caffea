@@ -12,15 +12,21 @@ import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, cast
-from urllib.parse import quote
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import AuthPrincipal
+from app.core.config import get_settings
 from app.core.errors import AppError, ForbiddenError, UnauthorizedError
 from app.database.session import apply_rls_context, db_session, tenant_scoped_session
+from app.integrations.telegram_dispatch import (
+    build_telegram_url,
+    is_bot_push_configured,
+    resolve_owner_telegram_chat_ids,
+    send_telegram_text,
+)
 from app.models.customers import Customer, MarketingCampaign
 from app.models.operations import (
     CafeTable,
@@ -133,6 +139,133 @@ def _loyalty_benefit_label(tier: str, discount_pct: int) -> str:
     if discount_pct > 0:
         return f"Avantage {tier.upper()} : -{discount_pct} % automatique + cumul de points"
     return f"Membre {tier.upper()} : cumul automatique +1 pt / 10 MAD (Silver dès 100 pts = -5 %)"
+
+
+async def _load_active_offers(
+    db: AsyncSession,
+    *,
+    org: Organization,
+    today_iso: str,
+) -> list[PublicOfferSummary]:
+    """Load active, non-expired owner offers scoped to the current tenant."""
+    prefs: dict[str, Any] = (
+        org.business_preferences if isinstance(org.business_preferences, dict) else {}
+    )
+    raw_offer_meta = prefs.get("offer_meta")
+    offer_meta: dict[str, Any] = raw_offer_meta if isinstance(raw_offer_meta, dict) else {}
+    camp_rows = list(
+        (
+            await db.execute(
+                select(MarketingCampaign)
+                .where(MarketingCampaign.status == "active")
+                .order_by(MarketingCampaign.created_at.desc())
+                .limit(12)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    active_offers: list[PublicOfferSummary] = []
+    for c_row in camp_rows:
+        meta_entry = offer_meta.get(str(c_row.id))
+        m_dict: dict[str, Any] = meta_entry if isinstance(meta_entry, dict) else {}
+        s_at = str(m_dict.get("starts_at") or "").strip() or None
+        e_at = str(m_dict.get("ends_at") or "").strip() or None
+        cond = str(m_dict.get("conditions_note") or "").strip() or None
+        if e_at and e_at[:10] < today_iso:
+            continue
+        if s_at and s_at[:10] > today_iso:
+            continue
+        active_offers.append(
+            PublicOfferSummary(
+                id=c_row.id,
+                name=c_row.name,
+                headline=c_row.headline,
+                message_body=c_row.message_body,
+                promo_code=c_row.promo_code,
+                discount_percent=c_row.discount_percent,
+                target_segment=c_row.target_segment,
+                starts_at=s_at,
+                ends_at=e_at,
+                conditions_note=cond,
+            )
+        )
+    return active_offers
+
+
+def _customer_eligible_for_offer(
+    offer: PublicOfferSummary,
+    *,
+    loyalty_cust: Customer | None,
+    has_explicit_code: bool,
+) -> bool:
+    seg = (offer.target_segment or "all_opted_in").strip().lower()
+    if seg in {"all_opted_in", "all"}:
+        return True
+    if seg == "vip_gold":
+        return loyalty_cust is not None and loyalty_cust.loyalty_tier.lower() in {"gold", "vip"}
+    if seg == "new_customers":
+        return loyalty_cust is None or loyalty_cust.visits_count <= 1
+    if seg == "inactive_30d":
+        if has_explicit_code:
+            return True
+        return loyalty_cust is not None and loyalty_cust.visits_count >= 1
+    return True
+
+
+def _offer_pct_int(offer: PublicOfferSummary) -> int:
+    if offer.discount_percent is None:
+        return 0
+    raw = int(offer.discount_percent.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return max(0, min(100, raw))
+
+
+def _resolve_public_order_offer(
+    offers: list[PublicOfferSummary],
+    *,
+    promo_code: str | None,
+    loyalty_cust: Customer | None,
+) -> tuple[str | None, int]:
+    """Return (offer_name, discount_percent) for a QR order using server-verified offers."""
+    code_clean = (promo_code or "").strip().upper()
+    if code_clean:
+        matched = next(
+            (o for o in offers if (o.promo_code or "").strip().upper() == code_clean),
+            None,
+        )
+        if matched is None:
+            raise AppError(
+                code="invalid_promo_code",
+                title="Invalid Promo Code",
+                detail="This promo code is invalid or expired.",
+                status_code=422,
+            )
+        if not _customer_eligible_for_offer(
+            matched, loyalty_cust=loyalty_cust, has_explicit_code=True
+        ):
+            raise AppError(
+                code="offer_segment_ineligible",
+                title="Offer Restricted",
+                detail="This offer is reserved for eligible loyalty members.",
+                status_code=422,
+            )
+        return matched.name, _offer_pct_int(matched)
+
+    # Automatic open offers (no promo code required, open to this customer)
+    best_name: str | None = None
+    best_pct = 0
+    for offer in offers:
+        if (offer.promo_code or "").strip():
+            continue
+        if not _customer_eligible_for_offer(
+            offer, loyalty_cust=loyalty_cust, has_explicit_code=False
+        ):
+            continue
+        pct = _offer_pct_int(offer)
+        if pct > best_pct:
+            best_pct = pct
+            best_name = offer.name
+    return best_name, best_pct
 
 
 def _normalize_phone_digits(raw: str) -> str:
@@ -1359,14 +1492,29 @@ async def alert_late_reservation(
             f"prévue à {res_ts.strftime('%H:%M')} accuse {late_min} min de retard "
             f"(code {res.confirmation_code})."
         )
-        digits = "".join(ch for ch in (res.customer_phone or "") if ch.isdigit())
-        if digits.startswith("0") and len(digits) == 10:
-            digits = f"212{digits[1:]}"
         guest_msg = (
             f"Bonjour {res.customer_name}, votre table{tbl_label} vous attend toujours "
             f"(réservation {res.confirmation_code}). Pouvez-vous nous confirmer votre arrivée ?"
         )
-        wa_url = f"https://wa.me/{digits}?text={quote(guest_msg)}" if digits else None
+        tg_url = build_telegram_url(message=guest_msg, phone=res.customer_phone)
+        tg_api_sent = False
+        settings = get_settings()
+        if is_bot_push_configured(settings):
+            org_row = (
+                await db.execute(
+                    select(Organization).where(Organization.id == principal.organization_id)
+                )
+            ).scalar_one_or_none()
+            org_prefs = (
+                org_row.business_preferences
+                if org_row and isinstance(org_row.business_preferences, dict)
+                else {}
+            )
+            for cid in await resolve_owner_telegram_chat_ids(
+                db, organization_id=principal.organization_id, org_prefs=org_prefs
+            ):
+                if await send_telegram_text(settings, cid, alert_msg):
+                    tg_api_sent = True
 
         await create_notification_row(
             db,
@@ -1389,12 +1537,19 @@ async def alert_late_reservation(
             organization_id=principal.organization_id,
             branch_id=res.branch_id,
             actor_user_id=principal.user_id,
-            details={"late_minutes": late_min, "confirmation_code": res.confirmation_code},
+            details={
+                "late_minutes": late_min,
+                "confirmation_code": res.confirmation_code,
+                "telegram_ready": bool(tg_url),
+                "telegram_api_sent": tg_api_sent,
+            },
         )
         return ReservationLateAlertResponse(
             status="dispatched",
             alert_message_fr=alert_msg,
-            whatsapp_url=wa_url,
+            telegram_url=tg_url,
+            telegram_api_sent=tg_api_sent,
+            whatsapp_url=None,
         )
 
 
@@ -1741,47 +1896,9 @@ async def get_public_menu(
         logo_url = raw_logo if isinstance(raw_logo, str) and raw_logo.strip() else None
         hours_st = get_cafe_hours_status(org.opening_hours, org.timezone)
 
-        # Load active, non-expired owner offers to display cleanly on the QR Menu
-        raw_offer_meta = prefs.get("offer_meta")
-        offer_meta: dict[str, Any] = raw_offer_meta if isinstance(raw_offer_meta, dict) else {}
-        today_iso = hours_st.local_now.date().isoformat()
-        camp_rows = list(
-            (
-                await db.execute(
-                    select(MarketingCampaign)
-                    .where(MarketingCampaign.status == "active")
-                    .order_by(MarketingCampaign.created_at.desc())
-                    .limit(12)
-                )
-            )
-            .scalars()
-            .all()
+        active_offers = await _load_active_offers(
+            db, org=org, today_iso=hours_st.local_now.date().isoformat()
         )
-        active_offers: list[PublicOfferSummary] = []
-        for c_row in camp_rows:
-            meta_entry = offer_meta.get(str(c_row.id))
-            m_dict: dict[str, Any] = meta_entry if isinstance(meta_entry, dict) else {}
-            s_at = str(m_dict.get("starts_at") or "").strip() or None
-            e_at = str(m_dict.get("ends_at") or "").strip() or None
-            cond = str(m_dict.get("conditions_note") or "").strip() or None
-            if e_at and e_at[:10] < today_iso:
-                continue
-            if s_at and s_at[:10] > today_iso:
-                continue
-            active_offers.append(
-                PublicOfferSummary(
-                    id=c_row.id,
-                    name=c_row.name,
-                    headline=c_row.headline,
-                    message_body=c_row.message_body,
-                    promo_code=c_row.promo_code,
-                    discount_percent=c_row.discount_percent,
-                    target_segment=c_row.target_segment,
-                    starts_at=s_at,
-                    ends_at=e_at,
-                    conditions_note=cond,
-                )
-            )
 
         return PublicMenuResponse(
             cafe=PublicCafeInfo(
@@ -2033,23 +2150,53 @@ async def place_public_qr_order(
         if loyalty_cust is not None:
             loyalty_applied = True
             loyalty_tier = loyalty_cust.loyalty_tier
-            disc_pct = _loyalty_discount_pct(loyalty_cust.loyalty_tier)
-            if disc_pct > 0:
-                discount_amount = _quantize(
-                    menu_total * Decimal(disc_pct) / Decimal("100")
-                )
+            loyalty_disc_pct = _loyalty_discount_pct(loyalty_cust.loyalty_tier)
+        else:
+            loyalty_disc_pct = 0
+
+        # Server-verified active café offers (automatic public promos or explicit promo code).
+        # Non-cumulative best-discount rule: the highest eligible single discount applies.
+        hours_st = get_cafe_hours_status(org.opening_hours, org.timezone)
+        active_offers = await _load_active_offers(
+            db, org=org, today_iso=hours_st.local_now.date().isoformat()
+        )
+        offer_name, offer_disc_pct = _resolve_public_order_offer(
+            active_offers,
+            promo_code=payload.promo_code,
+            loyalty_cust=loyalty_cust,
+        )
+
+        applied_offer_name: str | None = None
+        if offer_disc_pct > loyalty_disc_pct:
+            applied_discount_percent = min(100, offer_disc_pct)
+            applied_offer_name = offer_name
+        else:
+            applied_discount_percent = min(100, loyalty_disc_pct)
+
+        if applied_discount_percent > 0:
+            discount_amount = _quantize(
+                menu_total * Decimal(applied_discount_percent) / Decimal("100")
+            )
 
         total_amount = max(Decimal("0.00"), menu_total - discount_amount)
         net_amount, tax_amount = split_tax_inclusive(total_amount, org.tax_rate_percent)
 
         notes_combined = (payload.customer_notes or "").strip()
-        if loyalty_applied and loyalty_tier:
-            tag = (
-                f"[Fidélité {loyalty_tier.upper()}"
-                + (f" -{discount_amount} {org.currency}" if discount_amount > 0 else "")
-                + "]"
+        tags: list[str] = []
+        if applied_offer_name and applied_discount_percent > 0:
+            tags.append(
+                f"[Offre {applied_offer_name} -{applied_discount_percent}% "
+                f"(-{discount_amount} {org.currency})]"
             )
-            notes_combined = f"{tag} {notes_combined}".strip()[:500]
+        if loyalty_applied and loyalty_tier:
+            loyalty_tag_amt = (
+                f" -{discount_amount} {org.currency}"
+                if (not applied_offer_name and discount_amount > 0)
+                else ""
+            )
+            tags.append(f"[Fidélité {loyalty_tier.upper()}{loyalty_tag_amt}]")
+        if tags:
+            notes_combined = f"{' '.join(tags)} {notes_combined}".strip()[:500]
 
         order = Order(
             organization_id=org.id,
@@ -2104,6 +2251,8 @@ async def place_public_qr_order(
                 "table_number": table_number,
                 "total": str(order.total_amount),
                 "loyalty_applied": loyalty_applied,
+                "applied_offer_name": applied_offer_name,
+                "applied_discount_percent": applied_discount_percent,
             },
         )
 
@@ -2130,6 +2279,8 @@ async def place_public_qr_order(
             table_number=table_number,
             subtotal_amount=order.subtotal_amount,
             discount_amount=discount_amount,
+            applied_offer_name=applied_offer_name,
+            applied_discount_percent=applied_discount_percent,
             tax_amount=order.tax_amount,
             total_amount=order.total_amount,
             currency=order.currency,

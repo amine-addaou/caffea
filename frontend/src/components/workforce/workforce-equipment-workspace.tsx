@@ -137,7 +137,7 @@ export function WorkforceEquipmentWorkspace({
 
   const [loading, setLoading] = React.useState(true);
   const [banner, setBanner] = React.useState<string | null>(null);
-  const [alertWhatsappUrl, setAlertWhatsappUrl] = React.useState<string | null>(null);
+  const [alertTelegramUrl, setAlertTelegramUrl] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [refreshTick, setRefreshTick] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshTick((n) => n + 1), []);
@@ -356,22 +356,33 @@ export function WorkforceEquipmentWorkspace({
   ) => {
     setError(null);
     setBanner(null);
-    setAlertWhatsappUrl(null);
+    setAlertTelegramUrl(null);
     try {
       const emp = employees.find(
         (e) => e.full_name.trim().toLowerCase() === employeeName.trim().toLowerCase()
       );
+      const sched = (emp?.schedule ?? {}) as Record<string, unknown>;
       const res = await dispatchVisionDelayAlert({
         table_number: tx("team3", { v0: roleName }),
         wait_minutes: Math.max(1, lateMinutes),
         server_name: employeeName,
         server_phone: emp?.phone_number ?? null,
+        server_telegram_username:
+          typeof sched.telegram_username === "string" ? sched.telegram_username : null,
+        server_telegram_chat_id:
+          typeof sched.telegram_chat_id === "string" || typeof sched.telegram_chat_id === "number"
+            ? String(sched.telegram_chat_id)
+            : null,
         custom_note: isNotClockedIn
           ? tx("shiftPlannedAtHasNotClocked", { v0: scheduledStart, v1: employeeName, v2: lateMinutes })
           : tx("shiftPlannedAtArrivedMinLate", { v0: scheduledStart, v1: employeeName, v2: lateMinutes }),
       });
-      setAlertWhatsappUrl(res.whatsapp_url);
-      setBanner(res.alert_message_fr);
+      setAlertTelegramUrl(res.telegram_url ?? null);
+      setBanner(
+        res.telegram_api_sent
+          ? `${tx("telegramBotPushConfirmed")} ${res.alert_message_fr}`
+          : res.alert_message_fr
+      );
     } catch (err) {
       setError(
         apiErrorText(err, tx, tx("theAlertCouldNotBeSent"))
@@ -551,13 +562,17 @@ export function WorkforceEquipmentWorkspace({
   const handleDispatchEquipmentAlert = async (eqId: string) => {
     setError(null);
     setBanner(null);
-    setAlertWhatsappUrl(null);
+    setAlertTelegramUrl(null);
     setAlertingEqId(eqId);
     try {
       const res = await dispatchEquipmentAlert(eqId);
       setEqAlertResult(res);
-      setAlertWhatsappUrl(res.whatsapp_url);
-      setBanner(res.alert_message_fr);
+      setAlertTelegramUrl(res.telegram_url ?? null);
+      setBanner(
+        res.telegram_api_sent
+          ? `${tx("telegramBotPushConfirmed")} ${res.alert_message_fr}`
+          : res.alert_message_fr
+      );
     } catch (err) {
       setError(apiErrorText(err, tx, tx("failedToRegisterEquipment")));
     } finally {
@@ -641,9 +656,9 @@ export function WorkforceEquipmentWorkspace({
               <CheckCircle2 className="h-4 w-4 shrink-0 text-sage" aria-hidden="true" />
               <span>{banner}</span>
             </div>
-            {alertWhatsappUrl ? (
+            {alertTelegramUrl ? (
               <a
-                href={alertWhatsappUrl}
+                href={alertTelegramUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={buttonVariants({ variant: "primary", size: "sm" })}
@@ -1490,9 +1505,9 @@ export function WorkforceEquipmentWorkspace({
                                 </li>
                               ))}
                             </ul>
-                            {eqAlertResult.whatsapp_url ? (
+                            {eqAlertResult.telegram_url ? (
                               <a
-                                href={eqAlertResult.whatsapp_url}
+                                href={eqAlertResult.telegram_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className={buttonVariants({ variant: "primary", size: "sm" })}
@@ -1739,9 +1754,9 @@ export function WorkforceEquipmentWorkspace({
             )}
             <div className="flex-1 space-y-2">
               <p className="font-medium leading-relaxed">{error ?? banner}</p>
-              {alertWhatsappUrl && !error ? (
+              {alertTelegramUrl && !error ? (
                 <a
-                  href={alertWhatsappUrl}
+                  href={alertTelegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={buttonVariants({ variant: "primary", size: "sm" })}
@@ -1757,7 +1772,7 @@ export function WorkforceEquipmentWorkspace({
               onClick={() => {
                 setBanner(null);
                 setError(null);
-                setAlertWhatsappUrl(null);
+                setAlertTelegramUrl(null);
               }}
               className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
             >

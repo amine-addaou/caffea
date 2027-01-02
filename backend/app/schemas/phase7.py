@@ -192,4 +192,5 @@ class DailyCafeReportResponse(BaseModel):
     recommendations_fr: list[str]
     recipient_email: str | None = None
     email_delivery_status: str | None = None
+    telegram_delivery_status: str | None = None
     html_preview: str | None = None

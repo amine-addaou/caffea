@@ -174,6 +174,9 @@ export function OwnerProfileWorkspace() {
   const [hours, setHours] = React.useState<OpeningHoursMap>(DEFAULT_HOURS);
   const [dailyEnabled, setDailyEnabled] = React.useState(true);
   const [dailyEmail, setDailyEmail] = React.useState("");
+  const [dailyTelegramEnabled, setDailyTelegramEnabled] = React.useState(true);
+  const [dailyTelegramChatId, setDailyTelegramChatId] = React.useState("");
+  const [ownerTelegramUsername, setOwnerTelegramUsername] = React.useState("");
   const [savingOrg, setSavingOrg] = React.useState(false);
 
   // Daily report preview & dispatch
@@ -247,6 +250,9 @@ export function OwnerProfileWorkspace() {
           );
           setDailyEnabled(orgData.daily_report_enabled ?? true);
           setDailyEmail(orgData.daily_report_email ?? me.user.email);
+          setDailyTelegramEnabled(orgData.daily_report_telegram_enabled ?? true);
+          setDailyTelegramChatId(orgData.daily_report_telegram_chat_id ?? "");
+          setOwnerTelegramUsername(orgData.owner_telegram_username ?? "");
         }
       } catch {
         if (!active) return;
@@ -351,6 +357,9 @@ export function OwnerProfileWorkspace() {
       await updateCurrentOrganization({
         daily_report_enabled: dailyEnabled,
         daily_report_email: dailyEmail.trim() || null,
+        daily_report_telegram_enabled: dailyTelegramEnabled,
+        daily_report_telegram_chat_id: dailyTelegramChatId.trim() || null,
+        owner_telegram_username: ownerTelegramUsername.trim().replace(/^@+/, "") || null,
       });
       setNotice(tx("dailyReportEmailSettingsSaved"));
       setRefreshTick((n) => n + 1);
@@ -381,11 +390,13 @@ export function OwnerProfileWorkspace() {
     try {
       const rep = await sendDailyReportEmailNow();
       setDailyPreview(rep);
-      setNotice(
+      const emailPart =
         rep.email_delivery_status === "sent"
           ? tx("dailyReportSentByEmailTo", { v0: rep.recipient_email ?? "" })
-          : tx("dailyReportCreatedForStatus", { v0: rep.recipient_email ?? "", v1: rep.email_delivery_status ?? "ok" })
-      );
+          : tx("dailyReportCreatedForStatus", { v0: rep.recipient_email ?? "", v1: rep.email_delivery_status ?? "ok" });
+      const tgPart =
+        rep.telegram_delivery_status === "sent" ? ` · ${tx("dailyReportTelegramSentBadge")}` : "";
+      setNotice(`${emailPart}${tgPart}`);
     } catch (err) {
       setError(apiErrorText(err, tx, tx("theReportCouldNotBeSent")));
     } finally {
@@ -955,6 +966,31 @@ export function OwnerProfileWorkspace() {
                     onChange={(e) => setDailyEmail(e.target.value)}
                     placeholder={authMe.user.email}
                   />
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-brass/35 bg-brass/8 p-3 text-xs font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={dailyTelegramEnabled}
+                      onChange={(e) => setDailyTelegramEnabled(e.target.checked)}
+                    />
+                    <span>{tx("sendDailySynthesisOnTelegram")}</span>
+                  </label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Input
+                      label={tx("telegramChatIdManagerGroup")}
+                      value={dailyTelegramChatId}
+                      onChange={(e) => setDailyTelegramChatId(e.target.value)}
+                      placeholder="123456789"
+                    />
+                    <Input
+                      label={tx("telegramUsernameOptional")}
+                      value={ownerTelegramUsername}
+                      onChange={(e) => setOwnerTelegramUsername(e.target.value)}
+                      placeholder="@responsable_cafe"
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {tx("telegramSynthesisHint")}
+                  </p>
                   {canManageOrg ? (
                     <Button type="submit" size="sm" variant="secondary" disabled={savingOrg} className="w-full">
                       {tx("saveSendingSettings")}
