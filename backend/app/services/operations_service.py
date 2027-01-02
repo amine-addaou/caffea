@@ -9,11 +9,11 @@ import io
 import re
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, cast
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -27,7 +27,7 @@ from app.integrations.telegram_dispatch import (
     resolve_owner_telegram_chat_ids,
     send_telegram_text,
 )
-from app.models.customers import Customer, MarketingCampaign
+from app.models.customers import Customer, LoyaltyTransaction, MarketingCampaign
 from app.models.operations import (
     CafeTable,
     Order,
@@ -193,24 +193,44 @@ async def _load_active_offers(
     return active_offers
 
 
-def _customer_eligible_for_offer(
-    offer: PublicOfferSummary,
-    *,
-    loyalty_cust: Customer | None,
-    has_explicit_code: bool,
-) -> bool:
+INACTIVE_AFTER = timedelta(days=30)
+_OPEN_SEGMENTS = frozenset({"all_opted_in", "all"})
+
+
+def _customer_offer_segments(cust: Customer | None, last_visit_at: datetime | None) -> set[str]:
+    """Targeted segments this customer really belongs to. Anonymous guests belong to none."""
+    if cust is None:
+        return set()
+    segments: set[str] = set()
+    if cust.loyalty_tier.lower() in {"gold", "vip"}:
+        segments.add("vip_gold")
+    if cust.visits_count == 0:
+        # A contact the next lookup cannot find would make the same person new every time.
+        if cust.email or len(_normalize_phone_digits(cust.phone_number or "")) >= 6:
+            segments.add("new_customers")
+    elif last_visit_at is not None and datetime.now(UTC) - last_visit_at >= INACTIVE_AFTER:
+        segments.add("inactive_30d")
+    return segments
+
+
+async def _last_visit_at(db: AsyncSession, cust: Customer | None) -> datetime | None:
+    """Date of the last paid visit: the last time loyalty points were really credited."""
+    if cust is None:
+        return None
+    return (
+        await db.execute(
+            select(func.max(LoyaltyTransaction.created_at)).where(
+                LoyaltyTransaction.customer_id == cust.id,
+                LoyaltyTransaction.transaction_type == "earn",
+                LoyaltyTransaction.points_delta > 0,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+def _offer_open_to(offer: PublicOfferSummary, segments: set[str]) -> bool:
     seg = (offer.target_segment or "all_opted_in").strip().lower()
-    if seg in {"all_opted_in", "all"}:
-        return True
-    if seg == "vip_gold":
-        return loyalty_cust is not None and loyalty_cust.loyalty_tier.lower() in {"gold", "vip"}
-    if seg == "new_customers":
-        return loyalty_cust is None or loyalty_cust.visits_count <= 1
-    if seg == "inactive_30d":
-        if has_explicit_code:
-            return True
-        return loyalty_cust is not None and loyalty_cust.visits_count >= 1
-    return True
+    return seg in _OPEN_SEGMENTS or seg in segments
 
 
 def _offer_pct_int(offer: PublicOfferSummary) -> int:
@@ -225,42 +245,53 @@ def _resolve_public_order_offer(
     *,
     promo_code: str | None,
     loyalty_cust: Customer | None,
+    last_visit_at: datetime | None = None,
 ) -> tuple[str | None, int]:
-    """Return (offer_name, discount_percent) for a QR order using server-verified offers."""
+    """Return (offer_name, discount_percent): the best single offer this customer can have.
+
+    An offer with a written condition is never applied here: the server cannot check the
+    condition, so the staff applies it at the counter.
+    """
+    segments = _customer_offer_segments(loyalty_cust, last_visit_at)
+    candidates = [
+        o
+        for o in offers
+        if not (o.promo_code or "").strip()
+        and not (o.conditions_note or "").strip()
+        and _offer_open_to(o, segments)
+    ]
+
     code_clean = (promo_code or "").strip().upper()
     if code_clean:
-        matched = next(
-            (o for o in offers if (o.promo_code or "").strip().upper() == code_clean),
-            None,
-        )
-        if matched is None:
+        matched = [o for o in offers if (o.promo_code or "").strip().upper() == code_clean]
+        if not matched:
             raise AppError(
                 code="invalid_promo_code",
                 title="Invalid Promo Code",
                 detail="This promo code is invalid or expired.",
                 status_code=422,
             )
-        if not _customer_eligible_for_offer(
-            matched, loyalty_cust=loyalty_cust, has_explicit_code=True
-        ):
+        unconditional = [o for o in matched if not (o.conditions_note or "").strip()]
+        if not unconditional:
+            raise AppError(
+                code="offer_needs_counter",
+                title="Ask At The Counter",
+                detail="This offer has a condition. Ask the staff to apply it at the counter.",
+                status_code=422,
+            )
+        usable = [o for o in unconditional if _offer_open_to(o, segments)]
+        if not usable:
             raise AppError(
                 code="offer_segment_ineligible",
                 title="Offer Restricted",
-                detail="This offer is reserved for eligible loyalty members.",
+                detail="This offer is reserved for certain customers.",
                 status_code=422,
             )
-        return matched.name, _offer_pct_int(matched)
+        candidates.extend(usable)
 
-    # Automatic open offers (no promo code required, open to this customer)
     best_name: str | None = None
     best_pct = 0
-    for offer in offers:
-        if (offer.promo_code or "").strip():
-            continue
-        if not _customer_eligible_for_offer(
-            offer, loyalty_cust=loyalty_cust, has_explicit_code=False
-        ):
-            continue
+    for offer in candidates:
         pct = _offer_pct_int(offer)
         if pct > best_pct:
             best_pct = pct
@@ -1972,6 +2003,9 @@ async def lookup_public_loyalty(
             loyalty_points=cust.loyalty_points,
             visits_count=cust.visits_count,
             discount_percent=disc_pct,
+            offer_segments=sorted(
+                _customer_offer_segments(cust, await _last_visit_at(db, cust))
+            ),
             perk_label=perk,
             benefit_label_fr=perk,
         )
@@ -2164,6 +2198,7 @@ async def place_public_qr_order(
             active_offers,
             promo_code=payload.promo_code,
             loyalty_cust=loyalty_cust,
+            last_visit_at=await _last_visit_at(db, loyalty_cust),
         )
 
         applied_offer_name: str | None = None

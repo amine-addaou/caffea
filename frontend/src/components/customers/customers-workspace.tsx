@@ -1144,6 +1144,11 @@ export function CustomersWorkspace() {
                             onChange={(e) => setCampConditions(e.target.value)}
                           />
                         </div>
+                        {campConditions.trim() ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {tx("offerConditionOwnerHint")}
+                          </p>
+                        ) : null}
 
                         {/* Validity Duration Picker */}
                         <div className="space-y-2 rounded-xl border border-border bg-muted/25 p-3">

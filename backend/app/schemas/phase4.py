@@ -347,6 +347,7 @@ class PublicLoyaltyLookupResponse(BaseModel):
     loyalty_points: int = 0
     visits_count: int = 0
     discount_percent: int = 0
+    offer_segments: list[str] = Field(default_factory=list)
     perk_label: str | None = None
     benefit_label_fr: str = ""
 
